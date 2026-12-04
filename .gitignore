@@ -1,0 +1,14 @@
+# upstream clone (reference only)
+/upstream/
+
+# build output
+bin/
+obj/
+artifacts/
+*.user
+.vs/
+.idea/
+TestResults/
+
+# corpus and models (downloaded)
+/testdata/cache/
