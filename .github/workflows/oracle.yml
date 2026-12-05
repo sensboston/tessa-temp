@@ -1,0 +1,255 @@
+name: oracle
+
+# Builds the native Tesseract oracle (Leptonica + Tesseract) and checks it.
+# - pull requests touching oracle/** or this file: build + checks, archive as artifact.
+# - workflow_dispatch on main: build + checks + publish archive as release asset.
+# See docs/ORACLE.md.
+
+on:
+  pull_request:
+    paths:
+      - 'oracle/**'
+      - '.github/workflows/oracle.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p ci-logs
+          {
+            echo "cmake: $(cmake --version | head -1)"
+            echo "ninja: $(ninja --version)"
+            echo "g++: $(g++ --version | head -1)"
+            echo "git: $(git --version)"
+          } | tee ci-logs/toolchain.log
+          sudo apt-get update 2>&1 | tee ci-logs/apt.log
+          sudo apt-get install -y --no-install-recommends libpng-dev libjpeg-dev libtiff-dev zlib1g-dev 2>&1 | tee -a ci-logs/apt.log
+
+      - name: Build oracle
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p ci-logs
+          bash oracle/build.sh 2>&1 | tee ci-logs/build.log
+
+      - name: Unpack archive for checks
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p ci-logs oracle-check
+          tar -xzf oracle-linux-x64.tar.gz -C oracle-check 2>&1 | tee ci-logs/unpack.log
+          ls -R oracle-check 2>&1 | tee -a ci-logs/unpack.log
+
+      - name: Check tesseract version
+        shell: bash
+        run: |
+          set +e
+          ./oracle-check/bin/tesseract --version > ci-logs/check-version.log 2>&1
+          CODE=$?
+          set -e
+          cat ci-logs/check-version.log
+          echo "exit code: $CODE"
+          if [ "$CODE" -ne 0 ]; then echo "FAIL: tesseract --version exited $CODE" >&2; exit 1; fi
+          grep -q "tesseract 5.5.5" ci-logs/check-version.log || { echo "FAIL: expected tesseract 5.5.5" >&2; exit 1; }
+          grep -q "leptonica-1.87.0" ci-logs/check-version.log || { echo "FAIL: expected leptonica-1.87.0" >&2; exit 1; }
+          echo "PASS: tesseract --version"
+
+      - name: Check list-langs with empty tessdata
+        shell: bash
+        run: |
+          mkdir -p oracle-check/empty-tessdata
+          set +e
+          ./oracle-check/bin/tesseract --list-langs --tessdata-dir "$PWD/oracle-check/empty-tessdata" > ci-logs/check-list-langs.log 2>&1
+          CODE=$?
+          set -e
+          cat ci-logs/check-list-langs.log
+          echo "exit code: $CODE"
+          if [ "$CODE" -ge 128 ]; then echo "FAIL: tesseract crashed (exit $CODE)" >&2; exit 1; fi
+          grep -q "List of available languages" ci-logs/check-list-langs.log || { echo "FAIL: expected language list output" >&2; exit 1; }
+          echo "PASS: --list-langs with empty tessdata did not crash"
+
+      - name: Check ldd
+        shell: bash
+        run: |
+          set -o pipefail
+          {
+            for bin in oracle-check/bin/tesseract oracle-check/bin/combine_tessdata oracle-check/bin/dawg2wordlist; do
+              echo "== ldd $bin =="
+              ldd "$bin"
+            done
+            echo "== ldd libtesseract =="
+            ldd oracle-check/lib/libtesseract.so
+            echo "== ldd libleptonica =="
+            ldd oracle-check/lib/libleptonica.so
+            echo "== readelf RPATH/RUNPATH =="
+            readelf -d oracle-check/bin/tesseract | grep -E "RPATH|RUNPATH" || true
+            readelf -d oracle-check/lib/libtesseract.so | grep -E "RPATH|RUNPATH" || true
+          } > ci-logs/check-ldd.log 2>&1
+          cat ci-logs/check-ldd.log
+          if grep -q "not found" ci-logs/check-ldd.log; then echo "FAIL: unresolved library" >&2; exit 1; fi
+          grep -q "libleptonica.so.*oracle-check/lib" ci-logs/check-ldd.log || { echo "FAIL: libleptonica not resolved from archive" >&2; exit 1; }
+          if grep -E "libleptonica.*=> /usr/lib" ci-logs/check-ldd.log; then echo "FAIL: libleptonica resolved to system" >&2; exit 1; fi
+          if grep -E "libtesseract.*=> /usr/lib" ci-logs/check-ldd.log; then echo "FAIL: libtesseract resolved to system" >&2; exit 1; fi
+          echo "PASS: ldd check"
+
+      - name: Check combine_tessdata usage
+        shell: bash
+        run: |
+          set +e
+          ./oracle-check/bin/combine_tessdata > ci-logs/check-combine.log 2>&1
+          CODE=$?
+          set -e
+          cat ci-logs/check-combine.log
+          echo "exit code: $CODE"
+          if [ "$CODE" -ge 128 ]; then echo "FAIL: combine_tessdata crashed (exit $CODE)" >&2; exit 1; fi
+          grep -q "Usage for combining tessdata components" ci-logs/check-combine.log || { echo "FAIL: expected usage output" >&2; exit 1; }
+          echo "PASS: combine_tessdata usage"
+
+      - name: Check -ffp-contract=off reached the compiler
+        shell: bash
+        run: |
+          set -o pipefail
+          {
+            echo "== compile_commands.json counts (tesseract) =="
+            echo "commands: $(grep -c '"command"' oracle-build/tesseract-build/compile_commands.json || true)"
+            echo "with -ffp-contract=off: $(grep -c -- "-ffp-contract=off" oracle-build/tesseract-build/compile_commands.json || true)"
+            echo "== compile_commands.json counts (leptonica) =="
+            echo "commands: $(grep -c '"command"' oracle-build/leptonica-build/compile_commands.json || true)"
+            echo "with -ffp-contract=off: $(grep -c -- "-ffp-contract=off" oracle-build/leptonica-build/compile_commands.json || true)"
+            echo "== -ffast-math in compile_commands.json (must be none) =="
+            grep -- "-ffast-math" oracle-build/tesseract-build/compile_commands.json oracle-build/leptonica-build/compile_commands.json || echo "(none)"
+            echo "== CMakeCache flags (tesseract) =="
+            grep -E "CMAKE_(C|CXX)_FLAGS" oracle-build/tesseract-build/CMakeCache.txt || true
+            echo "== CMakeCache flags (leptonica) =="
+            grep -E "CMAKE_C_FLAGS" oracle-build/leptonica-build/CMakeCache.txt || true
+            echo "== dotproduct.cpp compile command =="
+            grep "dotproduct.cpp" oracle-build/tesseract-build/compile_commands.json | head -5 || true
+          } > ci-logs/check-flags.log 2>&1
+          cat ci-logs/check-flags.log
+          TOTAL_T=$(grep -c '"command"' oracle-build/tesseract-build/compile_commands.json || true)
+          FLAG_T=$(grep -c -- "-ffp-contract=off" oracle-build/tesseract-build/compile_commands.json || true)
+          echo "tesseract: $TOTAL_T commands, $FLAG_T with -ffp-contract=off"
+          if [ "$TOTAL_T" -le 0 ]; then echo "FAIL: no tesseract compile commands found" >&2; exit 1; fi
+          if [ "$TOTAL_T" != "$FLAG_T" ]; then echo "FAIL: not all tesseract compile commands have -ffp-contract=off" >&2; exit 1; fi
+          TOTAL_L=$(grep -c '"command"' oracle-build/leptonica-build/compile_commands.json || true)
+          FLAG_L=$(grep -c -- "-ffp-contract=off" oracle-build/leptonica-build/compile_commands.json || true)
+          echo "leptonica: $TOTAL_L commands, $FLAG_L with -ffp-contract=off"
+          if [ "$TOTAL_L" -le 0 ]; then echo "FAIL: no leptonica compile commands found" >&2; exit 1; fi
+          if [ "$TOTAL_L" != "$FLAG_L" ]; then echo "FAIL: not all leptonica compile commands have -ffp-contract=off" >&2; exit 1; fi
+          if grep -q -- "-ffast-math" oracle-build/tesseract-build/compile_commands.json oracle-build/leptonica-build/compile_commands.json; then echo "FAIL: -ffast-math present in compile commands" >&2; exit 1; fi
+          echo "PASS: -ffp-contract=off proof"
+
+      - name: Check archive
+        shell: bash
+        run: |
+          set -o pipefail
+          {
+            ls -lh oracle-linux-x64.tar.gz
+            sha256sum oracle-linux-x64.tar.gz
+            echo "== archive contents =="
+            tar -tzf oracle-linux-x64.tar.gz
+          } > ci-logs/check-archive.log 2>&1
+          cat ci-logs/check-archive.log
+
+      - name: Upload archive artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: oracle-linux-x64
+          path: oracle-linux-x64.tar.gz
+          if-no-files-found: error
+
+      - name: Report failure to PR
+        if: failure() && github.event_name == 'pull_request'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          {
+            echo "### Oracle CI failure (commit ${GITHUB_SHA::8})"
+            for f in ci-logs/toolchain.log ci-logs/apt.log ci-logs/build.log ci-logs/check-version.log ci-logs/check-list-langs.log ci-logs/check-ldd.log ci-logs/check-combine.log ci-logs/check-flags.log ci-logs/check-archive.log; do
+              [ -f "$f" ] || continue
+              echo
+              echo "#### $f"
+              echo '```'
+              tail -n 60 "$f"
+              echo '```'
+            done
+          } > ci-logs/comment.md
+          gh pr comment ${{ github.event.pull_request.number }} --repo ${{ github.repository }} --body-file ci-logs/comment.md
+
+      - name: Report success to PR
+        if: success() && github.event_name == 'pull_request'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          {
+            echo "### Oracle CI passed (commit ${GITHUB_SHA::8})"
+            echo
+            echo "#### tesseract --version"
+            echo '```'
+            cat ci-logs/check-version.log
+            echo '```'
+            echo
+            echo "#### -ffp-contract=off proof"
+            echo '```'
+            cat ci-logs/check-flags.log
+            echo '```'
+            echo
+            echo "#### Archive"
+            echo '```'
+            cat ci-logs/check-archive.log
+            echo '```'
+          } > ci-logs/comment.md
+          gh pr comment ${{ github.event.pull_request.number }} --repo ${{ github.repository }} --body-file ci-logs/comment.md
+
+  publish:
+    needs: build
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download archive artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: oracle-linux-x64
+
+      - name: Publish release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -o pipefail
+          mkdir -p ci-logs
+          . oracle/versions.env
+          echo "Release: $ORACLE_RELEASE, archive: $ORACLE_ARCHIVE_NAME" | tee ci-logs/publish.log
+          ls -lh "$ORACLE_ARCHIVE_NAME" | tee -a ci-logs/publish.log
+          sha256sum "$ORACLE_ARCHIVE_NAME" | tee -a ci-logs/publish.log
+          if gh release view "$ORACLE_RELEASE" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            echo "Release $ORACLE_RELEASE exists, updating asset" | tee -a ci-logs/publish.log
+            gh release upload "$ORACLE_RELEASE" "$ORACLE_ARCHIVE_NAME" --repo "${{ github.repository }}" --clobber 2>&1 | tee -a ci-logs/publish.log
+          else
+            echo "Creating release $ORACLE_RELEASE" | tee -a ci-logs/publish.log
+            gh release create "$ORACLE_RELEASE" "$ORACLE_ARCHIVE_NAME" --repo "${{ github.repository }}" --title "$ORACLE_RELEASE" --notes "Native Tesseract oracle: Leptonica $LEPTONICA_TAG, Tesseract $TESSERACT_TAG. See docs/ORACLE.md." 2>&1 | tee -a ci-logs/publish.log
+          fi
+          gh release view "$ORACLE_RELEASE" --repo "${{ github.repository }}" 2>&1 | tee -a ci-logs/publish.log
