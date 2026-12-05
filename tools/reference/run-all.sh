@@ -8,7 +8,13 @@ set -euo pipefail
 mkdir -p "$REF_OUT" ci-logs
 for script in tools/reference/[0-9]*.sh; do
   echo "::group::$script"
-  bash "$script"
+  if ! bash "$script"; then
+    echo "::endgroup::"
+    # The failure report shows this script and its newest log first.
+    echo "$script" > ci-logs/FAILED_STEP
+    echo "FAILED: $script" >&2
+    exit 1
+  fi
   echo "::endgroup::"
 done
 echo "References:"
