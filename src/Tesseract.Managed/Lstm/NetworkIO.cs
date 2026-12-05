@@ -327,6 +327,16 @@ internal sealed partial class NetworkIO
         }
     }
 
+    // networkio.h: NetworkIO::operator=(NetworkIO&&) and the implicit copy assignment. Makes
+    // this object equal to src in every member (int_mode_, f_, i_ and stride_map_).
+    internal void Assign(NetworkIO src)
+    {
+        int_mode = src.int_mode;
+        stride_map.CopyFrom(src.stride_map);
+        f_.CopyFrom(src.f_);
+        i_.CopyFrom(src.i_);
+    }
+
     // networkio.cpp: NetworkIO::CopyAll. Upstream copies only f_, even in int mode.
     internal void CopyAll(NetworkIO src)
     {
