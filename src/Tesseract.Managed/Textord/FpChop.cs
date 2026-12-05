@@ -503,7 +503,7 @@ internal static class FpChop
             }
             pos += srcline.step(stepindex);
         }
-        if (left_edge <= chop_coord || left_edge <= chop_coord - pitch_error)
+        if (left_edge >= chop_coord || left_edge >= chop_coord - pitch_error)
         {
             return false;
         }
@@ -773,7 +773,7 @@ internal static class FpChop
         }
         bottom.steps = steps;
         bottom.stepcount = stepcount;
-        bottom.end = top.end;
+        bottom.end = top.start;
         bottom.other_end!.end = top.end;
     }
 }
