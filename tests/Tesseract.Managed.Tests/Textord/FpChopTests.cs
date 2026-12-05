@@ -33,6 +33,6 @@ public sealed class FpChopTests
         Assert.Equal(new ICOORD(8, 10), otherEnd.end);
         Assert.Equal(6, bottom.stepcount);
         Assert.Equal((sbyte)96, bottom.steps![1].get_dir());
-        Assert.Equal((sbyte)32, bottom.steps[5].get_dir());
+        Assert.Equal((sbyte)32, bottom.steps![5].get_dir());
     }
 }
