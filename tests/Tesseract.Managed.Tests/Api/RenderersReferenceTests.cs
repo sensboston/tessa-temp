@@ -31,6 +31,13 @@ public sealed class RenderersReferenceTests
         this.output = output;
     }
 
+    [Fact]
+    public void HOcrEscapeMatchesNativeCStringEscaping()
+    {
+        Assert.Equal("a&lt;&gt;&amp;&quot;&#39;z", global::Tesseract.ApiRendererText.Escape("a<>&\"'z"));
+        Assert.Equal("before", global::Tesseract.ApiRendererText.Escape("before\0after"));
+    }
+
     private sealed class CaseRow
     {
         internal string Id = string.Empty;
@@ -242,8 +249,8 @@ public sealed class RenderersReferenceTests
             Assert.Equal(DecodeText(Hex(alto)), api.GetAltoText(pageNumber));
 
             byte[]? page = api.GetPAGETextBytes(pageNumber);
-            lines.Add("API\t" + run + "\tpage" + pageNumber + "\t" + Hex(page));
             Assert.Equal(DecodeText(Hex(page)), api.GetPAGEText(pageNumber));
+            lines.Add("API\t" + run + "\tpage" + pageNumber + "\t" + Hex(page == null ? null : NormalizePage(page)));
 
             byte[]? wordstr = api.GetWordStrBoxTextBytes(pageNumber);
             lines.Add("API\t" + run + "\twordstr" + pageNumber + "\t" + Hex(wordstr));
@@ -315,7 +322,7 @@ public sealed class RenderersReferenceTests
                 ReadOutput(lstmboxBase + ".box"));
             AddFileLine(lines, run, ok, imageNumber, fileOutputs);
 
-            var hocrMemory = new TessHOcrRenderer();
+            using var hocrMemory = new TessHOcrRenderer();
             var altoMemory = new TessAltoRenderer();
             var pageMemory = new TessPAGERenderer();
             var wordstrMemory = new TessWordStrBoxRenderer();
@@ -375,7 +382,7 @@ public sealed class RenderersReferenceTests
             }
             byte[]? fileOutput = ReadOutput(outputBase + ".hocr");
 
-            var memoryRenderer = new TessHOcrRenderer(true);
+            using var memoryRenderer = new TessHOcrRenderer(true);
             bool memoryOk = memoryRenderer.BeginDocument("title");
             memoryOk = memoryRenderer.AddImage(api) && memoryOk;
             int memoryImageNumber = memoryRenderer.ImageNum;
@@ -440,8 +447,8 @@ public sealed class RenderersReferenceTests
         if (recognizeRc >= 0)
         {
             byte[]? page = api.GetPAGETextBytes(0);
-            lines.Add("API\t" + run + "\tpage0\t" + Hex(page));
             Assert.Equal(DecodeText(Hex(page)), api.GetPAGEText(0));
+            lines.Add("API\t" + run + "\tpage0\t" + Hex(page == null ? null : NormalizePage(page)));
         }
     }
 

@@ -106,6 +106,15 @@ static std::string NormalizePage(std::string xml) {
     return xml;
 }
 
+static std::string PageTextField(char *text) {
+    if (text == nullptr) {
+        return "null";
+    }
+    std::string value(text);
+    delete[] text;
+    return Hex(NormalizePage(value));
+}
+
 struct Case {
     std::string id;
     std::string quality;
@@ -153,7 +162,7 @@ static void DumpApiText(std::ostream &out, const std::string &run, TessBaseAPI &
     for (int page_number : {0, 2}) {
         out << "API\t" << run << "\thocr" << page_number << '\t' << TextField(api.GetHOCRText(page_number)) << '\n';
         out << "API\t" << run << "\talto" << page_number << '\t' << TextField(api.GetAltoText(page_number)) << '\n';
-        out << "API\t" << run << "\tpage" << page_number << '\t' << TextField(api.GetPAGEText(page_number)) << '\n';
+        out << "API\t" << run << "\tpage" << page_number << '\t' << PageTextField(api.GetPAGEText(page_number)) << '\n';
         out << "API\t" << run << "\twordstr" << page_number << '\t' << TextField(api.GetWordStrBoxText(page_number)) << '\n';
         out << "API\t" << run << "\tlstmbox" << page_number << '\t' << TextField(api.GetLSTMBoxText(page_number)) << '\n';
     }
@@ -252,7 +261,7 @@ static void DumpPAGEVariant(std::ostream &out, const std::string &run, TessBaseA
     out << "RUN\t" << run << "\t0\t" << recognize_rc << '\n';
     DumpRows(out, run, api);
     if (recognize_rc >= 0) {
-        out << "API\t" << run << "\tpage0\t" << TextField(api.GetPAGEText(0)) << '\n';
+        out << "API\t" << run << "\tpage0\t" << PageTextField(api.GetPAGEText(0)) << '\n';
     }
 }
 
