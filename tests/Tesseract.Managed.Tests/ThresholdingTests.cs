@@ -129,6 +129,38 @@ public class ThresholdingTests
         }
 
         Assert.Equal(45, checkedImages);
+
+        (string Set, string Image, int Method, int Ppi)[] rectangleCases =
+        {
+            ("pages", "phototest.tif", 0, 144),
+            ("pages", "phototest.tif", 1, 300),
+            ("pages", "phototest.tif", 2, 600),
+            ("blocks", "devatest.png", 0, 200),
+            ("blocks", "devatest.png", 1, 300),
+            ("blocks", "devatest.png", 2, 600),
+        };
+        foreach ((string set, string file, int method, int ppi) in rectangleCases)
+        {
+            Pix input = Pix.Read(Path.Combine(corpus, set, file));
+            int width = input.Width - 2;
+            int height = input.Height - 2;
+            Assert.True(width > 0 && height > 0);
+            string stem = Path.GetFileNameWithoutExtension(file);
+            string expectedPath = Path.Combine(reference,
+                $"rect__{set}__{stem}__{method}__{ppi}.pnm");
+            Assert.True(File.Exists(expectedPath), $"Missing native reference: {expectedPath}");
+            Pix expected = Pix.Read(expectedPath);
+            var parameters = new LstmParams();
+            Assert.True(parameters.SetVariable("thresholding_method",
+                method.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+            var thresholder = new ImageThresholder(parameters);
+            thresholder.SetImage(input);
+            thresholder.SetSourceYResolution(ppi);
+            thresholder.SetRectangle(1, 1, width, height);
+            Assert.True(thresholder.ThresholdToPix(out Pix? actual, (ThresholdMethod)method));
+            Assert.NotNull(actual);
+            AssertPixPixelsEqual(expected, actual!, $"rectangle {set}/{stem}, method {method}, dpi {ppi}");
+        }
     }
 
     // Test helper: compare logical pixels, not unused padding bits in the last raster word.

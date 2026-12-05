@@ -434,7 +434,23 @@ jobs:
               done
             done < <(find "$TESS_CORPUS_DIR/$set" -maxdepth 1 -type f | sort)
           done
-          test "$(find "$reference" -type f -name '*.pnm' | wc -l)" -eq 45
+          harness="$RUNNER_TEMP/thresholding-reference"
+          g++ -O2 -std=c++17 \
+            -I"$TESS_ORACLE_DIR/include" -I"$TESS_ORACLE_DIR/include/leptonica" \
+            tests/native/thresholding/harness.cpp \
+            -L"$TESS_ORACLE_DIR/lib" -Wl,-rpath,"$TESS_ORACLE_DIR/lib" \
+            -ltesseract -llept -pthread -o "$harness"
+          export LD_LIBRARY_PATH="$TESS_ORACLE_DIR/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          for spec in "pages phototest.tif 0 144" "pages phototest.tif 1 300" \
+                      "pages phototest.tif 2 600" "blocks devatest.png 0 200" \
+                      "blocks devatest.png 1 300" "blocks devatest.png 2 600"; do
+            read -r set image method ppi <<< "$spec"
+            stem="${image%.*}"
+            "$harness" "$TESS_CORPUS_DIR/models/tessdata_fast" \
+              "$TESS_CORPUS_DIR/$set/$image" \
+              "$reference/rect__${set}__${stem}__${method}__${ppi}.pnm" "$method" "$ppi"
+          done
+          test "$(find "$reference" -type f -name '*.pnm' | wc -l)" -eq 51
 
       - uses: actions/upload-artifact@v4
         with:
