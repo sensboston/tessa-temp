@@ -609,10 +609,12 @@ internal sealed class TopPitch
             spSd = 0.0f;
             return initialPitch * 10.0f;
         }
-        double wordSync = PithSync.check_pitch_sync2(projectionLeft, projectionRight,
-            (short)initialPitch, 2, projection, row.xheight * (float)textord_projection_scale.Value,
-            0, textord_balance_factor.Value, textord_fast_pitch_test.Value, pitsync_joined_edge.Value,
-            pitsync_linear_version.Value, start, end, out short occupation, out List<FPSEGPT> segments);
+        List<FPSEGPT> segments = new List<FPSEGPT>();
+        double wordSync = PithSync.check_pitch_sync2(blobs, (short)blobs.Count,
+            (short)initialPitch, 2, projection, projectionLeft, projectionRight,
+            row.xheight * (float)textord_projection_scale.Value, textord_balance_factor.Value,
+            textord_fast_pitch_test.Value, pitsync_joined_edge.Value, pitsync_linear_version.Value,
+            start, end, out short occupation, segments);
         ICOORDELT_IT cellIt = new ICOORDELT_IT(cells);
         for (int i = 0; i < segments.Count; i++)
         {
