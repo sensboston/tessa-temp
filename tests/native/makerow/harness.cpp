@@ -16,7 +16,7 @@
 //   make_rows, make_single_row   run the real function when g_real is set, else stop the run
 //                                (StageReached), so that the state before the stage can be dumped;
 //   BaselineDetect (constructor) always stops the run: the state after make_rows or make_single_row;
-//   Textord::make_old_baselines  always stops the run (oldbasel.cpp, milestone M3.9).
+//   Textord::make_old_baselines  runs for real (oldbasel.cpp, milestone M3.9; the wrapper passes through).
 //
 // For every image (the synthetic pages first, then the corpus pages) the harness runs:
 //   tp_*   the real TextordPage up to make_rows / make_single_row (dump of the blocks as they are
@@ -33,7 +33,7 @@
 //          pre_associate_blobs, Textord::make_spline_rows with textord_old_baselines false,
 //          Textord::compute_row_xheight, Textord::compute_block_xheight) after make_rows, with the
 //          default parameters and with four other parameter sets, and make_spline_rows with
-//          textord_old_baselines true (stopped at make_old_baselines).
+//          textord_old_baselines true (make_old_baselines runs for real).
 // After the images: random synthetic configurations (rows of boxes, blocks of rows, statistics) for
 // compute_height_modes, compute_xheight_from_modes, segment_baseline, linear_spline_baseline,
 // make_baseline_spline, fill_heights, compute_row_descdrop, correct_row_xheight, mark_repeated_chars,
@@ -123,9 +123,12 @@ void __wrap__ZN9tesseract14BaselineDetectC1EiRKNS_6FCOORDEPNS_13TO_BLOCK_LISTE(
     void *, int, const tesseract::FCOORD *, tesseract::TO_BLOCK_LIST *) {
   throw StageReached{"BaselineDetect"};
 }
-void __wrap__ZN9tesseract7Textord18make_old_baselinesEPNS_8TO_BLOCKEf(tesseract::Textord *,
-                                                                      tesseract::TO_BLOCK *, float) {
-  throw StageReached{"make_old_baselines"};
+void __real__ZN9tesseract7Textord18make_old_baselinesEPNS_8TO_BLOCKEf(tesseract::Textord *,
+                                                                      tesseract::TO_BLOCK *, float);
+void __wrap__ZN9tesseract7Textord18make_old_baselinesEPNS_8TO_BLOCKEf(tesseract::Textord *tx,
+                                                                      tesseract::TO_BLOCK *block,
+                                                                      float gradient) {
+  __real__ZN9tesseract7Textord18make_old_baselinesEPNS_8TO_BLOCKEf(tx, block, gradient);
 }
 }
 
@@ -838,7 +841,7 @@ void run_noise(std::ostream &out, const std::string &name, const Pages &pg) {
 
 // What BaselineDetect does to the rows of a block after make_rows. mode 0: the splines
 // (textord_old_baselines is set by the caller), mode 1: fake splines from the row lines, mode 2:
-// make_spline_rows that stops at make_old_baselines.
+// make_spline_rows (which runs make_old_baselines).
 void run_baseline(std::ostream &out, const std::string &name, const Pages &pg, int kind, int mode,
                   bool heavy, const std::vector<Setting> &settings) {
   Prep *p = prepare(pg, kind, kind == 0 ? PSM_SINGLE_BLOCK : PSM_AUTO, false);
