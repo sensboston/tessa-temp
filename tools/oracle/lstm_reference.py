@@ -11,31 +11,77 @@ import subprocess
 import tarfile
 import tempfile
 
-
-def files(root):
-    return sorted(p.relative_to(root) for p in root.rglob('*') if p.is_file())
+import numpy as np
 
 
-def compare(a, b):
-    left, right = files(a), files(b)
-    if left != right:
-        return f'file lists differ: {set(left) ^ set(right)}'
-    for name in left:
-        if not filecmp.cmp(a / name, b / name, shallow=False):
-            with (a / name).open('rb') as left_file, (b / name).open('rb') as right_file:
-                offset = 0
-                while True:
-                    x, y = left_file.read(65536), right_file.read(65536)
-                    if x != y:
-                        for position, (xb, yb) in enumerate(zip(x, y)):
-                            if xb != yb:
-                                return f'{name}: byte {offset + position}: {xb:02x} != {yb:02x}'
-                        return f'{name}: length differs after byte {offset + min(len(x), len(y))}'
-                    if not x:
-                        break
-                    offset += len(x)
-            return str(name)
-    return None
+def layer_records(root):
+    result = {}
+    for index in sorted(root.rglob('index.tsv')):
+        line = index.parent.relative_to(root).as_posix()
+        for row in csv.reader(index.read_text(encoding='utf-8').splitlines(), delimiter='\t'):
+            if row and row[0] == 'layer':
+                key = (line, row[1], row[2])
+                if key in result:
+                    raise ValueError(f'duplicate layer path: {key}')
+                result[key] = (row, index.parent / row[5])
+    return result
+
+
+def compare_layers(auto, generic, image, summary):
+    """Count differences in layer payloads, excluding header and duplicate output rows."""
+    left, right = layer_records(auto), layer_records(generic)
+    different_line = False
+    for key in sorted(left.keys() | right.keys()):
+        a, b = left.get(key), right.get(key)
+        if a is None or b is None:
+            summary['layers'] += 1
+            summary['structural'] += 1
+            different_line = True
+            if len(summary['examples']) < 10:
+                summary['examples'].append(f'{image} {key}: layer missing in '
+                                           + ('auto' if a is None else 'generic'))
+            continue
+        ar, af = a
+        br, bf = b
+        ab, bb = af.read_bytes(), bf.read_bytes()
+        if ab == bb and ar[3:5] == br[3:5]:
+            continue
+        summary['layers'] += 1
+        different_line = True
+        if ab[:32] != bb[:32] or ar[3:5] != br[3:5]:
+            summary['structural'] += 1
+            if len(summary['examples']) < 10:
+                summary['examples'].append(f'{image} {key}: metadata differs '
+                                           f'auto={ar[3:5]} generic={br[3:5]}')
+        # Count differing bytes in the common payload plus unmatched tail bytes.
+        ap, bp = ab[32:], bb[32:]
+        common = min(len(ap), len(bp))
+        diffs = np.frombuffer(ap[:common], dtype=np.uint8) != np.frombuffer(bp[:common], dtype=np.uint8)
+        summary['bytes'] += int(np.count_nonzero(diffs)) + abs(len(ap) - len(bp))
+        remaining = 10 - len(summary['examples'])
+        if remaining > 0:
+            offsets = np.flatnonzero(diffs)[:remaining]
+            for offset in offsets:
+                i = int(offset)
+                mode, features = ar[6], int(ar[8])
+                element_size = 1 if mode == 'int8' else 4
+                element = i // element_size
+                if ar[6] == br[6] and len(ap) >= (element + 1) * element_size and len(bp) >= (element + 1) * element_size:
+                    start = element * element_size
+                    if mode == 'int8':
+                        av, bv = struct.unpack_from('<b', ap, start)[0], struct.unpack_from('<b', bp, start)[0]
+                    else:
+                        av, bv = f'0x{struct.unpack_from("<I", ap, start)[0]:08x}', f'0x{struct.unpack_from("<I", bp, start)[0]:08x}'
+                    values = f' auto={av} generic={bv}'
+                else:
+                    values = ''
+                summary['examples'].append(f'{image} layer={key[2]} pass={key[1]} '
+                    f't={element // features} feature={element % features} byte={i} '
+                    f'auto_byte=0x{ap[i]:02x} generic_byte=0x{bp[i]:02x}{values}')
+        if len(ap) != len(bp) and len(summary['examples']) < 10:
+            summary['examples'].append(f'{image} {key}: payload lengths auto={len(ap)} generic={len(bp)}')
+    if different_line:
+        summary['lines'] += 1
 
 
 def validate_index(index):
@@ -98,7 +144,6 @@ def main():
     for lang in ('rus', 'chi_sim'):
         selection[lang] = latin[:3]
     count = 0
-    float_differences = 0
     sample = None
     with tempfile.TemporaryDirectory(prefix='lstm-reference-') as temporary, \
             tarfile.open(args.archive, 'w:gz', compresslevel=3) as archive:
@@ -124,6 +169,7 @@ def main():
                 if not chosen:
                     raise ValueError(f'no lines for {quality}/{lang}')
                 print(f'{quality}/{lang}: {len(chosen)} lines', flush=True)
+                summary = {'lines': 0, 'layers': 0, 'bytes': 0, 'structural': 0, 'examples': []}
                 for row in chosen:
                     for mode in ('auto', 'generic'):
                         target = temp / mode
@@ -156,25 +202,19 @@ def main():
                             text = validate_index(index)
                             if '\nlayer\t' not in text or '\noutput\t' not in text or '\nlabels' not in text:
                                 raise RuntimeError(f'incomplete network trace: {index}')
-                            if sample is None:
+                            if mode == 'generic' and sample is None:
                                 sample = text[:3000]
-                    difference = compare(temp / 'auto' / 'lstm', temp / 'generic' / 'lstm')
-                    if quality == 'fast' and difference:
-                        print('auto index for first mismatch:', flush=True)
-                        for index in sorted((temp / 'auto' / 'lstm').rglob('index.tsv')):
-                            print(index.read_text(encoding='utf-8'), flush=True)
-                        print('generic index for first mismatch:', flush=True)
-                        for index in sorted((temp / 'generic' / 'lstm').rglob('index.tsv')):
-                            print(index.read_text(encoding='utf-8'), flush=True)
-                        raise RuntimeError(f'fast auto != generic: {lang}/{row["path"]}: {difference}')
-                    if quality == 'best' and difference:
-                        float_differences += 1
-                    for mode in ('auto', 'generic'):
-                        archive.add(temp / mode / 'lstm', arcname=f'{quality}/{lang}/{row["path"]}/{mode}')
-                        shutil.rmtree(temp / mode)
+                    compare_layers(temp / 'auto' / 'lstm', temp / 'generic' / 'lstm', row['path'], summary)
+                    archive.add(temp / 'generic' / 'lstm', arcname=f'{quality}/{lang}/{row["path"]}/generic')
+                    shutil.rmtree(temp / 'auto')
+                    shutil.rmtree(temp / 'generic')
                     count += 1
-    print(f'PASS: fast auto == generic, {count} total model-line pairs')
-    print(f'best pairs with auto/generic differences: {float_differences}')
+                print(f"{quality}/{lang} differences: lines={summary['lines']}/{len(chosen)}, "
+                      f"layer executions={summary['layers']}, payload bytes={summary['bytes']}, "
+                      f"structural={summary['structural']}", flush=True)
+                for example in summary['examples']:
+                    print(f'  {example}', flush=True)
+    print(f'Generic reference: {count} model-line pairs')
     print(f'compressed bytes: {args.archive.stat().st_size}')
     print('sample index:\n' + (sample or 'none'))
 

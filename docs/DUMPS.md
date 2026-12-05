@@ -387,7 +387,7 @@ git -C /tmp/tess diff > /tmp/change.diff
 git -C /tmp/pristine apply --check --verbose oracle/patches/0001-tess-dump.patch
 ```
 
-## 8. LSTM execution traces (M1.1, draft)
+## 8. LSTM execution traces (M1.1)
 
 When `TESS_DUMP_DIR` is set, each `LSTMRecognizer::RecognizeLine` call writes
 `lstm/line-NNNNNN/`. Numbering is per process, in recognition-call order. Use
@@ -429,6 +429,22 @@ that for float. Stride extents are the native map maxima and can be zero for
 an uninitialized 2D stride map. The M1 reference uses single-image inputs;
 the header does not encode per-image extents for heterogeneous batches.
 
-These files are a draft contract until the native CI checks and the committed
-line manifest are complete. In particular, auto/generic bit equality has not
-yet been established.
+The reference for both fast and best models is `dotproduct=generic`. Auto is
+measured for diagnostics only and is not a reference. The CI report counts
+lines, layer executions and differing payload bytes per model, and shows up to
+ten byte differences with layer path and position. Structural differences
+(including differing passes or tensor headers) are counted separately. The
+first observed fast mismatch was in eng, `blocks_deslant.tif.0001.png`, at
+layer `root/1/1`: payload byte 36626 was `0x4a` in auto and `0x49` in generic.
+The first weighted layer uses float input even in this int8 model; an int8
+model is therefore not guaranteed to have bit-identical auto and generic output.
+CI records the full per-model counts on each run.
+
+The archive contains generic traces only. All 331 lines are run with each of
+eng, deu, ara and hin fast; best is capped at 16 per model, chosen round-robin
+by source. Russian and Chinese models use three Latin lines as loading smoke
+tests because the pinned corpus has no suitable source pages. Auto and generic
+are both run for each selected pair. The diagnostic counts compare `layer`
+payloads, including container outputs, in forward-pass and graph-path order;
+a byte that exists only on one side counts as different. If a whole layer is
+absent, it is counted as structural, not as a byte count.

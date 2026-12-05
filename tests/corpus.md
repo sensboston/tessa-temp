@@ -22,7 +22,7 @@ The `test` revision is the submodule revision used by Tesseract 5.5.5.
 | `models` | 12 | Fast and best models for English, German, Russian, Arabic, Hindi and Simplified Chinese. |
 | `blocks` | 8 | Small or single-block samples, including Latin, Arabic RTL, Devanagari, slanted text and synthetic font samples. |
 | `pages` | 7 | Single-column printed pages, varied Latin text, a multi-column page with a picture, rotated text and scanned pages. |
-| `lines` | 0 | Not part of M0.4. M1.1 will create line crops from pages using native reference output. |
+| `lines` | 331 | Generated grayscale textline crops from pages and blocks; see `corpus/lines.tsv`. |
 
 ### Models
 
@@ -100,7 +100,7 @@ To update the corpus:
 
 The CI cache key includes `corpus/manifest.tsv` and `corpus/versions.env`. Corpus assets are
 not committed to the repository.
-## Line crop generator (work in progress)
+## Line crop generator
 
 `tools/corpus/make_lines.py` extracts level 4 (textline) boxes from the native
 oracle CLI TSV output. It uses PSM 3 for pages and PSM 6 for blocks, and the
@@ -121,6 +121,7 @@ python3 tools/corpus/make_lines.py --corpus artifacts/corpus \
 python3 -m unittest discover -s tests/corpus-tools -v
 ```
 
-This generator has only been tested with synthetic images and mocked TSV output.
-The native run, committed `corpus/lines.tsv`, CI integration and LSTM dumps are
-not yet available; do not treat this as the M1 reference set.
+The pinned list contains 305 English, 12 German, 1 Arabic and 13 Hindi source
+lines. The full list and crop hashes are in `corpus/lines.tsv`. Oracle CI
+regenerates the set twice, checks both manifests against each other and against
+the committed file, and uploads the crops without committing image files.

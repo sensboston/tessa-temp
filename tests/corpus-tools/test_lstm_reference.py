@@ -28,6 +28,22 @@ class ReferenceTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'payload length'):
                 reference.validate_index(index)
 
+    def test_layer_diff_reports_byte_counts_and_values(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            for mode, payload in [('auto', b'\x01\xfe\x03'), ('generic', b'\x01\x02\x04')]:
+                path = root / mode / 'line-000000'
+                path.mkdir(parents=True)
+                header = b'TSDIO001' + struct.pack('<6I', 1, 1, 3, 1, 1, 1)
+                (path / 'layer.bin').write_bytes(header + payload)
+                (path / 'index.tsv').write_text(
+                    'tessdump\t1\tlstm\nlayer\t1\troot/1\t19\tFt16\tlayer.bin\tint8\t1\t3\n')
+            summary = {'lines': 0, 'layers': 0, 'bytes': 0, 'structural': 0, 'examples': []}
+            reference.compare_layers(root / 'auto', root / 'generic', 'x.png', summary)
+            self.assertEqual((summary['lines'], summary['layers'], summary['bytes']), (1, 1, 2))
+            self.assertIn('feature=1', summary['examples'][0])
+            self.assertIn('auto=-2 generic=2', summary['examples'][0])
+
 
 if __name__ == '__main__':
     unittest.main()

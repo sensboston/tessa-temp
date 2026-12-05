@@ -388,7 +388,7 @@ jobs:
           trap 'tail -100 ci-logs/check-lines.log' ERR
           {
             python3 -m venv line-venv
-            line-venv/bin/pip install Pillow==11.3.0
+            line-venv/bin/pip install Pillow==11.3.0 numpy==2.2.6
             line-venv/bin/python -m unittest discover -s tests/corpus-tools -v
             TESS_CORPUS_DIR="$(tools/corpus/fetch.sh)"
             line-venv/bin/python tools/corpus/make_lines.py --corpus "$TESS_CORPUS_DIR" \
@@ -437,7 +437,7 @@ jobs:
           trap 'tail -100 ci-logs/check-lstm.log' ERR
           {
             TESS_CORPUS_DIR="$(tools/corpus/fetch.sh)"
-            python3 tools/oracle/lstm_reference.py --corpus "$TESS_CORPUS_DIR" \
+            line-venv/bin/python tools/oracle/lstm_reference.py --corpus "$TESS_CORPUS_DIR" \
               --lines "$PWD/line-crops" --manifest "$PWD/generated-lines.tsv" \
               --tesseract "$PWD/oracle-check/bin/tesseract" --archive "$PWD/lstm-reference.tar.gz"
           } > ci-logs/check-lstm.log 2>&1
