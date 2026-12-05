@@ -207,7 +207,7 @@ public sealed partial class TessBaseApi
             {
                 paragraphIsLtr = true;
                 hocr.Append("   <div class='ocr_carea' id='block_")
-                    .Append(ApiRendererText.N(pageId)).Append('_').Append(ApiRendererText.N(blockCount));
+                    .Append(ApiRendererText.N(pageId)).Append('_').Append(ApiRendererText.N(blockCount)).Append('\'');
                 AddBoxToHocr(resultIterator, PageIteratorLevel.RIL_BLOCK, hocr);
             }
             if (resultIterator.IsAtBeginningOf(PageIteratorLevel.RIL_PARA))

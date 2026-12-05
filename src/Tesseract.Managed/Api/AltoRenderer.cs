@@ -83,7 +83,7 @@ public sealed partial class TessBaseApi
                 case PolyBlockType.PT_HEADING_IMAGE:
                 case PolyBlockType.PT_PULLOUT_IMAGE:
                     alto.Append("\t\t\t\t<Illustration ID=\"")
-                        .Append(GetId("cblock", pageNumber, composedBlockCount++));
+                        .Append(GetId("cblock", pageNumber, composedBlockCount++)).Append('"');
                     AddBoxToAlto(resultIterator, PageIteratorLevel.RIL_BLOCK, alto);
                     alto.Append("</Illustration>\n");
                     resultIterator.Next(PageIteratorLevel.RIL_BLOCK);
@@ -91,7 +91,7 @@ public sealed partial class TessBaseApi
                 case PolyBlockType.PT_HORZ_LINE:
                 case PolyBlockType.PT_VERT_LINE:
                     alto.Append("\t\t\t\t<GraphicalElement ID=\"")
-                        .Append(GetId("cblock", pageNumber, composedBlockCount++));
+                        .Append(GetId("cblock", pageNumber, composedBlockCount++)).Append('"');
                     AddBoxToAlto(resultIterator, PageIteratorLevel.RIL_BLOCK, alto);
                     alto.Append("</GraphicalElement >\n");
                     resultIterator.Next(PageIteratorLevel.RIL_BLOCK);
@@ -106,27 +106,27 @@ public sealed partial class TessBaseApi
             if (resultIterator.IsAtBeginningOf(PageIteratorLevel.RIL_BLOCK))
             {
                 alto.Append("\t\t\t\t<ComposedBlock ID=\"")
-                    .Append(GetId("cblock", pageNumber, composedBlockCount));
+                    .Append(GetId("cblock", pageNumber, composedBlockCount)).Append('"');
                 AddBoxToAlto(resultIterator, PageIteratorLevel.RIL_BLOCK, alto);
                 alto.Append('\n');
             }
             if (resultIterator.IsAtBeginningOf(PageIteratorLevel.RIL_PARA))
             {
                 alto.Append("\t\t\t\t\t<TextBlock ID=\"")
-                    .Append(GetId("block", pageNumber, textBlockCount));
+                    .Append(GetId("block", pageNumber, textBlockCount)).Append('"');
                 AddBoxToAlto(resultIterator, PageIteratorLevel.RIL_PARA, alto);
                 alto.Append('\n');
             }
             if (resultIterator.IsAtBeginningOf(PageIteratorLevel.RIL_TEXTLINE))
             {
                 alto.Append("\t\t\t\t\t\t<TextLine ID=\"")
-                    .Append(GetId("line", pageNumber, lineCount));
+                    .Append(GetId("line", pageNumber, lineCount)).Append('"');
                 AddBoxToAlto(resultIterator, PageIteratorLevel.RIL_TEXTLINE, alto);
                 alto.Append('\n');
             }
 
             alto.Append("\t\t\t\t\t\t\t<String ID=\"")
-                .Append(GetId("string", pageNumber, wordCount));
+                .Append(GetId("string", pageNumber, wordCount)).Append('"');
             AddBoxToAlto(resultIterator, PageIteratorLevel.RIL_WORD, alto);
             string wordStyle = GetWordStyle(resultIterator);
             alto.Append(" CONTENT=\"");
