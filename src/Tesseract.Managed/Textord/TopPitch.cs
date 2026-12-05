@@ -500,10 +500,10 @@ internal sealed class TopPitch
         int prevCentre = 0;
         int prevRight = 0;
         TBOX joinedBox = blobs[0].bounding_box();
-        for (int i = 1; i < blobs.Count; i++)
+        for (int i = 1; i <= blobs.Count; i++)
         {
-            bool atFirst = false;
-            BLOBNBOX blob = blobs[i];
+            bool atFirst = i == blobs.Count;
+            BLOBNBOX blob = blobs[i % blobs.Count];
             if (blob.joined_to_prev())
             {
                 continue;
