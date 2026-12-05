@@ -14,10 +14,14 @@ int main(int argc, char **argv) {
   if (argc != 2 || std::strcmp(gnu_get_libc_version(), "2.39") != 0) return 1;
   std::ofstream out(argv[1]);
   float (*volatile fn)(float, float) = &::atan2f;
+  const uint32_t specials[] = {0, 0x80000000u, 0x7f800000u, 0xff800000u, 0x3f800000u, 0xbf800000u, 1u, 0x80000001u};
   for (int i = 0; i < 1000000; ++i) {
     uint32_t a = next(), b = next();
     float y, x;
-    if (i < 250000) {
+    if (i < 64) {
+      y = value(specials[i / 8]);
+      x = value(specials[i % 8]);
+    } else if (i < 250000) {
       y = static_cast<int16_t>(a >> 16);
       x = static_cast<int16_t>(b >> 16);
     } else {

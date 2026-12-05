@@ -24,13 +24,19 @@ public sealed partial class GlibcMathTests
             state = unchecked(state * 1664525u + 1013904223u);
             return state;
         }
+        uint[] specials = { 0, 0x80000000u, 0x7f800000u, 0xff800000u, 0x3f800000u, 0xbf800000u, 1u, 0x80000001u };
         for (int i = 0; i < 1000000; ++i)
         {
             uint a = Next();
             uint b = Next();
             float y;
             float x;
-            if (i < 250000)
+            if (i < 64)
+            {
+                y = BitConverter.Int32BitsToSingle(unchecked((int)specials[i / 8]));
+                x = BitConverter.Int32BitsToSingle(unchecked((int)specials[i % 8]));
+            }
+            else if (i < 250000)
             {
                 y = unchecked((short)(a >> 16));
                 x = unchecked((short)(b >> 16));

@@ -214,7 +214,7 @@ public sealed class GeometryReferenceTests
             Bool(f == g);
             Bool(f != g);
             Double(FCOORD.angle_from_direction(f.to_direction()));
-            FloatCoord(g.sqlength() > 0.0f ? f.nearest_pt_on_line(f, g) : f);
+            FloatCoord(f.nearest_pt_on_line(g, new FCOORD(0.6f, 0.8f)));
             Box(new TBOX(f));
             IntCoord(p.botleft());
             IntCoord(p.botright());
