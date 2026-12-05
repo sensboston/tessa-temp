@@ -453,7 +453,6 @@ void run_grid_sizes(std::ostream &out, const std::string &key, BLOBNBOX_LIST *li
   }
 }
 
-}  // namespace
 
 // IntGrid of the blob counts of a cell size: the neighbourhood sums, the rectangle tests, the
 // rotations and the threshold image.
