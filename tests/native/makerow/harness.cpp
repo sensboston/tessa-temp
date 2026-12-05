@@ -1590,7 +1590,7 @@ void suite_dropout_eq(std::ostream &out) {
 void suite_expand_eq(std::ostream &out) {
   CCStruct cc;
   Rng g{UINT64_C(0xA00A)};
-  for (int part = 0; part < 4; ++part) {
+  for (int part = 0; part < 6; ++part) {
     Lines l;
     for (int c = 0; c < 400; ++c) {
       int lq = g.range(3, 5);
@@ -1602,10 +1602,24 @@ void suite_expand_eq(std::ostream &out) {
       tb->max_blob_size = static_cast<float>(3 * L);
       TO_ROW_IT row_it(tb->get_rows());
       int cy = g.range(60, 100);
+      int sv[3] = {0, 0, 0};
       for (int k = 0; k < nrows; ++k) {
-        int sq = g.range(lq, lq + 3 + part);
-        int s = 4 * sq;
-        int bot = cy + g.range(-4, 4);
+        if (part < 4) {
+          sv[k] = 4 * g.range(lq, lq + 3 + part);
+        } else {
+          sv[k] = 4 * g.range(lq, lq + (part == 4 ? 1 : 0));
+        }
+      }
+      for (int k = 0; k < nrows; ++k) {
+        int s = sv[k];
+        int bot;
+        if (part < 4) {
+          bot = cy + g.range(-4, 4);
+        } else if (part == 4) {
+          bot = cy - g.range(0, 2);
+        } else {
+          bot = cy + g.range(1, 3);
+        }
         TO_ROW *row = nullptr;
         for (int j = 0; j < 2; ++j) {
           int h = g.range(5, 12);
@@ -1619,7 +1633,17 @@ void suite_expand_eq(std::ostream &out) {
         row->set_limits(static_cast<float>(cy - s / 2), static_cast<float>(cy + s / 2));
         row->set_parallel_line(0.0f, static_cast<float>(cy), 0.0f);
         row_it.add_to_end(row);
-        cy -= g.range(4, 16 + 4 * part);
+        if (part < 4) {
+          cy -= g.range(4, 16 + 4 * part);
+        } else if (part == 4) {
+          cy -= g.range(0, 2);
+        } else if (k + 1 < nrows) {
+          if (g.ri(2) == 0) {
+            cy -= (s + 3 * sv[k + 1]) / 4;
+          } else {
+            cy -= g.range(4, 16);
+          }
+        }
       }
       expand_rows(ICOORD(300, 200), tb, 0.0f, FCOORD(1.0f, 0.0f), 0, false);
       for (const std::string &t : block_lines(tb)) {

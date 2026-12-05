@@ -1587,7 +1587,7 @@ public sealed class MakerowDifferentialTests
     {
         Engine e = new Engine();
         Rng g = new Rng { state = 0xA00AUL };
-        for (int part = 0; part < 4; ++part)
+        for (int part = 0; part < 6; ++part)
         {
             List<string> l = new List<string>();
             for (int c = 0; c < 400; ++c)
@@ -1601,11 +1601,34 @@ public sealed class MakerowDifferentialTests
                 tb.max_blob_size = (float)(3 * L);
                 TO_ROW_IT row_it = new TO_ROW_IT(tb.get_rows());
                 int cy = g.Range(60, 100);
+                int[] sv = { 0, 0, 0 };
                 for (int k = 0; k < nrows; ++k)
                 {
-                    int sq = g.Range(lq, lq + 3 + part);
-                    int s = 4 * sq;
-                    int bot = cy + g.Range(-4, 4);
+                    if (part < 4)
+                    {
+                        sv[k] = 4 * g.Range(lq, lq + 3 + part);
+                    }
+                    else
+                    {
+                        sv[k] = 4 * g.Range(lq, lq + (part == 4 ? 1 : 0));
+                    }
+                }
+                for (int k = 0; k < nrows; ++k)
+                {
+                    int s = sv[k];
+                    int bot;
+                    if (part < 4)
+                    {
+                        bot = cy + g.Range(-4, 4);
+                    }
+                    else if (part == 4)
+                    {
+                        bot = cy - g.Range(0, 2);
+                    }
+                    else
+                    {
+                        bot = cy + g.Range(1, 3);
+                    }
                     TO_ROW? row = null;
                     for (int j = 0; j < 2; ++j)
                     {
@@ -1623,7 +1646,25 @@ public sealed class MakerowDifferentialTests
                     row!.set_limits((float)(cy - s / 2), (float)(cy + s / 2));
                     row.set_parallel_line(0.0f, (float)cy, 0.0f);
                     row_it.AddToEnd(row);
-                    cy -= g.Range(4, 16 + 4 * part);
+                    if (part < 4)
+                    {
+                        cy -= g.Range(4, 16 + 4 * part);
+                    }
+                    else if (part == 4)
+                    {
+                        cy -= g.Range(0, 2);
+                    }
+                    else if (k + 1 < nrows)
+                    {
+                        if (g.Ri(2) == 0)
+                        {
+                            cy -= (s + 3 * sv[k + 1]) / 4;
+                        }
+                        else
+                        {
+                            cy -= g.Range(4, 16);
+                        }
+                    }
                 }
                 e.Tx.makerow.expand_rows(new ICOORD(300, 200), tb, 0.0f, new FCOORD(1.0f, 0.0f), 0, false);
                 foreach (string t in BlockLines(tb))
