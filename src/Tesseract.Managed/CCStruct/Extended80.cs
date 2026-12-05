@@ -158,8 +158,14 @@ internal readonly struct Extended80 : IComparable<Extended80>
     // quadlsq.cpp: compare long double values in degree and variance guards.
     public static bool operator <(Extended80 first, Extended80 second) => first.CompareTo(second) < 0;
 
+    // C# requires relational operators to be defined in opposing pairs.
+    public static bool operator >(Extended80 first, Extended80 second) => first.CompareTo(second) > 0;
+
     // quadlsq.cpp: compare long double values in degree and variance guards.
     public static bool operator >=(Extended80 first, Extended80 second) => first.CompareTo(second) >= 0;
+
+    // C# requires relational operators to be defined in opposing pairs.
+    public static bool operator <=(Extended80 first, Extended80 second) => first.CompareTo(second) <= 0;
 
     // quadlsq.cpp: normalize and round a long double arithmetic result.
     private static Extended80 Normalize(BigInteger value, int exponent)
