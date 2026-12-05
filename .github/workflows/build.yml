@@ -1,7 +1,8 @@
 name: build
 
 # Two levels:
-# - pull requests: ubuntu, net8.0 and net10.0 (fast feedback on every commit);
+# - pull requests: ubuntu, net8.0 and net10.0 (fast feedback on every commit), plus the
+#   kernels job on ubuntu, windows and macos;
 # - main and manual runs: ubuntu, windows, macos x net8.0, net10.0.
 # A failed pull request job posts the errors and the failed tests as a PR comment.
 
@@ -161,6 +162,33 @@ jobs:
             wc -l "$RUNNER_TEMP/containers-expected.txt"
           } 2>&1 | tee ci-logs/containers-reference.log
 
+      - name: Build functions reference
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p ci-logs
+          {
+            g++ -DNDEBUG -O2 -ffp-contract=off -std=c++17 -DFAST_FLOAT \
+                -I "$RUNNER_TEMP/tess-generated" \
+                -I "$RUNNER_TEMP/tesseract/src/ccutil" \
+                -I "$RUNNER_TEMP/tesseract/src/ccstruct" \
+                -I "$RUNNER_TEMP/tesseract/src/lstm" \
+                -I "$RUNNER_TEMP/tesseract/src/arch" \
+                -I "$RUNNER_TEMP/tesseract/include" \
+                tests/native/functions/harness.cpp \
+                "$RUNNER_TEMP/tesseract/src/lstm/functions.cpp" \
+                "$RUNNER_TEMP/tesseract/src/arch/dotproduct.cpp" \
+                "$RUNNER_TEMP/tesseract/src/arch/intsimdmatrix.cpp" \
+                "$RUNNER_TEMP/tesseract/src/arch/simddetect.cpp" \
+                "$RUNNER_TEMP/tesseract/src/ccutil/params.cpp" \
+                "$RUNNER_TEMP/tesseract/src/ccutil/tprintf.cpp" \
+                "$RUNNER_TEMP/tesseract/src/ccutil/serialis.cpp" \
+                "$RUNNER_TEMP/tesseract/src/ccutil/errcode.cpp" \
+                -o "$RUNNER_TEMP/functions-harness"
+            "$RUNNER_TEMP/functions-harness" "$RUNNER_TEMP/functions-expected.txt"
+            wc -l "$RUNNER_TEMP/functions-expected.txt"
+          } 2>&1 | tee ci-logs/functions-reference.log
+
       - name: Report reference failure to PR
         if: failure() && github.event_name == 'pull_request'
         shell: bash
@@ -170,7 +198,7 @@ jobs:
           mkdir -p ci-logs
           {
             echo "### Reference CI failure (commit ${GITHUB_SHA::8})"
-            for f in ci-logs/fetch-data.log ci-logs/native-reference.log ci-logs/tessdata-reference.log ci-logs/lists-reference.log ci-logs/containers-reference.log ci-logs/native-ocr.log ci-logs/native-ocr-stderr.log; do
+            for f in ci-logs/fetch-data.log ci-logs/native-reference.log ci-logs/tessdata-reference.log ci-logs/lists-reference.log ci-logs/containers-reference.log ci-logs/functions-reference.log ci-logs/native-ocr.log ci-logs/native-ocr-stderr.log; do
               [ -f "$f" ] || continue
               echo
               echo "#### $f"
@@ -222,6 +250,12 @@ jobs:
         with:
           name: tessdata-reference
           path: ${{ runner.temp }}/tessdata-reference
+          if-no-files-found: error
+          retention-days: 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: functions-reference
+          path: ${{ runner.temp }}/functions-expected.txt
           if-no-files-found: error
           retention-days: 1
 
@@ -287,6 +321,11 @@ jobs:
           name: tessdata-reference
           path: tessdata-reference
 
+      - uses: actions/download-artifact@v4
+        with:
+          name: functions-reference
+          path: functions-reference
+
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: |
@@ -306,6 +345,7 @@ jobs:
           TESS_STDALGO_EXPECTED: ${{ github.workspace }}/stdalgo-reference/stdalgo-expected.txt
           TESS_LISTS_EXPECTED: ${{ github.workspace }}/lists-reference/lists-expected.txt
           TESS_CONTAINERS_EXPECTED: ${{ github.workspace }}/containers-reference/containers-expected.txt
+          TESS_FUNCTIONS_EXPECTED: ${{ github.workspace }}/functions-reference/functions-expected.txt
           TESS_TESSDATA_REFERENCE: ${{ github.workspace }}/tessdata-reference
           TESS_ORACLE_DIR: ${{ github.workspace }}/artifacts/oracle
           TESS_CORPUS_DIR: ${{ github.workspace }}/artifacts/corpus
@@ -347,5 +387,80 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: test-results-${{ matrix.os }}-${{ matrix.tfm }}
+          path: TestResults
+          if-no-files-found: ignore
+
+  # Platform-independent kernels, on every OS the library supports. The reference file comes
+  # from the ubuntu job, so these run the same bit-exact comparisons on Windows and macOS:
+  # the point is that float results must not depend on the platform CRT or libm
+  # (ARCHITECTURE.md section 6). This is the job that catches a last-bit difference such as
+  # MathF.Exp on Windows. No OCR data is needed here.
+  kernels:
+    needs: reference
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest, macos-latest]
+        tfm: [net8.0, net10.0]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: functions-reference
+          path: functions-reference
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+
+      - name: Build
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p ci-logs
+          dotnet build Tesseract.Managed.slnx -c Release 2>&1 | tee ci-logs/build.log
+
+      - name: Test kernels (${{ matrix.tfm }})
+        shell: bash
+        env:
+          TESS_FUNCTIONS_EXPECTED: ${{ github.workspace }}/functions-reference/functions-expected.txt
+        run: |
+          set -o pipefail
+          mkdir -p ci-logs
+          dotnet test tests/Tesseract.Managed.Tests -c Release -f ${{ matrix.tfm }} --no-build \
+            --filter "FullyQualifiedName~Tesseract.Tests.CCUtil.GlibcMathTests|FullyQualifiedName~Tesseract.Tests.Lstm.FunctionsTests|FullyQualifiedName~Tesseract.Tests.Arch.ArchTests" \
+            --blame-hang-timeout 20m \
+            --logger "trx;LogFileName=results.trx" --logger "console;verbosity=normal" \
+            --results-directory TestResults 2>&1 | tee ci-logs/test.log
+
+      - name: Report failure to PR
+        if: failure() && github.event_name == 'pull_request'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          {
+            echo "### Kernels CI failure: ${{ matrix.os }} / ${{ matrix.tfm }} (commit ${GITHUB_SHA::8})"
+            for f in ci-logs/build.log ci-logs/test.log; do
+              [ -f "$f" ] || continue
+              echo
+              echo "#### $f"
+              echo '```'
+              tail -n 60 "$f"
+              echo '```'
+            done
+          } > ci-logs/kernels-comment.md
+          gh pr comment ${{ github.event.pull_request.number }} --repo ${{ github.repository }} --body-file ci-logs/kernels-comment.md
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kernels-results-${{ matrix.os }}-${{ matrix.tfm }}
           path: TestResults
           if-no-files-found: ignore
