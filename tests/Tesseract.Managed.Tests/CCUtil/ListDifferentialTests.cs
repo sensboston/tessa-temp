@@ -360,6 +360,257 @@ public sealed class ListDifferentialTests
         }
     }
 
+    private interface IMulti
+    {
+        void Add(int index, int id);
+        void Reset(int index, int list);
+        void Last(int index);
+        void Forward(int index);
+        void Exchange(int first, int second);
+        void AddBefore(int index, int source);
+        void AddAfter(int index, int source);
+        void Sublist();
+        string Snapshot(int scenario, int step, string operation);
+    }
+
+    private sealed class ForwardMulti : IMulti
+    {
+        private readonly IntrusiveForwardList<ForwardItem>[] lists = { new IntrusiveForwardList<ForwardItem>(), new IntrusiveForwardList<ForwardItem>(), new IntrusiveForwardList<ForwardItem>() };
+        private readonly IntrusiveForwardList<ForwardItem>.Iterator[] its;
+        public ForwardMulti()
+        {
+            its = new[] { new IntrusiveForwardList<ForwardItem>.Iterator(lists[0]), new IntrusiveForwardList<ForwardItem>.Iterator(lists[1]), new IntrusiveForwardList<ForwardItem>.Iterator(lists[2]) };
+        }
+        public void Add(int index, int id) => its[index].AddToEnd(new ForwardItem(id));
+        public void Reset(int index, int list) => its[index].SetToList(lists[list]);
+        public void Last(int index) => its[index].MoveToLast();
+        public void Forward(int index) => its[index].Forward();
+        public void Exchange(int first, int second) => its[first].Exchange(its[second]);
+        public void AddBefore(int index, int source) => its[index].AddListBefore(lists[source]);
+        public void AddAfter(int index, int source) => its[index].AddListAfter(lists[source]);
+        public void Sublist() => lists[1].AssignToSublist(its[0], its[1]);
+        private static string Id(ForwardItem? link)
+        {
+            return link == null ? "-" : link.Id.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+        public string Snapshot(int scenario, int step, string operation)
+        {
+            StringBuilder line = new StringBuilder();
+            line.Append("multi ").Append(scenario).Append(' ').Append(step).Append(' ').Append(operation);
+            foreach (IntrusiveForwardList<ForwardItem> list in lists)
+            {
+                line.Append('|');
+                if (list.last != null)
+                {
+                    ForwardItem? first = list.last.next;
+                    ForwardItem? link = first;
+                    do
+                    {
+                        line.Append(Id(link)).Append(',');
+                        link = link!.next;
+                    }
+                    while (link != first);
+                }
+            }
+            foreach (IntrusiveForwardList<ForwardItem>.Iterator it in its)
+            {
+                line.Append('|').Append(Id(it.prev)).Append(',').Append(Id(it.current)).Append(',');
+                line.Append(Id(it.next)).Append(',').Append(Id(it.cycle_pt)).Append(':');
+                line.Append(it.ex_current_was_last ? '1' : '0');
+                line.Append(it.ex_current_was_cycle_pt ? '1' : '0');
+                line.Append(it.started_cycling ? '1' : '0').Append(':');
+                line.Append(it.AtFirst() ? '1' : '0');
+                line.Append(it.AtLast() ? '1' : '0');
+                line.Append(it.CycledList() ? '1' : '0');
+                line.Append(it.CurrentExtracted() ? '1' : '0');
+            }
+            return line.ToString();
+        }
+    }
+
+    private sealed class DoublyMulti : IMulti
+    {
+        private readonly IntrusiveList<DoublyItem>[] lists = { new IntrusiveList<DoublyItem>(), new IntrusiveList<DoublyItem>(), new IntrusiveList<DoublyItem>() };
+        private readonly IntrusiveList<DoublyItem>.Iterator[] its;
+        public DoublyMulti()
+        {
+            its = new[] { new IntrusiveList<DoublyItem>.Iterator(lists[0]), new IntrusiveList<DoublyItem>.Iterator(lists[1]), new IntrusiveList<DoublyItem>.Iterator(lists[2]) };
+        }
+        public void Add(int index, int id) => its[index].AddToEnd(new DoublyItem(id));
+        public void Reset(int index, int list) => its[index].SetToList(lists[list]);
+        public void Last(int index) => its[index].MoveToLast();
+        public void Forward(int index) => its[index].Forward();
+        public void Exchange(int first, int second) => its[first].Exchange(its[second]);
+        public void AddBefore(int index, int source) => its[index].AddListBefore(lists[source]);
+        public void AddAfter(int index, int source) => its[index].AddListAfter(lists[source]);
+        public void Sublist() => throw new InvalidOperationException();
+        private static string Id(DoublyItem? link)
+        {
+            return link == null ? "-" : link.Id.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+        public string Snapshot(int scenario, int step, string operation)
+        {
+            StringBuilder line = new StringBuilder();
+            line.Append("multi ").Append(scenario).Append(' ').Append(step).Append(' ').Append(operation);
+            foreach (IntrusiveList<DoublyItem> list in lists)
+            {
+                line.Append('|');
+                if (list.last != null)
+                {
+                    DoublyItem? first = list.last.next;
+                    DoublyItem? link = first;
+                    do
+                    {
+                        line.Append(Id(link)).Append(',');
+                        link = link!.next;
+                    }
+                    while (link != first);
+                }
+            }
+            foreach (IntrusiveList<DoublyItem>.Iterator it in its)
+            {
+                line.Append('|').Append(Id(it.prev)).Append(',').Append(Id(it.current)).Append(',');
+                line.Append(Id(it.next)).Append(',').Append(Id(it.cycle_pt)).Append(':');
+                line.Append(it.ex_current_was_last ? '1' : '0');
+                line.Append(it.ex_current_was_cycle_pt ? '1' : '0');
+                line.Append(it.started_cycling ? '1' : '0').Append(':');
+                line.Append(it.AtFirst() ? '1' : '0');
+                line.Append(it.AtLast() ? '1' : '0');
+                line.Append(it.CycledList() ? '1' : '0');
+                line.Append(it.CurrentExtracted() ? '1' : '0');
+            }
+            return line.ToString();
+        }
+    }
+
+    private sealed class ConsMulti : IMulti
+    {
+        private readonly ConsList<ConsItem>[] lists = { new ConsList<ConsItem>(), new ConsList<ConsItem>(), new ConsList<ConsItem>() };
+        private readonly ConsList<ConsItem>.Iterator[] its;
+        public ConsMulti()
+        {
+            its = new[] { new ConsList<ConsItem>.Iterator(lists[0]), new ConsList<ConsItem>.Iterator(lists[1]), new ConsList<ConsItem>.Iterator(lists[2]) };
+        }
+        public void Add(int index, int id) => its[index].AddToEnd(new ConsItem(id));
+        public void Reset(int index, int list) => its[index].SetToList(lists[list]);
+        public void Last(int index) => its[index].MoveToLast();
+        public void Forward(int index) => its[index].Forward();
+        public void Exchange(int first, int second) => its[first].Exchange(its[second]);
+        public void AddBefore(int index, int source) => its[index].AddListBefore(lists[source]);
+        public void AddAfter(int index, int source) => its[index].AddListAfter(lists[source]);
+        public void Sublist() => lists[1].AssignToSublist(its[0], its[1]);
+        private static string Id(ConsList<ConsItem>.Link? link)
+        {
+            return link == null ? "-" : link.data!.Id.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+        public string Snapshot(int scenario, int step, string operation)
+        {
+            StringBuilder line = new StringBuilder();
+            line.Append("multi ").Append(scenario).Append(' ').Append(step).Append(' ').Append(operation);
+            foreach (ConsList<ConsItem> list in lists)
+            {
+                line.Append('|');
+                if (list.last != null)
+                {
+                    ConsList<ConsItem>.Link? first = list.last.next;
+                    ConsList<ConsItem>.Link? link = first;
+                    do
+                    {
+                        line.Append(Id(link)).Append(',');
+                        link = link!.next;
+                    }
+                    while (link != first);
+                }
+            }
+            foreach (ConsList<ConsItem>.Iterator it in its)
+            {
+                line.Append('|').Append(Id(it.prev)).Append(',').Append(Id(it.current)).Append(',');
+                line.Append(Id(it.next)).Append(',').Append(Id(it.cycle_pt)).Append(':');
+                line.Append(it.ex_current_was_last ? '1' : '0');
+                line.Append(it.ex_current_was_cycle_pt ? '1' : '0');
+                line.Append(it.started_cycling ? '1' : '0').Append(':');
+                line.Append(it.AtFirst() ? '1' : '0');
+                line.Append(it.AtLast() ? '1' : '0');
+                line.Append(it.CycledList() ? '1' : '0');
+                line.Append(it.CurrentExtracted() ? '1' : '0');
+            }
+            return line.ToString();
+        }
+    }
+    private static void CompareMulti(StreamReader expected, int scenario)
+    {
+        IMulti world = scenario switch
+        {
+            0 => new ForwardMulti(),
+            1 => new DoublyMulti(),
+            _ => new ConsMulti(),
+        };
+        int step = 0;
+        void Check(string operation)
+        {
+            string actual = world.Snapshot(scenario, step, operation);
+            string? reference = expected.ReadLine();
+            Assert.True(actual == reference,
+                $"Multi scenario {scenario}, operation {step}:\nExpected: {reference ?? "<end of file>"}\nActual:   {actual}");
+            step++;
+        }
+        for (int list = 0; list < 3; list++)
+        {
+            for (int i = 0; i < 3; i++)
+            {
+                world.Add(list, list * 10 + i + 1);
+                Check("add");
+            }
+        }
+        world.Reset(0, 0);
+        Check("reset0");
+        world.Reset(1, 1);
+        Check("reset1");
+        world.Reset(2, 2);
+        Check("reset2");
+        world.Last(0);
+        Check("last0");
+        world.Exchange(0, 1);
+        Check("exchange_cross");
+        world.Reset(0, 0);
+        Check("reset0");
+        world.Reset(1, 0);
+        Check("reset1");
+        world.Last(1);
+        Check("last1");
+        world.Exchange(0, 1);
+        Check("exchange_ends");
+        world.Reset(0, 0);
+        Check("reset0");
+        world.Reset(1, 0);
+        Check("reset1");
+        world.Forward(1);
+        Check("forward1");
+        world.Exchange(0, 1);
+        Check("exchange_adjacent");
+        world.Reset(0, 0);
+        Check("reset0");
+        world.Reset(1, 0);
+        Check("reset1");
+        world.AddBefore(0, 2);
+        Check("before2");
+        world.Reset(2, 2);
+        Check("reset2");
+        world.AddAfter(0, 1);
+        Check("after1");
+        world.Reset(0, 0);
+        Check("reset0");
+        world.Reset(1, 0);
+        Check("reset1");
+        world.Last(1);
+        Check("last1");
+        if (scenario != 1)
+        {
+            world.Sublist();
+            Check("sublist");
+        }
+    }
+
     private static uint Next(ref ulong state)
     {
         state = unchecked(state * 6364136223846793005UL + 1442695040888963407UL);
@@ -482,6 +733,10 @@ public sealed class ListDifferentialTests
                 Assert.True(actual == reference,
                     $"Scenario {scenario}, operation {step}:\nExpected: {reference ?? "<end of file>"}\nActual:   {actual}");
             }
+        }
+        for (int scenario = 0; scenario < 3; scenario++)
+        {
+            CompareMulti(expected, scenario);
         }
         Assert.Null(expected.ReadLine());
     }

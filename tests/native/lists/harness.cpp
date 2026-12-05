@@ -231,6 +231,97 @@ static void run_scenario(std::ostream &out, int scenario) {
   }
 }
 
+// Directed multi-list scenarios. Each step is followed by a snapshot of all lists and iterators.
+template<typename Item>
+static void run_multi(std::ostream &out, int scenario) {
+  using Trait = Traits<Item>;
+  using List = typename Trait::List;
+  using Link = typename Trait::Link;
+  using Iterator = typename List::Iterator;
+  std::vector<Item *> cons_items;
+  std::unordered_map<Link *, int> ids;
+  {
+    List lists[3];
+    Iterator first(&lists[0]);
+    Iterator second(&lists[1]);
+    Iterator third(&lists[2]);
+    Iterator *its[] = {&first, &second, &third};
+    int step = 0;
+    auto snapshot = [&](const char *operation) {
+      out << "multi " << scenario << ' ' << step++ << ' ' << operation;
+      for (auto &list : lists) {
+        out << '|';
+        if (!list.empty()) {
+          Link *link = list.last->next;
+          do {
+            ids[link] = Trait::id(link);
+            out << Trait::id(link) << ',';
+            link = link->next;
+          } while (link != list.last->next);
+        }
+      }
+      auto emit = [&](Link *link) {
+        if (link == nullptr) {
+          out << '-';
+        } else {
+          auto found = ids.find(link);
+          if (found == ids.end()) {
+            std::cerr << "Unknown multi-list iterator link\n";
+            std::exit(2);
+          }
+          out << found->second;
+        }
+      };
+      for (auto *it : its) {
+        out << '|'; emit(it->prev);
+        out << ','; emit(it->current);
+        out << ','; emit(it->next);
+        out << ','; emit(it->cycle_pt);
+        out << ':' << it->ex_current_was_last << it->ex_current_was_cycle_pt << it->started_cycling;
+        out << ':' << it->at_first() << it->at_last() << it->cycled_list() << it->current_extracted();
+      }
+      out << '\n';
+    };
+    for (int list = 0; list < 3; ++list) {
+      for (int i = 0; i < 3; ++i) {
+        auto *item = new Item(list * 10 + i + 1);
+        if constexpr (Trait::cons) {
+          cons_items.push_back(item);
+        }
+        its[list]->add_to_end(item);
+        snapshot("add");
+      }
+    }
+    first.set_to_list(&lists[0]); snapshot("reset0");
+    second.set_to_list(&lists[1]); snapshot("reset1");
+    third.set_to_list(&lists[2]); snapshot("reset2");
+    first.move_to_last(); snapshot("last0");
+    first.exchange(&second); snapshot("exchange_cross");
+    first.set_to_list(&lists[0]); snapshot("reset0");
+    second.set_to_list(&lists[0]); snapshot("reset1");
+    second.move_to_last(); snapshot("last1");
+    first.exchange(&second); snapshot("exchange_ends");
+    first.set_to_list(&lists[0]); snapshot("reset0");
+    second.set_to_list(&lists[0]); snapshot("reset1");
+    second.forward(); snapshot("forward1");
+    first.exchange(&second); snapshot("exchange_adjacent");
+    first.set_to_list(&lists[0]); snapshot("reset0");
+    second.set_to_list(&lists[0]); snapshot("reset1");
+    first.add_list_before(&lists[2]); snapshot("before2");
+    third.set_to_list(&lists[2]); snapshot("reset2");
+    first.add_list_after(&lists[1]); snapshot("after1");
+    first.set_to_list(&lists[0]); snapshot("reset0");
+    second.set_to_list(&lists[0]); snapshot("reset1");
+    second.move_to_last(); snapshot("last1");
+    if constexpr (!std::is_same_v<Item, DoublyItem>) {
+      lists[1].assign_to_sublist(&first, &second); snapshot("sublist");
+    }
+  }
+  for (auto *item : cons_items) {
+    delete item;
+  }
+}
+
 int main(int argc, char **argv) {
   if (argc != 2) {
     std::cerr << "Usage: harness output-file\n";
@@ -249,5 +340,8 @@ int main(int argc, char **argv) {
       run_scenario<ConsItem>(out, scenario);
     }
   }
+  run_multi<ForwardItem>(out, 0);
+  run_multi<DoublyItem>(out, 1);
+  run_multi<ConsItem>(out, 2);
   return out ? 0 : 2;
 }
