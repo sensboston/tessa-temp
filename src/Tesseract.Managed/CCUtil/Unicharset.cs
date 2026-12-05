@@ -486,11 +486,8 @@ internal sealed class UNICHARSET
             bestTotalLength = (uint)strIndex;
             bestEncoding.Clear();
             bestEncoding.AddRange(encoding);
-            if (bestLengths != null)
-            {
-                bestLengths.Clear();
-                bestLengths.AddRange(lengths);
-            }
+            bestLengths.Clear();
+            bestLengths.AddRange(lengths);
         }
         if (strIndex == strLength)
         {
