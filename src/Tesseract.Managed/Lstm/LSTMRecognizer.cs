@@ -19,10 +19,9 @@
 // down to the beam search (RecognizeLineToBeam).
 //
 // Not ported:
-// - The rest of RecognizeLine(image_data, invert_threshold, debug, worst_dict_cert, line_box,
-//   words, ...): ExtractBestPathAsWords and the lstm_choice_mode part that fills the words
-//   need WERD_RES (a parallel task). The words parameter (PointerVector of WERD_RES) is left
-//   out of that overload; it throws NotImplementedException after the beam search.
+// (M2.6 words: RecognizeLine(image_data, invert_threshold, debug, worst_dict_cert, line_box, words, ...)
+// is complete: it calls ExtractBestPathAsWords and fills CTC_symbol_choices, segmented_timesteps and
+// timesteps of the words in lstm_choice_mode.)
 // - Dict::GlobalDawgCache: LoadDictionary gives the dictionary a private cache.
 // - The debug block at the end of RecognizeLine (LabelsFromOutputs, DisplayForward,
 //   DebugActivationPath): debug output only, GRAPHICS_DISABLED display and tprintf.
@@ -496,19 +495,73 @@ internal sealed class LSTMRecognizer
 
     // lstmrecognizer.cpp: RecognizeLine, first overload. Recognizes the line image, contained
     // within image_data, returning the ratings matrix and matching box_word for each WERD_RES
-    // in the output. The part that needs RecodeBeamSearch (M2.6) and WERD_RES is not ported:
-    // the method runs the network and then throws.
+    // in the output.
     internal void RecognizeLine(ImageData image_data, float invert_threshold, bool debug, double worst_dict_cert,
-                                TBOX line_box, int lstm_choice_mode, int lstm_choice_amount)
+                                TBOX line_box, PointerVector<WERD_RES> words, int lstm_choice_mode,
+                                int lstm_choice_amount)
     {
         if (!RecognizeLineToBeam(image_data, invert_threshold, debug, worst_dict_cert, lstm_choice_mode,
-                                 out _, out _))
+                                 out NetworkIO outputs, out float scale_factor))
         {
             return;
         }
-        // The rest of upstream (ExtractBestPathAsWords, which builds WERD_RES, and the lstm_choice_mode part
-        // that fills the words) needs WERD_RES, which is a parallel task.
-        throw new NotImplementedException("RecodeBeamSearch.ExtractBestPathAsWords needs WERD_RES; use RecognizeLineToBeam.");
+        RecodeBeamSearch search = search_!;
+        search.ExtractBestPathAsWords(line_box, scale_factor, debug, GetUnicharset(), words);
+        if (lstm_choice_mode != 0)
+        {
+            search.extractSymbolChoices(GetUnicharset());
+            for (int i = 0; i < lstm_choice_amount; ++i)
+            {
+                search.DecodeSecondaryBeams(outputs, kDictRatio, kCertOffset, worst_dict_cert, GetUnicharset());
+                search.extractSymbolChoices(GetUnicharset());
+            }
+            search.segmentTimestepsByCharacters();
+            uint char_it = 0;
+            for (int i = 0; i < words.size(); ++i)
+            {
+                WERD_RES word = words[i]!;
+                // The same segments as word.segmented_timesteps, in the type of the beam search.
+                List<List<List<RecodeBeamSearch.Choice>>> word_segments = new List<List<List<RecodeBeamSearch.Choice>>>();
+                for (int j = 0; j < word.end; ++j)
+                {
+                    if (char_it < search.ctc_choices.Count)
+                    {
+                        word.CTC_symbol_choices.Add(ToPairs(search.ctc_choices[(int)char_it]));
+                    }
+                    if (char_it < search.segmentedTimesteps.Count)
+                    {
+                        word.segmented_timesteps.Add(ToPairs(search.segmentedTimesteps[(int)char_it]));
+                        word_segments.Add(search.segmentedTimesteps[(int)char_it]);
+                    }
+                    ++char_it;
+                }
+                word.timesteps = ToPairs(RecodeBeamSearch.combineSegmentedTimesteps(word_segments));
+            }
+            search.segmentedTimesteps.Clear();
+            search.ctc_choices.Clear();
+            search.excludedUnichars.Clear();
+        }
+    }
+
+    // The vectors of pair<const char *, float> of WERD_RES hold the Choice entries of the beam search.
+    private static List<(byte[] first, float second)> ToPairs(List<RecodeBeamSearch.Choice> choices)
+    {
+        List<(byte[] first, float second)> pairs = new List<(byte[] first, float second)>(choices.Count);
+        foreach (RecodeBeamSearch.Choice choice in choices)
+        {
+            pairs.Add((choice.Character, choice.Value));
+        }
+        return pairs;
+    }
+
+    private static List<List<(byte[] first, float second)>> ToPairs(List<List<RecodeBeamSearch.Choice>> segment)
+    {
+        List<List<(byte[] first, float second)>> pairs = new List<List<(byte[] first, float second)>>(segment.Count);
+        foreach (List<RecodeBeamSearch.Choice> timestep in segment)
+        {
+            pairs.Add(ToPairs(timestep));
+        }
+        return pairs;
     }
 
     // The part of the first RecognizeLine overload of upstream before ExtractBestPathAsWords: runs the
