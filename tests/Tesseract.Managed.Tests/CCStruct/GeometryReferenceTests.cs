@@ -207,6 +207,25 @@ public sealed class GeometryReferenceTests
             moved.move_right_edge(3);
             moved.move_top_edge(-4);
             Box(moved);
+            Bool(a == b);
+            Bool(a != b);
+            Float(a.length());
+            Float(a.pt_to_pt_dist(b));
+            Bool(f == g);
+            Bool(f != g);
+            Double(FCOORD.angle_from_direction(f.to_direction()));
+            FloatCoord(g.sqlength() > 0.0f ? f.nearest_pt_on_line(f, g) : f);
+            Box(new TBOX(f));
+            IntCoord(p.botleft());
+            IntCoord(p.botright());
+            IntCoord(p.topleft());
+            IntCoord(p.topright());
+            moved.set_to_given_coords(x1, y1, x2, y2);
+            Box(moved);
+            DIR128 direct = new(x1);
+            DIR128 direct2 = new(x2);
+            direct += direct2;
+            Number(direct.get_dir());
             Assert.Equal(lines[i], s.ToString());
         }
     }

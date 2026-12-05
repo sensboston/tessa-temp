@@ -68,6 +68,16 @@ int main(int argc, char **argv) {
     moved = p; moved.rotate(FCOORD(0.6f, 0.8f)); out(s, moved);
     moved = p; moved.rotate_large(FCOORD(0.6f, 0.8f)); out(s, moved);
     moved = p; moved.move_bottom_edge(-1); moved.move_left_edge(2); moved.move_right_edge(3); moved.move_top_edge(-4); out(s, moved);
+    s << ' ' << (a == b) << ' ' << (a != b) << ' ' << bits(a.length()) << ' ' << bits(a.pt_to_pt_dist(b));
+    s << ' ' << (f == g) << ' ' << (f != g) << ' ' << bits(FCOORD::angle_from_direction(f.to_direction()));
+    if (g.sqlength() > 0.0f) out(s, f.nearest_pt_on_line(f, g));
+    else out(s, f);
+    out(s, TBOX(f));
+    out(s, p.botleft()); out(s, p.botright()); out(s, p.topleft()); out(s, p.topright());
+    moved.set_to_given_coords(x1, y1, x2, y2); out(s, moved);
+    DIR128 direct(x1), direct2(x2);
+    direct += direct2;
+    s << ' ' << static_cast<int>(direct.get_dir());
     s << '\n';
   }
 }
