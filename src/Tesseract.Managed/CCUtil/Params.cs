@@ -17,7 +17,7 @@ using System.Text;
 
 namespace Tesseract.CCUtil;
 
-/// <summary>Constraints on what kind of parameters <see cref="ParamUtils.SetParam"/> may modify.</summary>
+/// <summary>Constraints on what kind of parameters <c>ParamUtils.SetParam</c> may modify.</summary>
 internal enum SetParamConstraint
 {
     // params.h: SET_PARAM_CONSTRAINT_NONE.

@@ -9,7 +9,7 @@ using System.Text;
 
 namespace Tesseract.CCUtil;
 
-/// <summary>Typed output slot for <see cref="ScanUtils.Tfscanf"/>.</summary>
+/// <summary>Typed output slot for <c>ScanUtils.Tfscanf</c>.</summary>
 internal abstract class ScanArg
 {
     private protected ScanArg()
@@ -77,7 +77,7 @@ internal abstract class ScanArg
     }
 }
 
-/// <summary>32-bit signed integer slot for <see cref="ScanUtils.Tfscanf"/>.</summary>
+/// <summary>32-bit signed integer slot for <c>ScanUtils.Tfscanf</c>.</summary>
 internal sealed class Int32ScanArg : ScanArg
 {
     internal int Value { get; set; }
@@ -98,7 +98,7 @@ internal sealed class Int32ScanArg : ScanArg
     }
 }
 
-/// <summary>32-bit unsigned integer slot for <see cref="ScanUtils.Tfscanf"/>.</summary>
+/// <summary>32-bit unsigned integer slot for <c>ScanUtils.Tfscanf</c>.</summary>
 internal sealed class UInt32ScanArg : ScanArg
 {
     internal uint Value { get; set; }
@@ -119,7 +119,7 @@ internal sealed class UInt32ScanArg : ScanArg
     }
 }
 
-/// <summary>64-bit signed integer slot for <see cref="ScanUtils.Tfscanf"/>.</summary>
+/// <summary>64-bit signed integer slot for <c>ScanUtils.Tfscanf</c>.</summary>
 internal sealed class Int64ScanArg : ScanArg
 {
     internal long Value { get; set; }
@@ -140,7 +140,7 @@ internal sealed class Int64ScanArg : ScanArg
     }
 }
 
-/// <summary>64-bit unsigned integer slot for <see cref="ScanUtils.Tfscanf"/>.</summary>
+/// <summary>64-bit unsigned integer slot for <c>ScanUtils.Tfscanf</c>.</summary>
 internal sealed class UInt64ScanArg : ScanArg
 {
     internal ulong Value { get; set; }
@@ -161,7 +161,7 @@ internal sealed class UInt64ScanArg : ScanArg
     }
 }
 
-/// <summary>16-bit signed integer slot for <see cref="ScanUtils.Tfscanf"/>.</summary>
+/// <summary>16-bit signed integer slot for <c>ScanUtils.Tfscanf</c>.</summary>
 internal sealed class Int16ScanArg : ScanArg
 {
     internal short Value { get; set; }
@@ -182,7 +182,7 @@ internal sealed class Int16ScanArg : ScanArg
     }
 }
 
-/// <summary>8-bit unsigned integer slot for <see cref="ScanUtils.Tfscanf"/>.</summary>
+/// <summary>8-bit unsigned integer slot for <c>ScanUtils.Tfscanf</c>.</summary>
 internal sealed class ByteScanArg : ScanArg
 {
     internal byte Value { get; set; }
@@ -203,7 +203,7 @@ internal sealed class ByteScanArg : ScanArg
     }
 }
 
-/// <summary>Single-precision float slot for <see cref="ScanUtils.Tfscanf"/>.</summary>
+/// <summary>Single-precision float slot for <c>ScanUtils.Tfscanf</c>.</summary>
 internal sealed class SingleScanArg : ScanArg
 {
     internal float Value { get; set; }
@@ -224,7 +224,7 @@ internal sealed class SingleScanArg : ScanArg
     }
 }
 
-/// <summary>Double-precision float slot for <see cref="ScanUtils.Tfscanf"/>.</summary>
+/// <summary>Double-precision float slot for <c>ScanUtils.Tfscanf</c>.</summary>
 internal sealed class DoubleScanArg : ScanArg
 {
     internal double Value { get; set; }
@@ -245,7 +245,7 @@ internal sealed class DoubleScanArg : ScanArg
     }
 }
 
-/// <summary>Byte/UTF-8 string slot for <see cref="ScanUtils.Tfscanf"/>.</summary>
+/// <summary>Byte/UTF-8 string slot for <c>ScanUtils.Tfscanf</c>.</summary>
 internal sealed class StringScanArg : ScanArg
 {
     private byte[] rawBytes = Array.Empty<byte>();
