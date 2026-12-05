@@ -5,6 +5,17 @@ source tools/reference/lib.sh
 
 mkdir -p ci-logs
 {
+  # CI may restore the older oracle cache entry, which has no LSTM trace points.
+  # Reuse the pinned release fetched by 160-network-reference.sh, or fetch it here.
+  source oracle/versions.env
+  native_oracle="$RUNNER_TEMP/oracle-$ORACLE_RELEASE"
+  if [ ! -x "$native_oracle/bin/tesseract" ]; then
+    repo="${GITHUB_REPOSITORY:-$(git remote get-url origin | sed -E 's#.*github\.com[:/]##; s#\.git$##')}"
+    url="https://github.com/$repo/releases/download/$ORACLE_RELEASE/$ORACLE_ARCHIVE_NAME"
+    mkdir -p "$native_oracle"
+    curl -fsSL --retry 3 "$url" | tar -xz -C "$native_oracle"
+  fi
+  test -x "$native_oracle/bin/tesseract"
   venv="$RUNNER_TEMP/lstm-forward-venv"
   lines="$RUNNER_TEMP/lstm-forward-lines"
   line_manifest="$RUNNER_TEMP/lstm-forward-lines.tsv"
@@ -14,11 +25,11 @@ mkdir -p ci-logs
   "$venv/bin/pip" install Pillow==11.3.0 numpy==2.2.6
   "$venv/bin/python" -m unittest discover -s tests/corpus-tools -v
   "$venv/bin/python" tools/corpus/make_lines.py --corpus "$TESS_CORPUS_DIR" \
-    --tesseract "$TESS_ORACLE_DIR/bin/tesseract" --output "$lines" \
+    --tesseract "$native_oracle/bin/tesseract" --output "$lines" \
     --manifest "$line_manifest"
   "$venv/bin/python" tools/oracle/lstm_reference.py --corpus "$TESS_CORPUS_DIR" \
     --lines "$lines" --manifest "$line_manifest" \
-    --tesseract "$TESS_ORACLE_DIR/bin/tesseract" --archive "$archive" \
+    --tesseract "$native_oracle/bin/tesseract" --archive "$archive" \
     --limit 6 --main-models-only
   mkdir -p "$reference"
   tar -xzf "$archive" -C "$reference"
