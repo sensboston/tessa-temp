@@ -113,6 +113,23 @@ jobs:
           } > ci-logs/reference-comment.md
           gh pr comment ${{ github.event.pull_request.number }} --repo ${{ github.repository }} --body-file ci-logs/reference-comment.md
 
+      - name: Report native OCR output to PR
+        if: success() && github.event_name == 'pull_request'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          {
+            echo "### Native OCR passed (commit ${GITHUB_SHA::8})"
+            echo
+            echo "Output for pages/phototest.tif using tessdata_fast/eng:"
+            echo '```'
+            cat ci-logs/native-ocr.log
+            echo '```'
+            echo "Expected word: quick"
+          } > ci-logs/reference-success.md
+          gh pr comment ${{ github.event.pull_request.number }} --repo ${{ github.repository }} --body-file ci-logs/reference-success.md
+
       - uses: actions/upload-artifact@v4
         with:
           name: stdalgo-reference
