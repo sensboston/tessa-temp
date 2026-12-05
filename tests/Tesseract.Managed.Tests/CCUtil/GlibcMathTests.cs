@@ -14,7 +14,7 @@ using Xunit.Abstractions;
 
 namespace Tesseract.Tests.CCUtil;
 
-public sealed class GlibcMathTests
+public sealed partial class GlibcMathTests
 {
     private const ulong FnvOffset = 14695981039346656037UL;
     private const ulong FnvPrime = 1099511628211UL;

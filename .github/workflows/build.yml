@@ -189,6 +189,94 @@ jobs:
             wc -l "$RUNNER_TEMP/functions-expected.txt"
           } 2>&1 | tee ci-logs/functions-reference.log
 
+      - name: Build exhaustive logf reference
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p ci-logs
+          tests/native/logf/build.sh 2>&1 | tee ci-logs/logf-reference.log
+
+      - name: Build NetworkIO reference
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p ci-logs
+          tests/native/networkio/build.sh 2>&1 | tee ci-logs/networkio-reference.log
+
+      - name: Build weightmatrix reference
+        shell: bash
+        env:
+          TESS_ORACLE_DIR: ${{ github.workspace }}/artifacts/oracle
+          TESS_CORPUS_DIR: ${{ github.workspace }}/artifacts/corpus
+        run: |
+          set -euo pipefail
+          mkdir -p ci-logs
+          {
+            reference="$RUNNER_TEMP/weightmatrix-reference"
+            mkdir -p "$reference"
+            # Leptonica headers come from the oracle archive (the network headers include them).
+            flags="-DNDEBUG -O2 -ffp-contract=off -std=c++17 -DFAST_FLOAT -DGRAPHICS_DISABLED -fno-access-control"
+            includes="-I $RUNNER_TEMP/tess-generated \
+                -I $RUNNER_TEMP/tesseract/src/ccutil \
+                -I $RUNNER_TEMP/tesseract/src/ccstruct \
+                -I $RUNNER_TEMP/tesseract/src/lstm \
+                -I $RUNNER_TEMP/tesseract/src/arch \
+                -I $RUNNER_TEMP/tesseract/src/viewer \
+                -I $TESS_ORACLE_DIR/include/leptonica \
+                -I $RUNNER_TEMP/tesseract/include"
+            src="$RUNNER_TEMP/tesseract/src"
+            # (a) random matrices, real weightmatrix.cpp and the arch files.
+            g++ $flags $includes \
+                tests/native/weightmatrix/harness.cpp \
+                "$src/lstm/weightmatrix.cpp" \
+                "$src/lstm/functions.cpp" \
+                "$src/arch/dotproduct.cpp" \
+                "$src/arch/intsimdmatrix.cpp" \
+                "$src/arch/simddetect.cpp" \
+                "$src/ccstruct/statistc.cpp" \
+                "$src/ccutil/params.cpp" \
+                "$src/ccutil/tprintf.cpp" \
+                "$src/ccutil/serialis.cpp" \
+                "$src/ccutil/errcode.cpp" \
+                -o "$RUNNER_TEMP/weightmatrix-harness"
+            "$RUNNER_TEMP/weightmatrix-harness" "$reference/weightmatrix-expected.txt" 2> /dev/null
+            wc -l "$reference/weightmatrix-expected.txt"
+            # (b) the weight matrices of the 12 models, real network classes.
+            g++ $flags -ffunction-sections -fdata-sections -Wl,--gc-sections $includes \
+                tests/native/weightmatrix/models.cpp \
+                "$src/lstm/network.cpp" \
+                "$src/lstm/plumbing.cpp" \
+                "$src/lstm/series.cpp" \
+                "$src/lstm/parallel.cpp" \
+                "$src/lstm/reversed.cpp" \
+                "$src/lstm/input.cpp" \
+                "$src/lstm/dropout.cpp" \
+                "$src/lstm/reconfig.cpp" \
+                "$src/lstm/maxpool.cpp" \
+                "$src/lstm/convolve.cpp" \
+                "$src/lstm/fullyconnected.cpp" \
+                "$src/lstm/lstm.cpp" \
+                "$src/lstm/networkio.cpp" \
+                "$src/lstm/stridemap.cpp" \
+                "$src/lstm/weightmatrix.cpp" \
+                "$src/lstm/functions.cpp" \
+                "$src/arch/dotproduct.cpp" \
+                "$src/arch/intsimdmatrix.cpp" \
+                "$src/arch/simddetect.cpp" \
+                "$src/ccstruct/statistc.cpp" \
+                "$src/ccutil/params.cpp" \
+                "$src/ccutil/tprintf.cpp" \
+                "$src/ccutil/serialis.cpp" \
+                "$src/ccutil/errcode.cpp" \
+                "$src/ccutil/tessdatamanager.cpp" \
+                -o "$RUNNER_TEMP/weightmatrix-models-harness"
+            mapfile -t models < <(find "$TESS_CORPUS_DIR/models" -type f -name '*.traineddata' | sort)
+            test "${#models[@]}" -eq 12
+            "$RUNNER_TEMP/weightmatrix-models-harness" "$reference/weightmatrix-models.txt" "${models[@]}" 2> /dev/null
+            test "$(grep -c '^MODEL ' "$reference/weightmatrix-models.txt")" -eq 12
+            wc -l "$reference/weightmatrix-models.txt"
+          } 2>&1 | tee ci-logs/weightmatrix-reference.log
+
       - name: Build unicharset reference
         shell: bash
         env:
@@ -381,7 +469,7 @@ jobs:
           mkdir -p ci-logs
           {
             echo "### Reference CI failure (commit ${GITHUB_SHA::8})"
-            for f in ci-logs/fetch-data.log ci-logs/native-reference.log ci-logs/tessdata-reference.log ci-logs/lists-reference.log ci-logs/containers-reference.log ci-logs/functions-reference.log ci-logs/unicharset-reference.log ci-logs/params-reference.log ci-logs/thresholding-reference.log ci-logs/native-ocr.log ci-logs/native-ocr-stderr.log; do
+            for f in ci-logs/fetch-data.log ci-logs/native-reference.log ci-logs/tessdata-reference.log ci-logs/lists-reference.log ci-logs/containers-reference.log ci-logs/functions-reference.log ci-logs/weightmatrix-reference.log ci-logs/logf-reference.log ci-logs/networkio-reference.log ci-logs/unicharset-reference.log ci-logs/params-reference.log ci-logs/thresholding-reference.log ci-logs/native-ocr.log ci-logs/native-ocr-stderr.log; do
               [ -f "$f" ] || continue
               echo
               echo "#### $f"
@@ -410,6 +498,11 @@ jobs:
             echo "Tessdata manager parity: 12 models and $(wc -l < "$RUNNER_TEMP/tessdata-reference/components.sha256.tsv") components checked (Directory output and SHA-256)."
             echo "Unicharset parity: $(find "$RUNNER_TEMP/unicharset-reference/dumps" -name '*.unicharset.txt' | wc -l) native dumps and $(find "$RUNNER_TEMP/unicharset-reference/encode" -name '*.txt' | wc -l) encode reports collected for the managed comparison."
             echo "Recoder parity: $(find "$RUNNER_TEMP/unicharset-reference/recoder" -name '*.recoder.txt' | wc -l) native recoder dumps collected for byte comparison, including decoder prefix tables."
+            echo
+            echo "Exhaustive logf reference (real glibc FMA and SSE2):"
+            echo '```'
+            grep -E '^First FMA/SSE2|^Compared actual' ci-logs/logf-reference.log
+            echo '```'
           } > ci-logs/reference-success.md
           gh pr comment ${{ github.event.pull_request.number }} --repo ${{ github.repository }} --body-file ci-logs/reference-success.md
 
@@ -445,6 +538,24 @@ jobs:
           retention-days: 1
       - uses: actions/upload-artifact@v4
         with:
+          name: logf-reference
+          path: ${{ runner.temp }}/logf-expected.txt
+          if-no-files-found: error
+          retention-days: 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: networkio-reference
+          path: ${{ runner.temp }}/networkio-expected.txt
+          if-no-files-found: error
+          retention-days: 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: weightmatrix-reference
+          path: ${{ runner.temp }}/weightmatrix-reference
+          if-no-files-found: error
+          retention-days: 1
+      - uses: actions/upload-artifact@v4
+        with:
           name: unicharset-reference
           path: ${{ runner.temp }}/unicharset-reference
           if-no-files-found: error
@@ -457,14 +568,14 @@ jobs:
           retention-days: 1
       - uses: actions/upload-artifact@v4
         with:
-          name: binarize-reference
-          path: ${{ runner.temp }}/binarize-reference
+          name: params-oracle-reference
+          path: ${{ runner.temp }}/params-oracle-reference
           if-no-files-found: error
           retention-days: 1
       - uses: actions/upload-artifact@v4
         with:
-          name: params-oracle-reference
-          path: ${{ runner.temp }}/params-oracle-reference
+          name: binarize-reference
+          path: ${{ runner.temp }}/binarize-reference
           if-no-files-found: error
           retention-days: 1
 
@@ -541,6 +652,21 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
+          name: logf-reference
+          path: logf-reference
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: networkio-reference
+          path: networkio-reference
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: weightmatrix-reference
+          path: weightmatrix-reference
+
+      - uses: actions/download-artifact@v4
+        with:
           name: unicharset-reference
           path: unicharset-reference
 
@@ -576,9 +702,12 @@ jobs:
         shell: bash
         env:
           TESS_STDALGO_EXPECTED: ${{ github.workspace }}/stdalgo-reference/stdalgo-expected.txt
+          TESS_NETWORKIO_EXPECTED: ${{ github.workspace }}/networkio-reference/networkio-expected.txt
           TESS_LISTS_EXPECTED: ${{ github.workspace }}/lists-reference/lists-expected.txt
           TESS_CONTAINERS_EXPECTED: ${{ github.workspace }}/containers-reference/containers-expected.txt
           TESS_FUNCTIONS_EXPECTED: ${{ github.workspace }}/functions-reference/functions-expected.txt
+          TESS_LOGF_EXPECTED: ${{ github.workspace }}/logf-reference/logf-expected.txt
+          TESS_WEIGHTMATRIX_REFERENCE: ${{ github.workspace }}/weightmatrix-reference
           TESS_UNICHARSET_REFERENCE: ${{ github.workspace }}/unicharset-reference
           TESS_PARAMS_EXPECTED: ${{ github.workspace }}/params-reference/params-expected.txt
           TESS_PARAMS_ORACLE_REFERENCE: ${{ github.workspace }}/params-oracle-reference
@@ -646,8 +775,18 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
+          name: weightmatrix-reference
+          path: weightmatrix-reference
+
+      - uses: actions/download-artifact@v4
+        with:
           name: functions-reference
           path: functions-reference
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: logf-reference
+          path: logf-reference
 
       - uses: actions/download-artifact@v4
         with:
@@ -671,12 +810,14 @@ jobs:
         shell: bash
         env:
           TESS_FUNCTIONS_EXPECTED: ${{ github.workspace }}/functions-reference/functions-expected.txt
+          TESS_LOGF_EXPECTED: ${{ github.workspace }}/logf-reference/logf-expected.txt
+          TESS_WEIGHTMATRIX_REFERENCE: ${{ github.workspace }}/weightmatrix-reference
           TESS_PARAMS_EXPECTED: ${{ github.workspace }}/params-reference/params-expected.txt
         run: |
           set -o pipefail
           mkdir -p ci-logs
           dotnet test tests/Tesseract.Managed.Tests -c Release -f ${{ matrix.tfm }} --no-build \
-            --filter "FullyQualifiedName~Tesseract.Tests.CCUtil.GlibcMathTests|FullyQualifiedName~Tesseract.Tests.CCUtil.GlibcPrintfTests|FullyQualifiedName~Tesseract.Tests.CCUtil.UnicharTests|FullyQualifiedName~Tesseract.Tests.CCUtil.UnicharsetTests|FullyQualifiedName~Tesseract.Tests.CCUtil.UnicharCompressTests.RecodedCharIdSetTruncateEqualityAndHashMatchUpstream|FullyQualifiedName~Tesseract.Tests.CCUtil.UnicharCompressTests.MalformedRecoderDataReturnsFalse|FullyQualifiedName~Tesseract.Tests.Lstm.FunctionsTests|FullyQualifiedName~Tesseract.Tests.Arch.ArchTests|FullyQualifiedName~Tesseract.Tests.CCUtil.ScanUtilsTests|(FullyQualifiedName~Tesseract.Tests.CCUtil.ParamsTests&FullyQualifiedName!~OracleTessdumpParamsMatchesByteForByte)" \
+            --filter "FullyQualifiedName~Tesseract.Tests.Lstm.WeightMatrix|FullyQualifiedName~Tesseract.Tests.CCStruct.MatrixDeserializeSizeTests|FullyQualifiedName~Tesseract.Tests.CCUtil.GlibcMathTests|FullyQualifiedName~Tesseract.Tests.CCUtil.GlibcPrintfTests|FullyQualifiedName~Tesseract.Tests.CCUtil.UnicharTests|FullyQualifiedName~Tesseract.Tests.CCUtil.UnicharsetTests|FullyQualifiedName~Tesseract.Tests.CCUtil.UnicharCompressTests.RecodedCharIdSetTruncateEqualityAndHashMatchUpstream|FullyQualifiedName~Tesseract.Tests.CCUtil.UnicharCompressTests.MalformedRecoderDataReturnsFalse|FullyQualifiedName~Tesseract.Tests.Lstm.FunctionsTests|FullyQualifiedName~Tesseract.Tests.Arch.ArchTests|FullyQualifiedName~Tesseract.Tests.Lstm.StrideMapTests|FullyQualifiedName~Tesseract.Tests.Lstm.NetworkIOTests|FullyQualifiedName~Tesseract.Tests.Lstm.NetworkScratchTests|FullyQualifiedName~Tesseract.Tests.CCUtil.ScanUtilsTests|(FullyQualifiedName~Tesseract.Tests.CCUtil.ParamsTests&FullyQualifiedName!~OracleTessdumpParamsMatchesByteForByte)" \
             --blame-hang-timeout 20m \
             --logger "trx;LogFileName=results.trx" --logger "console;verbosity=normal" \
             --results-directory TestResults 2>&1 | tee ci-logs/test.log
