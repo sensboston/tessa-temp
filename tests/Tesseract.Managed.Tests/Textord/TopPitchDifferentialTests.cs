@@ -116,7 +116,7 @@ public sealed class TopPitchDifferentialTests
             List<FPSEGPT> sync1 = new List<FPSEGPT>();
             double score1 = PitSync1.check_pitch_sync(blobs, 12, 2, row.projection,
                 ParamsLookup.FindDouble(parameters.GlobalParams, "pitsync_joined_edge").Value,
-                out short occupation1, sync1);
+                out _, sync1);
             AppendSync(lines, "SYNC1", score1, 0, sync1);
             List<FPSEGPT> sync2 = new List<FPSEGPT>();
             double score2 = PithSync.check_pitch_sync2(blobs, (short)blobs.Count, 12, 2,
