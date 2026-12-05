@@ -120,6 +120,7 @@ public sealed class TessWordStrBoxRenderer : TessResultRenderer
     }
 
     // wordstrboxrenderer.cpp: TessWordStrBoxRenderer::AddImageHandler.
+    /// <inheritdoc />
     protected override bool AddImageHandler(TessBaseApi api)
     {
         byte[]? text = api.GetWordStrBoxTextBytes(ImageNum);

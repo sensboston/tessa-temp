@@ -985,6 +985,7 @@ public sealed class TessPAGERenderer : TessResultRenderer
     }
 
     // pagerenderer.cpp: TessPAGERenderer::BeginDocumentHandler.
+    /// <inheritdoc />
     protected override bool BeginDocumentHandler()
     {
         begin_document_ = true;
@@ -992,6 +993,7 @@ public sealed class TessPAGERenderer : TessResultRenderer
     }
 
     // pagerenderer.cpp: TessPAGERenderer::AddImageHandler.
+    /// <inheritdoc />
     protected override bool AddImageHandler(TessBaseApi api)
     {
         if (begin_document_)
@@ -1034,6 +1036,7 @@ public sealed class TessPAGERenderer : TessResultRenderer
     }
 
     // pagerenderer.cpp: TessPAGERenderer::EndDocumentHandler.
+    /// <inheritdoc />
     protected override bool EndDocumentHandler()
     {
         AppendString("</PcGts>\n");

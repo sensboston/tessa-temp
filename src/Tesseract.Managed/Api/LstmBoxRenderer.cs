@@ -128,6 +128,7 @@ public sealed class TessLSTMBoxRenderer : TessResultRenderer
     }
 
     // lstmboxrenderer.cpp: TessLSTMBoxRenderer::AddImageHandler.
+    /// <inheritdoc />
     protected override bool AddImageHandler(TessBaseApi api)
     {
         byte[]? text = api.GetLSTMBoxTextBytes(ImageNum);

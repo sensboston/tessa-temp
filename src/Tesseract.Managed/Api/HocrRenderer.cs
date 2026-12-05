@@ -590,6 +590,7 @@ public sealed class TessHOcrRenderer : TessResultRenderer
     }
 
     // hocrrenderer.cpp: TessHOcrRenderer::BeginDocumentHandler.
+    /// <inheritdoc />
     protected override bool BeginDocumentHandler()
     {
         AppendString(
@@ -613,6 +614,7 @@ public sealed class TessHOcrRenderer : TessResultRenderer
     }
 
     // hocrrenderer.cpp: TessHOcrRenderer::EndDocumentHandler.
+    /// <inheritdoc />
     protected override bool EndDocumentHandler()
     {
         AppendString(" </body>\n</html>\n");
@@ -620,6 +622,7 @@ public sealed class TessHOcrRenderer : TessResultRenderer
     }
 
     // hocrrenderer.cpp: TessHOcrRenderer::AddImageHandler.
+    /// <inheritdoc />
     protected override bool AddImageHandler(TessBaseApi api)
     {
         byte[]? hocr = api.GetHOCRTextBytes(ImageNum);

@@ -275,6 +275,7 @@ public sealed class TessAltoRenderer : TessResultRenderer
     }
 
     // altorenderer.cpp: TessAltoRenderer::BeginDocumentHandler.
+    /// <inheritdoc />
     protected override bool BeginDocumentHandler()
     {
         begin_document_ = true;
@@ -282,6 +283,7 @@ public sealed class TessAltoRenderer : TessResultRenderer
     }
 
     // altorenderer.cpp: TessAltoRenderer::AddImageHandler.
+    /// <inheritdoc />
     protected override bool AddImageHandler(TessBaseApi api)
     {
         if (begin_document_)
@@ -329,6 +331,7 @@ public sealed class TessAltoRenderer : TessResultRenderer
     }
 
     // altorenderer.cpp: TessAltoRenderer::EndDocumentHandler.
+    /// <inheritdoc />
     protected override bool EndDocumentHandler()
     {
         AppendString("\t</Layout>\n</alto>\n");
