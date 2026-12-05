@@ -14,6 +14,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <None Include="../../docs/licenses/Arm-logf-MIT.txt" Pack="true" PackagePath="licenses/" />
+  </ItemGroup>
+
+  <ItemGroup>
     <InternalsVisibleTo Include="Tesseract.Managed.Tests" />
   </ItemGroup>
 
