@@ -121,7 +121,7 @@ internal sealed class FPCUTPT
         }
 
         xpos = x;
-        cost = double.MaxValue;
+        cost = float.MaxValue;
         pred = null;
         this.faked = faking;
         terminal = false;
@@ -209,7 +209,7 @@ internal sealed class FPCUTPT
             fwd_balance |= lead_flag;
         }
         xpos = x;
-        cost = double.MaxValue;
+        cost = float.MaxValue;
         pred = null;
         this.faked = faking;
         terminal = false;
