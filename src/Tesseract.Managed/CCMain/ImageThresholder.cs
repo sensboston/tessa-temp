@@ -243,7 +243,15 @@ internal sealed class ImageThresholder
     // thresholder.cpp: ImageThresholder::ThresholdToPix.
     internal bool ThresholdToPix(out Pix? pix, ThresholdMethod? method = null)
     {
+        return ThresholdToPix(out pix, out _, method);
+    }
+
+    // thresholder.cpp: ImageThresholder::Threshold (the part that makes the images). Also returns the
+    // thresholds image of the Leptonica methods (null for Otsu and for a binary image).
+    internal bool ThresholdToPix(out Pix? pix, out Pix? thresholds, ThresholdMethod? method)
+    {
         pix = null;
+        thresholds = null;
         if (image_width_ > short.MaxValue || image_height_ > short.MaxValue)
         {
             return false;
@@ -278,7 +286,8 @@ internal sealed class ImageThresholder
         {
             GetOtsuAdaptiveSizes(out int tileSize, out int halfSmoothSize, out float scoreFraction);
             grey.OtsuAdaptiveThreshold(tileSize, tileSize, halfSmoothSize, halfSmoothSize,
-                                       scoreFraction, out _, out Pix binary);
+                                       scoreFraction, out Pix leptonicaThresholds, out Pix binary);
+            thresholds = leptonicaThresholds;
             binary.XRes = grey.XRes;
             binary.YRes = grey.YRes;
             pix = binary;
@@ -295,7 +304,8 @@ internal sealed class ImageThresholder
 
             GetSauvolaSizes(grey.Width, grey.Height, out int halfWindow, out int nx, out int ny,
                             out float kFactor);
-            grey.SauvolaBinarizeTiled(halfWindow, kFactor, nx, ny, out _, out Pix binary);
+            grey.SauvolaBinarizeTiled(halfWindow, kFactor, nx, ny, out Pix sauvolaThresholds, out Pix binary);
+            thresholds = sauvolaThresholds;
             binary.XRes = grey.XRes;
             binary.YRes = grey.YRes;
             pix = binary;

@@ -42,8 +42,8 @@ using TesseractEngine = Tesseract.CCMain.Tesseract;
 using TO_BLOCK_IT = Tesseract.CCUtil.IntrusiveForwardList<Tesseract.CCStruct.TO_BLOCK>.Iterator;
 using TO_BLOCK_LIST = Tesseract.CCUtil.IntrusiveForwardList<Tesseract.CCStruct.TO_BLOCK>;
 using WERD_IT = Tesseract.CCUtil.IntrusiveList<Tesseract.CCStruct.WERD>.Iterator;
-using PageSegMode = Tesseract.CCMain.PageSegMode;
-using PageSegModes = Tesseract.CCMain.PageSegModes;
+using PageSegMode = Tesseract.PageSegMode;
+using PageSegModes = Tesseract.PageSegModes;
 
 namespace Tesseract.Tests.Textord;
 
