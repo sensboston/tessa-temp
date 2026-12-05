@@ -88,6 +88,116 @@ internal static class GlibcPrintf
         return FormatRounded(sign, rounded, exponent, precision);
     }
 
+    /// <summary>snprintf "%.{precision}g" of a double, with exact decimal rounding.</summary>
+    internal static string FormatG(double value, int precision)
+    {
+        if (precision < 1)
+        {
+            precision = 1;
+        }
+        long bits = BitConverter.DoubleToInt64Bits(value);
+        bool sign = bits < 0;
+        int exponentField = (int)((bits >> 52) & 0x7ff);
+        ulong fraction = (ulong)bits & 0x000fffffffffffffUL;
+        if (exponentField == 0x7ff)
+        {
+            if (fraction != 0)
+            {
+                return sign ? "-nan" : "nan";
+            }
+            return sign ? "-inf" : "inf";
+        }
+        if (exponentField == 0 && fraction == 0)
+        {
+            return sign ? "-0" : "0";
+        }
+        ulong mantissa;
+        int binaryExponent;
+        if (exponentField == 0)
+        {
+            mantissa = fraction;
+            binaryExponent = -1074;
+        }
+        else
+        {
+            mantissa = fraction | (1UL << 52);
+            binaryExponent = exponentField - 1023 - 52;
+        }
+        BigInteger numerator;
+        int decimalExponentShift;
+        if (binaryExponent >= 0)
+        {
+            numerator = new BigInteger(mantissa) << binaryExponent;
+            decimalExponentShift = 0;
+        }
+        else
+        {
+            int power = -binaryExponent;
+            numerator = new BigInteger(mantissa) * BigInteger.Pow(5, power);
+            decimalExponentShift = -power;
+        }
+        string digits = numerator.ToString(CultureInfo.InvariantCulture);
+        int exponent = digits.Length - 1 + decimalExponentShift;
+        string rounded = RoundDigits(digits, precision, ref exponent);
+        return FormatRounded(sign, rounded, exponent, precision);
+    }
+
+    /// <summary>Formats a float with a fixed number of decimal places using ties-to-even rounding.</summary>
+    internal static string FormatF(float value, int precision)
+    {
+        if (precision < 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(precision));
+        }
+        int bits = BitConverter.SingleToInt32Bits(value);
+        bool sign = bits < 0;
+        int exponentField = (bits >> 23) & 0xff;
+        int fraction = bits & 0x7fffff;
+        if (exponentField == 0xff)
+        {
+            if (fraction != 0)
+            {
+                return sign ? "-nan" : "nan";
+            }
+            return sign ? "-inf" : "inf";
+        }
+        int mantissa;
+        int binaryExponent;
+        if (exponentField == 0)
+        {
+            mantissa = fraction;
+            binaryExponent = -149;
+        }
+        else
+        {
+            mantissa = fraction | 0x800000;
+            binaryExponent = exponentField - 127 - 23;
+        }
+        BigInteger scaled = new BigInteger(mantissa) * BigInteger.Pow(10, precision);
+        if (binaryExponent >= 0)
+        {
+            scaled <<= binaryExponent;
+        }
+        else
+        {
+            BigInteger denominator = BigInteger.One << -binaryExponent;
+            BigInteger quotient = BigInteger.DivRem(scaled, denominator, out BigInteger remainder);
+            int compare = (remainder * 2).CompareTo(denominator);
+            if (compare > 0 || (compare == 0 && !quotient.IsEven))
+            {
+                quotient += BigInteger.One;
+            }
+            scaled = quotient;
+        }
+        string digits = scaled.ToString(CultureInfo.InvariantCulture);
+        if (precision > 0)
+        {
+            digits = digits.PadLeft(precision + 1, '0');
+            digits = digits.Substring(0, digits.Length - precision) + "." + digits.Substring(digits.Length - precision);
+        }
+        return sign ? "-" + digits : digits;
+    }
+
     /// <summary>Rounds exact decimal digits to the given number of significant digits, ties to even.</summary>
     private static string RoundDigits(string digits, int precision, ref int exponent)
     {
