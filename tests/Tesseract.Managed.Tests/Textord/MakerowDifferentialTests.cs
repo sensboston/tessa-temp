@@ -532,6 +532,8 @@ public sealed class MakerowDifferentialTests
         Image? thr = useGrey ? new Image(half ? pg.thr_half : pg.thr_same) : null;
         if (passReal)
         {
+            // The native harness stops the run at compute_fixed_pitch (ld --wrap).
+            p.E.Tx.wordseg.topitch_.StopBeforeForTests = true;
             try
             {
                 p.E.Tx.TextordPage(psm, new FCOORD(1.0f, 0.0f), pg.w, pg.h, pg.img, thr, grey, false, p.dia,

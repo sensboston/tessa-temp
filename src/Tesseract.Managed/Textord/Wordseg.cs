@@ -54,7 +54,7 @@ internal sealed class Wordseg
     internal readonly BoolParam textord_space_size_is_variable;
 
     private readonly Tovars tovars_;
-    private readonly TopPitch topitch_;
+    internal readonly TopPitch topitch_;
 
     internal Wordseg(ParamsVectors globalParams)
     {

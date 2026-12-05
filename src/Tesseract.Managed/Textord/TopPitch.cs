@@ -85,6 +85,10 @@ internal sealed class TopPitch
         }
     }
 
+    // Test seam, not a part of upstream: the differential tests of the stages before compute_fixed_pitch
+    // stop the run here, like the native harnesses that wrap the function.
+    internal bool StopBeforeForTests;
+
     // topitch.cpp: compute_fixed_pitch.
     // Decide whether each row is fixed pitch individually.
     // Correlate definite and uncertain results to obtain an individual
@@ -94,6 +98,10 @@ internal sealed class TopPitch
                                       float gradient,             // page skew
                                       bool testing_on)            // correct orientation
     {
+        if (StopBeforeForTests)
+        {
+            throw new NotImplementedException("compute_fixed_pitch (stopped by a test)");
+        }
         TO_BLOCK_IT block_it;                                     // iterator
         TO_BLOCK block;                                           // current block;
         TO_ROW row;                                               // current row
