@@ -90,7 +90,7 @@ internal sealed class Convolve : Network
             int outIx = 0;
             for (int x = -half_x_; x <= half_x_; ++x, outIx += yScale * ni_)
             {
-                StrideMap.Index xIndex = new StrideMap.Index(destIndex);
+                StrideMap.Index xIndex = destIndex;
                 if (!xIndex.AddOffset(x, FD_WIDTH))
                 {
                     output.Randomize(t, outIx, yScale * ni_,
@@ -101,7 +101,7 @@ internal sealed class Convolve : Network
                     int outIy = outIx;
                     for (int y = -half_y_; y <= half_y_; ++y, outIy += ni_)
                     {
-                        StrideMap.Index yIndex = new StrideMap.Index(xIndex);
+                        StrideMap.Index yIndex = xIndex;
                         if (!yIndex.AddOffset(y, FD_HEIGHT))
                         {
                             output.Randomize(t, outIy, ni_,

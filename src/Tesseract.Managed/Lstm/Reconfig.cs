@@ -109,7 +109,7 @@ internal class Reconfig : Network
             {
                 for (int y = 0; y < y_scale_; ++y)
                 {
-                    StrideMap.Index srcXY = new StrideMap.Index(srcIndex);
+                    StrideMap.Index srcXY = srcIndex;
                     if (srcXY.AddOffset(x, FD_WIDTH) && srcXY.AddOffset(y, FD_HEIGHT))
                     {
                         output.CopyTimeStepGeneral(outT, (x * y_scale_ + y) * ni_, ni_, input, srcXY.t, 0);
