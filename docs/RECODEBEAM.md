@@ -1,11 +1,15 @@
 # RecodeBeamSearch (M2.6)
 
 `src/Tesseract.Managed/Lstm/RecodeBeam.cs` ports `lstm/recodebeam.h` and `recodebeam.cpp`. The header of the
-file lists what is not ported: `ExtractBestPathAsWords` and `InitializeWord` (they build `WERD_RES`, a parallel
-task; `ExtractBestPathAsWordsFront` is the part of `ExtractBestPathAsWords` before the first `WERD_RES`) and the
-debug printing. `LSTMRecognizer` has `LoadDictionary`, `GetDict`, `search_`, `LabelsViaReEncode` and
-`RecognizeLineToBeam`, which is the first `RecognizeLine` overload up to `ExtractBestPathAsWords` (the overload
-itself throws `NotImplementedException` after the beam search).
+file lists what is not ported: the debug printing. `ExtractBestPathAsWords` and `InitializeWord` are ported (they
+build the `WERD_RES` of the words: fake blobs from the character boundaries, the ratings matrix with one
+`BLOB_CHOICE` per character, `FakeWordFromRatings`); `ExtractBestPathAsWordsFront` is the part of
+`ExtractBestPathAsWords` before the first `WERD_RES`, kept for the tests of the beam search alone. `LSTMRecognizer`
+has `LoadDictionary`, `GetDict`, `search_`, `LabelsViaReEncode`, `RecognizeLineToBeam` (the first `RecognizeLine`
+overload up to `ExtractBestPathAsWords`) and the complete `RecognizeLine(image_data, invert_threshold, debug,
+worst_dict_cert, line_box, words, lstm_choice_mode, lstm_choice_amount)`, which fills a `PointerVector<WERD_RES>` and,
+in the choice modes, the symbol choices and timesteps of the words. These functions have no right-to-left handling;
+the words of a right-to-left model are in visual order, as upstream gives them.
 
 Managed memory: `RecodeNode` is a class; the heaps hold references. Upstream moves the `DawgPositionVector` from
 node to node (copy constructor and `operator=` of `RecodeNode`); here a pool of nodes and a pool of
@@ -38,3 +42,12 @@ hash) and the heap sifting are the upstream ones.
   converted to 8 bit as `GetRectImage` does). Two things are outside of the beam search and handled in the test:
   right-to-left models are skipped (the CLI gives the text in logical order, `ResultIterator`/bidi, M5) and
   runs of spaces are collapsed (the words of the CLI are split at spaces).
+- The words: the harness also calls the real `RecognizeLine` that fills the words, for every case, in two variants
+  (B: invert threshold 0.7; R: the image rotated by 180 degrees before the call, threshold 0.0, noise outputs;
+  the real function runs the network itself with `upside_down` false), with and without the dictionary and for
+  `lstm_choice_mode` 0, 1 and 2, with a line box that moves with the index of the case. Every `WERD_RES` is dumped
+  (word box, blank count, flags, fake blobs with outlines, `best_choice` and `raw_choice` with ratings and
+  certainties by bits, states, permuter, script positions, the cooked choices, the ratings matrix with every
+  `BLOB_CHOICE` list, reject map, flags, space certainty, `end`, and counts and hashes of the timesteps, the
+  segmented timesteps and the symbol choices) into `recodebeam-words-expected.txt`.
+  `RecodeBeamWordsReferenceTests` runs the full managed pipeline and compares every line.

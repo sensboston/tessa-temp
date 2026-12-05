@@ -12,7 +12,8 @@
 # and xcoords, the character boundaries, the choice mode (timesteps, secondary beams, symbol choices). The same
 # images then go through the native tesseract CLI of the oracle (--oem 1 --psm 13, -c dotproduct=generic),
 # and its text is appended as CLI rows (id, exit code, hex of stdout, "-" when empty). The published directory
-# has cases.tsv, images/ and recodebeam-expected.txt; the tests read it from TESS_RECODEBEAM_REFERENCE and
+# has cases.tsv, images/, recodebeam-expected.txt and recodebeam-words-expected.txt (the words of the real
+# RecognizeLine that fills WERD_RES, see the harness); the tests read it from TESS_RECODEBEAM_REFERENCE and
 # TESS_RECODEBEAM_EXPECTED.
 set -euo pipefail
 source tools/reference/lib.sh
@@ -52,8 +53,11 @@ mkdir -p ci-logs
       -o "$build/recodebeam-harness"
 
   "$build/recodebeam-harness" "$TESS_CORPUS_DIR/models" "$reference/cases.tsv" "$reference/images" \
-      "$reference/recodebeam-expected.txt"
+      "$reference/recodebeam-expected.txt" "$reference/recodebeam-words-expected.txt"
   test -s "$reference/recodebeam-expected.txt"
+  test -s "$reference/recodebeam-words-expected.txt"
+  grep -c "^WS" "$reference/recodebeam-words-expected.txt"
+  tail -n 1 "$reference/recodebeam-words-expected.txt"
   grep -c '^STEPS' "$reference/recodebeam-expected.txt"
   tail -n 1 "$reference/recodebeam-expected.txt"
 
