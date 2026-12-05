@@ -67,5 +67,8 @@ g++ "$objdir"/*.o \
 mkdir -p "$output"
 # Leptonica and the harness report problems on stderr; summarize instead of flooding the log.
 "$RUNNER_TEMP/makerow-harness" "$binarize" "$output" 2> "$RUNNER_TEMP/makerow-harness.err"
-sort "$RUNNER_TEMP/makerow-harness.err" | uniq -c | head -20
+# (The debug output of makerow.cpp is long: write the summary to a file first, a pipe into head would fail.)
+sort "$RUNNER_TEMP/makerow-harness.err" | uniq -c | sort -rn > "$RUNNER_TEMP/makerow-harness.sum"
+wc -l < "$RUNNER_TEMP/makerow-harness.sum"
+head -20 "$RUNNER_TEMP/makerow-harness.sum"
 tail -n 1 "$output/makerow-expected.txt" | grep -q '^END '
