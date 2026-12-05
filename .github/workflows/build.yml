@@ -189,6 +189,13 @@ jobs:
             wc -l "$RUNNER_TEMP/functions-expected.txt"
           } 2>&1 | tee ci-logs/functions-reference.log
 
+      - name: Build exhaustive logf reference
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p ci-logs
+          tests/native/logf/build.sh 2>&1 | tee ci-logs/logf-reference.log
+
       - name: Build NetworkIO reference
         shell: bash
         run: |
@@ -346,7 +353,7 @@ jobs:
           mkdir -p ci-logs
           {
             echo "### Reference CI failure (commit ${GITHUB_SHA::8})"
-            for f in ci-logs/fetch-data.log ci-logs/native-reference.log ci-logs/tessdata-reference.log ci-logs/lists-reference.log ci-logs/containers-reference.log ci-logs/functions-reference.log ci-logs/networkio-reference.log ci-logs/unicharset-reference.log ci-logs/params-reference.log ci-logs/native-ocr.log ci-logs/native-ocr-stderr.log; do
+            for f in ci-logs/fetch-data.log ci-logs/native-reference.log ci-logs/tessdata-reference.log ci-logs/lists-reference.log ci-logs/containers-reference.log ci-logs/functions-reference.log ci-logs/logf-reference.log ci-logs/networkio-reference.log ci-logs/unicharset-reference.log ci-logs/params-reference.log ci-logs/native-ocr.log ci-logs/native-ocr-stderr.log; do
               [ -f "$f" ] || continue
               echo
               echo "#### $f"
@@ -406,6 +413,12 @@ jobs:
         with:
           name: functions-reference
           path: ${{ runner.temp }}/functions-expected.txt
+          if-no-files-found: error
+          retention-days: 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: logf-reference
+          path: ${{ runner.temp }}/logf-expected.txt
           if-no-files-found: error
           retention-days: 1
       - uses: actions/upload-artifact@v4
@@ -506,6 +519,11 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
+          name: logf-reference
+          path: logf-reference
+
+      - uses: actions/download-artifact@v4
+        with:
           name: networkio-reference
           path: networkio-reference
 
@@ -545,6 +563,7 @@ jobs:
           TESS_LISTS_EXPECTED: ${{ github.workspace }}/lists-reference/lists-expected.txt
           TESS_CONTAINERS_EXPECTED: ${{ github.workspace }}/containers-reference/containers-expected.txt
           TESS_FUNCTIONS_EXPECTED: ${{ github.workspace }}/functions-reference/functions-expected.txt
+          TESS_LOGF_EXPECTED: ${{ github.workspace }}/logf-reference/logf-expected.txt
           TESS_UNICHARSET_REFERENCE: ${{ github.workspace }}/unicharset-reference
           TESS_PARAMS_EXPECTED: ${{ github.workspace }}/params-reference/params-expected.txt
           TESS_PARAMS_ORACLE_REFERENCE: ${{ github.workspace }}/params-oracle-reference
@@ -616,6 +635,11 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
+          name: logf-reference
+          path: logf-reference
+
+      - uses: actions/download-artifact@v4
+        with:
           name: params-reference
           path: params-reference
 
@@ -636,6 +660,7 @@ jobs:
         shell: bash
         env:
           TESS_FUNCTIONS_EXPECTED: ${{ github.workspace }}/functions-reference/functions-expected.txt
+          TESS_LOGF_EXPECTED: ${{ github.workspace }}/logf-reference/logf-expected.txt
           TESS_PARAMS_EXPECTED: ${{ github.workspace }}/params-reference/params-expected.txt
         run: |
           set -o pipefail
