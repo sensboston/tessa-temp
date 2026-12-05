@@ -381,11 +381,14 @@ void run_touching_rows(std::ostream &out) {
     for (int x : {2, 6, 10, 14}) {
       cell_it.add_to_end(new ICOORDELT(static_cast<int16_t>(x), 0));
     }
+    trace_fpchop("MONO calling fixed_pitch_words " + shape.name);
     ROW *row = fixed_pitch_words(&to_row);
+    trace_fpchop("MONO fixed_pitch_words returned " + shape.name);
     if (row == nullptr) {
       throw std::runtime_error("fixed_pitch_words returned no row for " + shape.name);
     }
     dump_touching_row(out, shape.name, &to_row, row);
+    trace_fpchop("MONO dumped " + shape.name);
     delete row;
   }
 }
