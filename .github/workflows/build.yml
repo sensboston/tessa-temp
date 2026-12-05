@@ -330,6 +330,48 @@ jobs:
             echo "Native params oracle reference: 6 langs, 27 configs, 6 tessconfigs, 1 combo."
           } 2>&1 | tee ci-logs/params-reference.log
 
+      - name: Build thresholding image references
+        shell: bash
+        env:
+          TESS_ORACLE_DIR: ${{ github.workspace }}/artifacts/oracle
+          TESS_CORPUS_DIR: ${{ github.workspace }}/artifacts/corpus
+        run: |
+          set -euo pipefail
+          mkdir -p ci-logs
+          {
+          reference="$RUNNER_TEMP/binarize-reference"
+          mkdir -p "$reference"
+          for set in pages blocks; do
+            while IFS= read -r image; do
+              stem="$(basename "${image%.*}")"
+              for method in 0 1 2; do
+                output="$reference/${set}__${stem}__${method}.pnm"
+                echo "Native binarize: $set/$stem method=$method"
+                "$TESS_ORACLE_DIR/bin/tessdump" binarize \
+                  "$TESS_CORPUS_DIR/models/tessdata_fast" eng "$image" "$output" \
+                  --psm 3 -c "thresholding_method=$method"
+              done
+            done < <(find "$TESS_CORPUS_DIR/$set" -maxdepth 1 -type f | sort)
+          done
+          harness="$RUNNER_TEMP/thresholding-reference"
+          g++ -O2 -std=c++17 \
+            -I"$TESS_ORACLE_DIR/include" -I"$TESS_ORACLE_DIR/include/leptonica" \
+            tests/native/thresholding/harness.cpp \
+            -L"$TESS_ORACLE_DIR/lib" -Wl,-rpath,"$TESS_ORACLE_DIR/lib" \
+            -ltesseract -llept -pthread -o "$harness"
+          export LD_LIBRARY_PATH="$TESS_ORACLE_DIR/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          for spec in "pages phototest.tif 0 144" "pages phototest.tif 1 300" \
+                      "pages phototest.tif 2 600" "blocks devatest.png 0 200" \
+                      "blocks devatest.png 1 300" "blocks devatest.png 2 600"; do
+            read -r set image method ppi <<< "$spec"
+            stem="${image%.*}"
+            "$harness" "$TESS_CORPUS_DIR/models/tessdata_fast" \
+              "$TESS_CORPUS_DIR/$set/$image" \
+              "$reference/rect__${set}__${stem}__${method}__${ppi}.pnm" "$method" "$ppi"
+          done
+          test "$(find "$reference" -type f -name '*.pnm' | wc -l)" -eq 51
+          } 2>&1 | tee ci-logs/thresholding-reference.log
+
       - name: Report reference failure to PR
         if: failure() && github.event_name == 'pull_request'
         shell: bash
@@ -339,7 +381,7 @@ jobs:
           mkdir -p ci-logs
           {
             echo "### Reference CI failure (commit ${GITHUB_SHA::8})"
-            for f in ci-logs/fetch-data.log ci-logs/native-reference.log ci-logs/tessdata-reference.log ci-logs/lists-reference.log ci-logs/containers-reference.log ci-logs/functions-reference.log ci-logs/unicharset-reference.log ci-logs/params-reference.log ci-logs/native-ocr.log ci-logs/native-ocr-stderr.log; do
+            for f in ci-logs/fetch-data.log ci-logs/native-reference.log ci-logs/tessdata-reference.log ci-logs/lists-reference.log ci-logs/containers-reference.log ci-logs/functions-reference.log ci-logs/unicharset-reference.log ci-logs/params-reference.log ci-logs/thresholding-reference.log ci-logs/native-ocr.log ci-logs/native-ocr-stderr.log; do
               [ -f "$f" ] || continue
               echo
               echo "#### $f"
@@ -413,45 +455,6 @@ jobs:
           path: ${{ runner.temp }}/params-expected.txt
           if-no-files-found: error
           retention-days: 1
-      - name: Build thresholding image references
-        shell: bash
-        env:
-          TESS_ORACLE_DIR: ${{ github.workspace }}/artifacts/oracle
-          TESS_CORPUS_DIR: ${{ github.workspace }}/artifacts/corpus
-        run: |
-          set -euo pipefail
-          reference="$RUNNER_TEMP/binarize-reference"
-          mkdir -p "$reference"
-          for set in pages blocks; do
-            while IFS= read -r image; do
-              stem="$(basename "${image%.*}")"
-              for method in 0 1 2; do
-                output="$reference/${set}__${stem}__${method}.pnm"
-                echo "Native binarize: $set/$stem method=$method"
-                "$TESS_ORACLE_DIR/bin/tessdump" binarize \
-                  "$TESS_CORPUS_DIR/models/tessdata_fast" eng "$image" "$output" \
-                  --psm 3 -c "thresholding_method=$method"
-              done
-            done < <(find "$TESS_CORPUS_DIR/$set" -maxdepth 1 -type f | sort)
-          done
-          harness="$RUNNER_TEMP/thresholding-reference"
-          g++ -O2 -std=c++17 \
-            -I"$TESS_ORACLE_DIR/include" -I"$TESS_ORACLE_DIR/include/leptonica" \
-            tests/native/thresholding/harness.cpp \
-            -L"$TESS_ORACLE_DIR/lib" -Wl,-rpath,"$TESS_ORACLE_DIR/lib" \
-            -ltesseract -llept -pthread -o "$harness"
-          export LD_LIBRARY_PATH="$TESS_ORACLE_DIR/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-          for spec in "pages phototest.tif 0 144" "pages phototest.tif 1 300" \
-                      "pages phototest.tif 2 600" "blocks devatest.png 0 200" \
-                      "blocks devatest.png 1 300" "blocks devatest.png 2 600"; do
-            read -r set image method ppi <<< "$spec"
-            stem="${image%.*}"
-            "$harness" "$TESS_CORPUS_DIR/models/tessdata_fast" \
-              "$TESS_CORPUS_DIR/$set/$image" \
-              "$reference/rect__${set}__${stem}__${method}__${ppi}.pnm" "$method" "$ppi"
-          done
-          test "$(find "$reference" -type f -name '*.pnm' | wc -l)" -eq 51
-
       - uses: actions/upload-artifact@v4
         with:
           name: binarize-reference
