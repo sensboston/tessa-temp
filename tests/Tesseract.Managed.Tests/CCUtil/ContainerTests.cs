@@ -224,7 +224,7 @@ public sealed class ContainerTests
                     throw new InvalidDataException("Unknown native container record: " + fields[0]);
             }
         }
-        Assert.Equal(339656, heapRecords, "Unexpected number of native heap state records.");
+        Assert.Equal(339656, heapRecords);
         Assert.Equal(20 * 1000, randomRecords);
         Assert.Equal(48, helperRecords);
         Assert.Equal(9, sortRecords);
