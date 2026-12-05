@@ -9,8 +9,10 @@
 // - the same object numbers in both files;
 // - the same dictionary text, with the /CreationDate and /ModDate values left out and, for encoded streams (any
 //   /Filter), the /Length value left out (the encoded length can differ between implementations);
-// - the same stream data: FlateDecode streams are inflated and compared byte for byte, the other streams (DCTDecode,
-//   CCITTFaxDecode, JPXDecode) are compared as they are stored.
+// - the same stream data: FlateDecode streams are inflated and compared byte for byte; CCITTFaxDecode (group 4)
+//   streams are decoded to their pixels (width, height and one byte per pixel) and the pixels are compared; the other
+//   streams (DCTDecode, JPXDecode) are compared as they are stored. The encoded bytes of a G4 stream may differ
+//   between encoders while the pixels are the same; docs/PDF.md lists the known differences.
 // Checked for each file on its own: the xref table has the size of the trailer, every 10-digit offset points at the
 // header "N 0 obj" of its object, startxref points at the xref keyword, and every stream has an endstream and endobj
 // behind its data.
@@ -22,6 +24,7 @@ using System.IO.Compression;
 using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
+using Leptonica;
 
 namespace Tesseract.Tests.Api;
 
@@ -199,6 +202,7 @@ internal sealed class PdfStructure
             var data = new byte[streamLength];
             Buffer.BlockCopy(bytes, dataStart, data, 0, streamLength);
             bool flate = dict.Contains("/FlateDecode", StringComparison.Ordinal);
+            bool g4 = dict.Contains("/CCITTFaxDecode", StringComparison.Ordinal);
             if (flate)
             {
                 try
@@ -208,6 +212,18 @@ internal sealed class PdfStructure
                 catch (InvalidDataException)
                 {
                     Problems.Add("object " + number + " FlateDecode data does not inflate");
+                    return;
+                }
+            }
+            else if (g4)
+            {
+                try
+                {
+                    data = DecodeG4Pixels(dict, data);
+                }
+                catch (Exception e) when (e is InvalidDataException || e is LeptonicaException)
+                {
+                    Problems.Add("object " + number + " CCITTFaxDecode data does not decode: " + e.Message);
                     return;
                 }
             }
@@ -242,6 +258,94 @@ internal sealed class PdfStructure
             text = LengthValueRegex.Replace(text, "/Length *");
         }
         return SpacesRegex.Replace(text, " ").Trim();
+    }
+
+    // The pixels of a CCITTFaxDecode (group 4) stream: the width and the height as four big-endian bytes each, then one
+    // byte per pixel (0 or 1). The stream is wrapped in a one-strip TIFF and read by Leptonica.Managed. The dictionary
+    // gives the columns (/Columns) and the rows (/Height); the decode parameter K must be -1 (group 4).
+    private static byte[] DecodeG4Pixels(string dict, byte[] data)
+    {
+        Match k = Regex.Match(dict, @"/K\s+(-?\d+)");
+        Match columns = Regex.Match(dict, @"/Columns\s+(\d+)");
+        Match height = Regex.Match(dict, @"/Height\s+(\d+)");
+        if (!k.Success || k.Groups[1].Value != "-1")
+        {
+            throw new InvalidDataException("only group 4 (K -1) is decoded");
+        }
+        if (!columns.Success || !height.Success)
+        {
+            throw new InvalidDataException("the dictionary has no /Columns or /Height");
+        }
+        int width = int.Parse(columns.Groups[1].Value, CultureInfo.InvariantCulture);
+        int rows = int.Parse(height.Groups[1].Value, CultureInfo.InvariantCulture);
+        Pix? pix = Pix.ReadMem(WrapG4AsTiff(data, width, rows));
+        if (pix == null || pix.Width != width || pix.Height != rows || pix.Depth != 1)
+        {
+            throw new InvalidDataException("the decoded pixels do not match the dictionary");
+        }
+        var pixels = new byte[8 + width * rows];
+        Array.Copy(BigEndian(width), 0, pixels, 0, 4);
+        Array.Copy(BigEndian(rows), 0, pixels, 4, 4);
+        for (int y = 0; y < rows; ++y)
+        {
+            for (int x = 0; x < width; ++x)
+            {
+                pix.GetPixel(x, y, out uint value);
+                pixels[8 + y * width + x] = (byte)(value != 0 ? 1 : 0);
+            }
+        }
+        return pixels;
+    }
+
+    // A single-strip little-endian TIFF with the G4 data as its strip (TIFF 6.0: Compression 4, BlackIsZero).
+    private static byte[] WrapG4AsTiff(byte[] data, int width, int rows)
+    {
+        const ushort entryCount = 8;
+        const uint ifdOffset = 8;
+        uint dataOffset = ifdOffset + 2 + (uint)entryCount * 12 + 4;
+        using var ms = new MemoryStream();
+        using (var w = new BinaryWriter(ms))
+        {
+            w.Write((byte)'I');
+            w.Write((byte)'I');
+            w.Write((ushort)42);
+            w.Write(ifdOffset);
+            w.Write(entryCount);
+            WriteEntry(w, 256, 3, (uint)width);        // ImageWidth, SHORT
+            WriteEntry(w, 257, 3, (uint)rows);         // ImageLength, SHORT
+            WriteEntry(w, 258, 3, 1);                  // BitsPerSample, SHORT
+            WriteEntry(w, 259, 3, 4);                  // Compression, SHORT: CCITT group 4
+            WriteEntry(w, 262, 3, 1);                  // PhotometricInterpretation, SHORT: BlackIsZero
+            WriteEntry(w, 273, 4, dataOffset);         // StripOffsets, LONG
+            WriteEntry(w, 278, 4, (uint)rows);         // RowsPerStrip, LONG
+            WriteEntry(w, 279, 4, (uint)data.Length);  // StripByteCounts, LONG
+            w.Write(0u);                               // no next IFD
+            w.Write(data);
+        }
+        return ms.ToArray();
+    }
+
+    // One IFD entry with one value: SHORT values fill the first two bytes of the value field.
+    private static void WriteEntry(BinaryWriter w, ushort tag, ushort type, uint value)
+    {
+        w.Write(tag);
+        w.Write(type);
+        w.Write(1u);
+        if (type == 3)
+        {
+            w.Write((ushort)value);
+            w.Write((ushort)0);
+        }
+        else
+        {
+            w.Write(value);
+        }
+    }
+
+    // The four bytes of an unsigned value, most significant first.
+    private static byte[] BigEndian(int value)
+    {
+        return new[] { (byte)(value >> 24), (byte)(value >> 16), (byte)(value >> 8), (byte)value };
     }
 
     // The zlib data inflated to the original bytes (the FlateDecode filter).
