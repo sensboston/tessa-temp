@@ -129,6 +129,7 @@ internal sealed partial class Tesseract
     internal DoubleParam invert_threshold = null!;
     internal IntParam lstm_choice_mode = null!;
     internal IntParam lstm_choice_iterations = null!;
+    internal DoubleParam lstm_rating_coefficient = null!;
     internal BoolParam lstm_font_attributes = null!;
     internal BoolParam tessedit_init_config_only = null!;
     internal StringParam tessedit_write_params_to_file = null!;
@@ -187,6 +188,7 @@ internal sealed partial class Tesseract
         invert_threshold = ParamsLookup.FindDouble(m, "invert_threshold");
         lstm_choice_mode = ParamsLookup.FindInt(m, "lstm_choice_mode");
         lstm_choice_iterations = ParamsLookup.FindInt(m, "lstm_choice_iterations");
+        lstm_rating_coefficient = ParamsLookup.FindDouble(m, "lstm_rating_coefficient");
         lstm_font_attributes = ParamsLookup.FindBool(m, "lstm_font_attributes");
         tessedit_init_config_only = ParamsLookup.FindBool(m, "tessedit_init_config_only");
         tessedit_write_params_to_file = FindString(m, "tessedit_write_params_to_file");
