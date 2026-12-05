@@ -231,6 +231,11 @@ static void run_scenario(std::ostream &out, int scenario) {
   }
 }
 
+template<typename Item>
+static Item *copy_item(const Item *item) {
+  return new Item(item->id);
+}
+
 // Directed multi-list scenarios. Each step is followed by a snapshot of all lists and iterators.
 template<typename Item>
 static void run_multi(std::ostream &out, int scenario) {
@@ -316,6 +321,19 @@ static void run_multi(std::ostream &out, int scenario) {
     if constexpr (!std::is_same_v<Item, DoublyItem>) {
       lists[1].assign_to_sublist(&first, &second); snapshot("sublist");
     }
+    if constexpr (Trait::cons) {
+      lists[1].sort(compare_item<Item>); snapshot("sort_source");
+      lists[0].set_subtract(compare_item<Item>, true, &lists[1], &lists[2]); snapshot("subtract");
+      lists[2].shallow_copy(&lists[1]); snapshot("shallow");
+    } else if constexpr (std::is_same_v<Item, DoublyItem>) {
+      lists[1].deep_copy(&lists[0], copy_item<Item>); snapshot("deep");
+      lists[2].shallow_copy(&lists[1]); snapshot("shallow");
+    } else {
+      lists[0].deep_copy(&lists[1], copy_item<Item>); snapshot("deep");
+      lists[2].shallow_copy(&lists[1]); snapshot("shallow");
+    }
+    // Avoid destroying the aliased nodes twice; shallow_copy shares the ring.
+    lists[2].last = nullptr;
   }
   for (auto *item : cons_items) {
     delete item;

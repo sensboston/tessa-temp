@@ -370,6 +370,10 @@ public sealed class ListDifferentialTests
         void AddBefore(int index, int source);
         void AddAfter(int index, int source);
         void Sublist();
+        void DeepCopy();
+        void SortSource();
+        void Subtract();
+        void ShallowCopy();
         string Snapshot(int scenario, int step, string operation);
     }
 
@@ -389,6 +393,10 @@ public sealed class ListDifferentialTests
         public void AddBefore(int index, int source) => its[index].AddListBefore(lists[source]);
         public void AddAfter(int index, int source) => its[index].AddListAfter(lists[source]);
         public void Sublist() => lists[1].AssignToSublist(its[0], its[1]);
+        public void DeepCopy() => lists[0].DeepCopy(lists[1], item => new ForwardItem(item.Id));
+        public void SortSource() => throw new InvalidOperationException();
+        public void Subtract() => throw new InvalidOperationException();
+        public void ShallowCopy() => lists[2].ShallowCopy(lists[1]);
         private static string Id(ForwardItem? link)
         {
             return link == null ? "-" : link.Id.ToString(System.Globalization.CultureInfo.InvariantCulture);
@@ -444,6 +452,10 @@ public sealed class ListDifferentialTests
         public void AddBefore(int index, int source) => its[index].AddListBefore(lists[source]);
         public void AddAfter(int index, int source) => its[index].AddListAfter(lists[source]);
         public void Sublist() => throw new InvalidOperationException();
+        public void DeepCopy() => lists[1].DeepCopy(lists[0], item => new DoublyItem(item.Id));
+        public void SortSource() => throw new InvalidOperationException();
+        public void Subtract() => throw new InvalidOperationException();
+        public void ShallowCopy() => lists[2].ShallowCopy(lists[1]);
         private static string Id(DoublyItem? link)
         {
             return link == null ? "-" : link.Id.ToString(System.Globalization.CultureInfo.InvariantCulture);
@@ -499,6 +511,10 @@ public sealed class ListDifferentialTests
         public void AddBefore(int index, int source) => its[index].AddListBefore(lists[source]);
         public void AddAfter(int index, int source) => its[index].AddListAfter(lists[source]);
         public void Sublist() => lists[1].AssignToSublist(its[0], its[1]);
+        public void DeepCopy() => throw new InvalidOperationException();
+        public void SortSource() => lists[1].Sort((a, b) => (a.Id % 5).CompareTo(b.Id % 5));
+        public void Subtract() => lists[0].SetSubtract((a, b) => (a.Id % 5).CompareTo(b.Id % 5), true, lists[1], lists[2]);
+        public void ShallowCopy() => lists[2].ShallowCopy(lists[1]);
         private static string Id(ConsList<ConsItem>.Link? link)
         {
             return link == null ? "-" : link.data!.Id.ToString(System.Globalization.CultureInfo.InvariantCulture);
@@ -609,6 +625,20 @@ public sealed class ListDifferentialTests
             world.Sublist();
             Check("sublist");
         }
+        if (scenario == 2)
+        {
+            world.SortSource();
+            Check("sort_source");
+            world.Subtract();
+            Check("subtract");
+        }
+        else
+        {
+            world.DeepCopy();
+            Check("deep");
+        }
+        world.ShallowCopy();
+        Check("shallow");
     }
 
     private static uint Next(ref ulong state)
