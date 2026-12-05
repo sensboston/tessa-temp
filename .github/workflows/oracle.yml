@@ -12,6 +12,8 @@ on:
       - 'oracle/**'
       - 'tools/oracle/**'
       - 'corpus/**'
+      - 'tools/corpus/**'
+      - 'tests/corpus-tools/**'
       - '.github/workflows/oracle.yml'
   workflow_dispatch:
 
@@ -26,7 +28,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
 
@@ -205,7 +207,7 @@ jobs:
                 [ -f "$model" ] || { echo "FAIL: no models in $set" >&2; exit 1; }
                 lang="$(basename "$model" .traineddata)"
                 echo "-- $set/$lang"
-                for command in tessdata unicharset recoder; do
+                for command in tessdata unicharset recoder network; do
                   if ! ./oracle-check/bin/tessdump "$command" "$TESS_CORPUS_DIR/models/$set" "$lang" \
                       > "dumps/$set-$lang-$command.txt" 2> "dumps/$set-$lang-$command.err"; then
                     echo "FAIL: tessdump $command $set $lang" >&2
@@ -231,6 +233,9 @@ jobs:
                 awk -F'\t' '$1 == "code_range" && $2 > 0 { found = 1 } END { exit !found }' \
                   "dumps/$set-$lang-recoder.txt" ||
                   { echo "FAIL: $set/$lang has no recoder code range" >&2; FAILED=1; }
+                awk -F'\t' '$1 == "weights" && $2 > 0 { found = 1 } END { exit !found }' \
+                  "dumps/$set-$lang-network.txt" ||
+                  { echo "FAIL: $set/$lang has no network weight count" >&2; FAILED=1; }
                 # The unicharset dump must have one row per unicharset entry.
                 US_SIZE="$(awk -F'\t' '$1 == "size" { print $2 }' "dumps/$set-$lang-unicharset.txt")"
                 US_ROWS="$(awk -F'\t' '$1 ~ /^[0-9]+$/ { n++ } END { print n + 0 }' \
@@ -378,6 +383,77 @@ jobs:
           } > ci-logs/check-binarize.log 2>&1 || { cat ci-logs/check-binarize.log; exit 1; }
           tail -40 ci-logs/check-binarize.log
 
+      - name: Generate line crops
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          mkdir -p ci-logs
+          trap 'tail -100 ci-logs/check-lines.log' ERR
+          {
+            python3 -m venv line-venv
+            line-venv/bin/pip install Pillow==11.3.0 numpy==2.2.6
+            line-venv/bin/python -m unittest discover -s tests/corpus-tools -v
+            TESS_CORPUS_DIR="$(tools/corpus/fetch.sh)"
+            line-venv/bin/python tools/corpus/make_lines.py --corpus "$TESS_CORPUS_DIR" \
+              --tesseract "$PWD/oracle-check/bin/tesseract" --output "$PWD/line-crops" \
+              --manifest "$PWD/generated-lines.tsv"
+            line-venv/bin/python tools/corpus/make_lines.py --corpus "$TESS_CORPUS_DIR" \
+              --tesseract "$PWD/oracle-check/bin/tesseract" --output "$PWD/line-crops-repeat" \
+              --manifest "$PWD/generated-lines-repeat.tsv"
+            cmp generated-lines.tsv generated-lines-repeat.tsv
+            echo "PASS: line manifests and crop hashes match"
+            if [ -f corpus/lines.tsv ]; then
+              cmp corpus/lines.tsv generated-lines.tsv
+              echo "PASS: generated line manifest matches corpus/lines.tsv"
+            fi
+            wc -l generated-lines.tsv
+            head -6 generated-lines.tsv
+            tar -czf line-crops.tar.gz line-crops
+            ls -lh line-crops.tar.gz
+          } > ci-logs/check-lines.log 2>&1
+          tail -20 ci-logs/check-lines.log
+
+      - name: Upload line manifest
+        uses: actions/upload-artifact@v4
+        with:
+          name: line-manifest
+          path: |
+            generated-lines.tsv
+            line-crops.tar.gz
+          if-no-files-found: error
+
+      - name: Report line manifest to PR
+        if: github.event_name == 'pull_request'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 tools/corpus/split_manifest_comment.py generated-lines.tsv ci-logs
+          for part in ci-logs/line-manifest-*.md; do
+            gh pr comment ${{ github.event.pull_request.number }} --repo ${{ github.repository }} --body-file "$part"
+          done
+
+      - name: Generate LSTM reference traces
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          trap 'tail -100 ci-logs/check-lstm.log' ERR
+          {
+            TESS_CORPUS_DIR="$(tools/corpus/fetch.sh)"
+            line-venv/bin/python tools/oracle/lstm_reference.py --corpus "$TESS_CORPUS_DIR" \
+              --lines "$PWD/line-crops" --manifest "$PWD/generated-lines.tsv" \
+              --tesseract "$PWD/oracle-check/bin/tesseract" --archive "$PWD/lstm-reference.tar.gz"
+          } > ci-logs/check-lstm.log 2>&1
+          tail -100 ci-logs/check-lstm.log
+
+      - name: Upload LSTM reference traces
+        uses: actions/upload-artifact@v4
+        with:
+          name: lstm-reference
+          path: lstm-reference.tar.gz
+          compression-level: 0
+          if-no-files-found: error
+
       - name: Upload dumps artifact
         uses: actions/upload-artifact@v4
         with:
@@ -416,7 +492,7 @@ jobs:
         run: |
           {
             echo "### Oracle CI failure (commit ${GITHUB_SHA::8})"
-            for f in ci-logs/toolchain.log ci-logs/apt.log ci-logs/build.log ci-logs/check-version.log ci-logs/check-list-langs.log ci-logs/check-ldd.log ci-logs/check-combine.log ci-logs/check-flags.log ci-logs/check-tessdump.log ci-logs/check-params.log ci-logs/check-binarize.log ci-logs/check-archive.log; do
+            for f in ci-logs/toolchain.log ci-logs/apt.log ci-logs/build.log ci-logs/check-version.log ci-logs/check-list-langs.log ci-logs/check-ldd.log ci-logs/check-combine.log ci-logs/check-flags.log ci-logs/check-tessdump.log ci-logs/check-params.log ci-logs/check-binarize.log ci-logs/check-lines.log ci-logs/check-lstm.log ci-logs/check-archive.log; do
               [ -f "$f" ] || continue
               echo
               echo "#### $f"
@@ -474,6 +550,16 @@ jobs:
               head -6 "$f"
               echo '```'
             done
+            echo
+            echo "#### Line manifest"
+            echo '```'
+            cat ci-logs/check-lines.log | tail -10
+            echo '```'
+            echo
+            echo "#### LSTM reference"
+            echo '```'
+            cat ci-logs/check-lstm.log
+            echo '```'
             echo
             echo "#### Archive"
             echo '```'

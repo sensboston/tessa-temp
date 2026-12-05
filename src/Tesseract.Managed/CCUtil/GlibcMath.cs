@@ -7,7 +7,7 @@ using System;
 namespace Tesseract.CCUtil;
 
 /// <summary>Exact ports of glibc transcendental functions.</summary>
-internal static class GlibcMath
+internal static partial class GlibcMath
 {
     // e_exp2f_data.c: tab[i] = uint(2^(i/N)) - (i << 52-BITS).
     private static readonly ulong[] Tab =

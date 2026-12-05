@@ -276,6 +276,7 @@ Usage: tessdump <command> <tessdata-dir> <lang> [options]
   tessdata     component directory of <lang>.traineddata
   unicharset   loaded unicharset with all properties
   recoder      loaded recoder code table
+  network      model spec and weight count
   model        all three, into <dir>/<model set>/<lang>/ (--out or TESS_DUMP_DIR)
   params       parameter values after loading configs, like
                `tesseract --print-parameters`
@@ -386,3 +387,83 @@ git -C /tmp/tess diff > /tmp/change.diff
 # header comment, then check it against a pristine clone:
 git -C /tmp/pristine apply --check --verbose oracle/patches/0001-tess-dump.patch
 ```
+
+## 8. LSTM execution traces (M1.1)
+
+When `TESS_DUMP_DIR` is set, each `LSTMRecognizer::RecognizeLine` call writes
+`lstm/line-NNNNNN/`. Numbering is per process, in recognition-call order. Use
+one process and one output directory per input image and model. The index is
+`index.tsv`; tensor rows are in forward completion order (children before the
+container that owns them). Paths start at `root`; each `/N` is a zero-based
+child index in the enclosing Series, Parallel or Reversed. The type field is
+Tesseract's numeric `NetworkType`, and the spec is `Network::spec()`.
+
+`tessdump network <tessdata-dir> <lang>` prints the same model spec and
+weight count without an image. The index also records the loaded model spec and serialized `num_weights`,
+ImageData dimensions, each forward pass's prepared image, and the final
+selected input and decoder output. `prepared-NNNNNN.pnm` is the Pix returned
+by `PrepareLSTMInputs`, after upside-down rotation and, where applicable,
+inversion. It precedes `PreparePixInput`; the `input` tensor is the actual
+NetworkIO after that function. `image` rows contain pass, filename, width,
+height, depth and the recognizer's coordinate scale factor. A recognition can
+run more than one forward pass when testing inversion. `selected_input` and
+`output` are the values actually selected for decoding. The labels and xcoords
+rows are produced by `LabelsFromOutputs` on a separate decoder so dumping
+cannot change the normal decoder's state. For recoded models that method uses
+`LabelsViaReEncode` and its legal-code beam search; it is not a simple
+per-timestep argmax.
+
+Each tensor `.bin` is little-endian, with no native struct padding:
+
+| Offset | Size | Meaning |
+|---:|---:|---|
+| 0 | 8 | ASCII `TSDIO001` |
+| 8 | 4 | type: 1 signed int8, 2 IEEE 754 binary32 |
+| 12 | 4 | timestep count (`NetworkIO::Width`) |
+| 16 | 4 | feature count |
+| 20 | 4 | stride map batch extent |
+| 24 | 4 | stride map height extent |
+| 28 | 4 | stride map width extent |
+| 32 | remainder | timestep-major, then feature-major values; no SIMD padding |
+
+The payload is exactly `timesteps * features` bytes for int8 or four times
+that for float. Stride extents are the native map maxima and can be zero for
+an uninitialized 2D stride map. The M1 reference uses single-image inputs;
+the header does not encode per-image extents for heterogeneous batches.
+
+The reference for both fast and best models is `dotproduct=generic`. Auto is
+measured for diagnostics only and is not a reference. The CI report counts
+lines, layer executions and differing payload bytes per model, and shows up to
+ten byte differences with layer path and position. Structural differences
+(including differing passes or tensor headers) are counted separately. The
+first observed fast mismatch was in eng, `blocks_deslant.tif.0001.png`, at
+layer `root/1/1`: payload byte 36626 was `0x4a` in auto and `0x49` in generic.
+The first weighted layer uses float input even in this int8 model; an int8
+model is therefore not guaranteed to have bit-identical auto and generic output.
+CI records the full per-model counts on each run.
+
+The archive contains generic traces only. All 323 lines are run with each of
+eng, deu, ara and hin fast; best is capped at 16 per model, chosen round-robin
+by source. Russian and Chinese models use three Latin lines as loading smoke
+tests because the pinned corpus has no suitable source pages. Auto and generic
+are both run for each selected pair. The diagnostic counts compare `layer`
+payloads, including container outputs, in forward-pass and graph-path order;
+a byte that exists only on one side counts as different. If a whole layer is
+absent, it is counted as structural, not as a byte count.
+
+For example, oracle CI at commit `24d184c` measured the following fast-model
+results on its runner. A layer count is a count of layer executions with a
+difference, including container layers. Values can differ on another CPU.
+
+| Model | Lines with differences | Layer executions | Different payload bytes | Structural differences |
+|---|---:|---:|---:|---:|
+| eng | 68 / 323 | 250 | 1,591,602 | 0 |
+| deu | 61 / 323 | 235 | 1,546,309 | 0 |
+| ara | 88 / 323 | 374 | 2,714,138 | 13 |
+| hin | 99 / 323 | 480 | 5,878,649 | 26 |
+| rus | 0 / 3 | 0 | 0 | 0 |
+| chi_sim | 0 / 3 | 0 | 0 | 0 |
+
+That run produced 1,368 model-line pairs across fast and best, and the generic
+archive was 1,121,788,515 bytes compressed. The CI comment contains the first
+ten reported differences for each model and the corresponding best results.
