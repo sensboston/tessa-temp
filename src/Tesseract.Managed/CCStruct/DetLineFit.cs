@@ -113,7 +113,7 @@ internal sealed class DetLineFit
                 }
             }
         }
-        return best_uq > 0.0 ? GlibcMath.Sqrt(best_uq) : best_uq;
+        return best_uq > 0.0 ? IeeeMath.Sqrt(best_uq) : best_uq;
     }
 
     // detlinefit.cpp: DetLineFit::ConstrainedFit(const FCOORD&, double, double, bool, ICOORD*).
@@ -136,7 +136,7 @@ internal sealed class DetLineFit
         {
             distance_span[index].key(distance_span[index].key() - dist_origin);
         }
-        return GlibcMath.Sqrt(EvaluateLineFit());
+        return IeeeMath.Sqrt(EvaluateLineFit());
     }
 
     // detlinefit.cpp: DetLineFit::SufficientPointsForIndependentFit.
@@ -167,7 +167,7 @@ internal sealed class DetLineFit
             constant = 0.0f;
             return 0.0;
         }
-        double cosine = 1.0 / GlibcMath.Sqrt(1.0 + gradient * gradient);
+        double cosine = 1.0 / IeeeMath.Sqrt(1.0 + gradient * gradient);
         FCOORD direction = new FCOORD((float)cosine, (float)(gradient * cosine));
         double error = ConstrainedFit(direction, -float.MaxValue, float.MaxValue, false, out ICOORD line_point);
         constant = (float)(line_point.y() - line_point.x() * gradient);
@@ -180,7 +180,7 @@ internal sealed class DetLineFit
         double distance = ComputeUpperQuartileError();
         if (distances_.Count >= kMinPointsForErrorCount && distance > kMaxRealDistance * kMaxRealDistance)
         {
-            double threshold = kMaxRealDistance * GlibcMath.Sqrt(square_length_);
+            double threshold = kMaxRealDistance * IeeeMath.Sqrt(square_length_);
             distance = NumberOfMisfittedPoints(threshold);
         }
         return distance;
@@ -229,7 +229,7 @@ internal sealed class DetLineFit
         distances_.Clear();
         ICOORD line_vector = end - start;
         square_length_ = line_vector.sqlength();
-        int line_length = Helpers.IntCastRounded(GlibcMath.Sqrt(square_length_));
+        int line_length = Helpers.IntCastRounded(IeeeMath.Sqrt(square_length_));
         int previous_absolute_distance = 0;
         int previous_dot = 0;
         for (int index = 0; index < pts_.Count; index++)

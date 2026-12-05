@@ -11,8 +11,8 @@
 //   compiled out with GRAPHICS_DISABLED, and the tprintf debug output (the testing_on and
 //   textord_debug_* / textord_oldbl_debug / textord_show_expanded_rows paths). None of it changes the
 //   result. The variable ycoord of assign_blobs_to_rows only serves the drawing and is not computed.
-// - make_old_baselines (oldbasel.cpp, milestone M3.9): the call of Textord.make_spline_rows when
-//   textord_old_baselines is true throws NotImplementedException("oldbasel (M3.9)").
+// - make_old_baselines (oldbasel.cpp, milestone M3.9): make_spline_rows calls it when
+//   textord_old_baselines is true (OldBasel.cs).
 // Everything else of makerow.cpp is ported, including the functions the corpus never executes.
 //
 // Notes on fidelity:
@@ -2661,8 +2661,7 @@ internal sealed partial class Textord
         }
         if (makerow.textord_old_baselines.Value)
         {
-            // make_old_baselines(block, gradient);
-            NotYetPorted("oldbasel (M3.9)");
+            make_old_baselines(block, gradient);
         }
     }
 }

@@ -1537,6 +1537,165 @@ void suite_skew(std::ostream &out) {
   emit(out, "skew", l);
 }
 
+
+// find_best_dropout_row with rows of equal intercept and equal believability: the "other is more
+// believable" test is on the edge.
+void suite_dropout_eq(std::ostream &out) {
+  Rng g{UINT64_C(0x9009)};
+  Lines l;
+  static const int kDist[6] = {0, 0, 1, -1, 2, -2};
+  for (int c = 0; c < 80; ++c) {
+    int nrows = g.range(2, 4);
+    TO_ROW_LIST rows;
+    TO_ROW_IT it(&rows);
+    int y = g.range(100, 300);
+    int nb0 = g.range(1, 3);
+    float err0 = static_cast<float>(g.range(0, 4)) / 2.0f;
+    for (int i = 0; i < nrows; ++i) {
+      TO_ROW *r = new TO_ROW;
+      int nb = nb0;
+      if (g.ri(3) == 0) {
+        nb = g.range(1, 3);
+      }
+      float err = err0;
+      if (g.ri(3) == 0) {
+        err = static_cast<float>(g.range(0, 4)) / 2.0f;
+      }
+      for (int b = 0; b < nb; ++b) {
+        BLOBNBOX_IT bit(r->blob_list());
+        bit.add_to_end(mk_blob(b * 10, y, b * 10 + 8, y + 10));
+      }
+      int yy = y;
+      if (g.ri(4) == 0) {
+        yy = y - 1;
+      }
+      r->set_parallel_line(0.0f, static_cast<float>(yy), err);
+      it.add_to_end(r);
+    }
+    it.move_to_first();
+    for (int i = 0; i < nrows; ++i, it.forward()) {
+      int distance = kDist[g.ri(6)];
+      int line_index = static_cast<int>(std::floor(it.data()->intercept()));
+      bool r = find_best_dropout_row(it.data(), distance, 5.0f, line_index, &it, false);
+      l.push_back(N(c) + " " + N(i) + " " + N(distance) + " " + B(r));
+    }
+  }
+  emit(out, "dropout_eq", l);
+}
+
+// expand_rows on two or three rows with integer limits and intercepts, so that the limits of a
+// neighbour are often exactly the limit of the row that is expanded. The rows are big enough that
+// add_blob does not change them, and the blobs of a row all have the same bottom, so the fitted
+// intercept is that bottom.
+void suite_expand_eq(std::ostream &out) {
+  CCStruct cc;
+  Rng g{UINT64_C(0xA00A)};
+  for (int part = 0; part < 6; ++part) {
+    Lines l;
+    for (int c = 0; c < 400; ++c) {
+      int lq = g.range(3, 5);
+      int L = 4 * lq;
+      int nrows = g.range(2, 3);
+      TO_BLOCK *tb = new TO_BLOCK(new tesseract::BLOCK("", true, 0, 0, 0, 0, 300, 200));
+      tb->line_size = static_cast<float>(L);
+      tb->line_spacing = static_cast<float>(2 * L);
+      tb->max_blob_size = static_cast<float>(3 * L);
+      TO_ROW_IT row_it(tb->get_rows());
+      int cy = g.range(60, 100);
+      int sv[3] = {0, 0, 0};
+      for (int k = 0; k < nrows; ++k) {
+        if (part < 4) {
+          sv[k] = 4 * g.range(lq, lq + 3 + part);
+        } else {
+          sv[k] = 4 * g.range(lq, lq + (part == 4 ? 1 : 0));
+        }
+      }
+      for (int k = 0; k < nrows; ++k) {
+        int s = sv[k];
+        int bot;
+        if (part < 4) {
+          bot = cy + g.range(-4, 4);
+        } else if (part == 4) {
+          bot = cy - g.range(0, 2);
+        } else {
+          bot = cy + g.range(1, 3);
+        }
+        TO_ROW *row = nullptr;
+        for (int j = 0; j < 2; ++j) {
+          int h = g.range(5, 12);
+          BLOBNBOX *b = mk_blob(10 + 30 * j, bot, 20 + 30 * j, bot + h);
+          if (row == nullptr) {
+            row = new TO_ROW(b, static_cast<float>(bot + h), static_cast<float>(bot), static_cast<float>(L));
+          } else {
+            row->add_blob(b, static_cast<float>(bot + h), static_cast<float>(bot), static_cast<float>(L));
+          }
+        }
+        row->set_limits(static_cast<float>(cy - s / 2), static_cast<float>(cy + s / 2));
+        row->set_parallel_line(0.0f, static_cast<float>(cy), 0.0f);
+        row_it.add_to_end(row);
+        if (part < 4) {
+          cy -= g.range(4, 16 + 4 * part);
+        } else if (part == 4) {
+          cy -= g.range(0, 2);
+        } else if (k + 1 < nrows) {
+          if (g.ri(2) == 0) {
+            cy -= (s + 3 * sv[k + 1]) / 4;
+          } else {
+            cy -= g.range(4, 16);
+          }
+        }
+      }
+      expand_rows(ICOORD(300, 200), tb, 0.0f, FCOORD(1.0f, 0.0f), 0, false);
+      for (const std::string &t : block_lines(tb)) {
+        l.push_back(N(c) + " " + t);
+      }
+    }
+    emit(out, "expand_eq" + N(part), l);
+  }
+}
+
+// dot_of_i with a threshold height that is an integer: the heights of the outline pieces next to the
+// dot are compared with it, equal or not. Rows of a few boxes, an "i" made of a blob of the page and
+// a dot over it.
+void suite_dot_of_i(std::ostream &out, const std::vector<C_BLOB *> &pool) {
+  Rng g{UINT64_C(0xB00B)};
+  Lines l;
+  for (int c = 0; c < 400; ++c) {
+    int pick = g.ri(static_cast<int>(pool.size()));
+    int dx = g.range(-2, 6);
+    int w = g.range(2, 6);
+    int above = g.range(2, 4);
+    std::string s = N(c);
+    for (int k = 1; k <= 10; ++k) {
+      BLOBNBOX *ib = new BLOBNBOX(C_BLOB::deep_copy(pool[pick]));
+      TBOX ibox = ib->bounding_box();
+      int dl = ibox.left() + dx;
+      int db = ibox.top() + above;
+      TO_BLOCK *tb = new TO_BLOCK(new tesseract::BLOCK("", true, 0, 0, 0, 0, 400, 400));
+      TO_ROW *row = nullptr;
+      for (int f = 0; f < 3; ++f) {
+        BLOBNBOX *fb = mk_blob(f, 100, f + 8, 112);
+        if (row == nullptr) {
+          row = new TO_ROW(fb, 112.0f, 100.0f, 24.0f);
+        } else {
+          row->add_blob(fb, 112.0f, 100.0f, 24.0f);
+        }
+      }
+      row->add_blob(ib, static_cast<float>(ibox.top()), static_cast<float>(ibox.bottom()), 24.0f);
+      BLOBNBOX *dot = mk_blob(dl, db, dl + w, db + 2);
+      row->add_blob(dot, static_cast<float>(db + 2), static_cast<float>(db), 24.0f);
+      int t5 = std::min(db, static_cast<int>(ibox.top())) - 5 * k;
+      row->set_line(0.0f, static_cast<float>(t5), 0.0f);
+      TO_ROW_IT rit(tb->get_rows());
+      rit.add_to_end(row);
+      vigorous_noise_removal(tb);
+      s += " " + N(row->blob_list()->length());
+    }
+    l.push_back(s);
+  }
+  emit(out, "doti", l);
+}
+
 void run_standalone(std::ostream &out, const std::vector<C_BLOB *> &pool) {
   CCStruct cc;
   suite_height_modes(out);
@@ -1568,6 +1727,9 @@ void run_standalone(std::ostream &out, const std::vector<C_BLOB *> &pool) {
   suite_repeated(out, pool);
   suite_blocks(out);
   suite_skew(out);
+  suite_dropout_eq(out);
+  suite_expand_eq(out);
+  suite_dot_of_i(out, pool);
 }
 
 } // namespace

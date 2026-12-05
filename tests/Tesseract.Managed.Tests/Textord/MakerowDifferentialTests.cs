@@ -1527,6 +1527,204 @@ public sealed class MakerowDifferentialTests
         Emit(output, "skew", l);
     }
 
+
+    // find_best_dropout_row with rows of equal intercept and equal believability: the "other is more
+    // believable" test is on the edge.
+    internal static void SuiteDropoutEq(List<string> output)
+    {
+        Rng g = new Rng { state = 0x9009UL };
+        List<string> l = new List<string>();
+        int[] kDist = { 0, 0, 1, -1, 2, -2 };
+        for (int c = 0; c < 80; ++c)
+        {
+            int nrows = g.Range(2, 4);
+            TO_ROW_LIST rows = new TO_ROW_LIST();
+            TO_ROW_IT it = new TO_ROW_IT(rows);
+            int y = g.Range(100, 300);
+            int nb0 = g.Range(1, 3);
+            float err0 = (float)g.Range(0, 4) / 2.0f;
+            for (int i = 0; i < nrows; ++i)
+            {
+                TO_ROW r = new TO_ROW();
+                int nb = nb0;
+                if (g.Ri(3) == 0)
+                {
+                    nb = g.Range(1, 3);
+                }
+                float err = err0;
+                if (g.Ri(3) == 0)
+                {
+                    err = (float)g.Range(0, 4) / 2.0f;
+                }
+                for (int b = 0; b < nb; ++b)
+                {
+                    BLOBNBOX_IT bit = new BLOBNBOX_IT(r.blob_list());
+                    bit.AddToEnd(MkBlob(b * 10, y, b * 10 + 8, y + 10));
+                }
+                int yy = y;
+                if (g.Ri(4) == 0)
+                {
+                    yy = y - 1;
+                }
+                r.set_parallel_line(0.0f, (float)yy, err);
+                it.AddToEnd(r);
+            }
+            it.MoveToFirst();
+            for (int i = 0; i < nrows; ++i, it.Forward())
+            {
+                int distance = kDist[g.Ri(6)];
+                int line_index = (int)MathF.Floor(it.Data().intercept());
+                bool r = Makerow.find_best_dropout_row(it.Data(), distance, 5.0f, line_index, it, false);
+                l.Add(N(c) + " " + N(i) + " " + N(distance) + " " + B(r));
+            }
+        }
+        Emit(output, "dropout_eq", l);
+    }
+
+    // expand_rows on two or three rows with integer limits and intercepts, so that the limits of a
+    // neighbour are often exactly the limit of the row that is expanded.
+    internal static void SuiteExpandEq(List<string> output)
+    {
+        Engine e = new Engine();
+        Rng g = new Rng { state = 0xA00AUL };
+        for (int part = 0; part < 6; ++part)
+        {
+            List<string> l = new List<string>();
+            for (int c = 0; c < 400; ++c)
+            {
+                int lq = g.Range(3, 5);
+                int L = 4 * lq;
+                int nrows = g.Range(2, 3);
+                TO_BLOCK tb = new TO_BLOCK(new BLOCK("", true, 0, 0, 0, 0, 300, 200));
+                tb.line_size = (float)L;
+                tb.line_spacing = (float)(2 * L);
+                tb.max_blob_size = (float)(3 * L);
+                TO_ROW_IT row_it = new TO_ROW_IT(tb.get_rows());
+                int cy = g.Range(60, 100);
+                int[] sv = { 0, 0, 0 };
+                for (int k = 0; k < nrows; ++k)
+                {
+                    if (part < 4)
+                    {
+                        sv[k] = 4 * g.Range(lq, lq + 3 + part);
+                    }
+                    else
+                    {
+                        sv[k] = 4 * g.Range(lq, lq + (part == 4 ? 1 : 0));
+                    }
+                }
+                for (int k = 0; k < nrows; ++k)
+                {
+                    int s = sv[k];
+                    int bot;
+                    if (part < 4)
+                    {
+                        bot = cy + g.Range(-4, 4);
+                    }
+                    else if (part == 4)
+                    {
+                        bot = cy - g.Range(0, 2);
+                    }
+                    else
+                    {
+                        bot = cy + g.Range(1, 3);
+                    }
+                    TO_ROW? row = null;
+                    for (int j = 0; j < 2; ++j)
+                    {
+                        int h = g.Range(5, 12);
+                        BLOBNBOX b = MkBlob(10 + 30 * j, bot, 20 + 30 * j, bot + h);
+                        if (row == null)
+                        {
+                            row = new TO_ROW(b, (float)(bot + h), (float)bot, (float)L);
+                        }
+                        else
+                        {
+                            row.add_blob(b, (float)(bot + h), (float)bot, (float)L);
+                        }
+                    }
+                    row!.set_limits((float)(cy - s / 2), (float)(cy + s / 2));
+                    row.set_parallel_line(0.0f, (float)cy, 0.0f);
+                    row_it.AddToEnd(row);
+                    if (part < 4)
+                    {
+                        cy -= g.Range(4, 16 + 4 * part);
+                    }
+                    else if (part == 4)
+                    {
+                        cy -= g.Range(0, 2);
+                    }
+                    else if (k + 1 < nrows)
+                    {
+                        if (g.Ri(2) == 0)
+                        {
+                            cy -= (s + 3 * sv[k + 1]) / 4;
+                        }
+                        else
+                        {
+                            cy -= g.Range(4, 16);
+                        }
+                    }
+                }
+                e.Tx.makerow.expand_rows(new ICOORD(300, 200), tb, 0.0f, new FCOORD(1.0f, 0.0f), 0, false);
+                foreach (string t in BlockLines(tb))
+                {
+                    l.Add(N(c) + " " + t);
+                }
+            }
+            Emit(output, "expand_eq" + N(part), l);
+        }
+    }
+
+    // dot_of_i with a threshold height that is an integer: the heights of the outline pieces next to the
+    // dot are compared with it, equal or not. Rows of a few boxes, an "i" made of a blob of the page and
+    // a dot over it.
+    internal static void SuiteDotOfI(List<string> output, List<C_BLOB> pool)
+    {
+        Rng g = new Rng { state = 0xB00BUL };
+        List<string> l = new List<string>();
+        for (int c = 0; c < 400; ++c)
+        {
+            int pick = g.Ri(pool.Count);
+            int dx = g.Range(-2, 6);
+            int w = g.Range(2, 6);
+            int above = g.Range(2, 4);
+            string s = N(c);
+            for (int k = 1; k <= 10; ++k)
+            {
+                BLOBNBOX ib = new BLOBNBOX(C_BLOB.deep_copy(pool[pick]));
+                TBOX ibox = ib.bounding_box();
+                int dl = ibox.left() + dx;
+                int db = ibox.top() + above;
+                TO_BLOCK tb = new TO_BLOCK(new BLOCK("", true, 0, 0, 0, 0, 400, 400));
+                TO_ROW? row = null;
+                for (int f = 0; f < 3; ++f)
+                {
+                    BLOBNBOX fb = MkBlob(f, 100, f + 8, 112);
+                    if (row == null)
+                    {
+                        row = new TO_ROW(fb, 112.0f, 100.0f, 24.0f);
+                    }
+                    else
+                    {
+                        row.add_blob(fb, 112.0f, 100.0f, 24.0f);
+                    }
+                }
+                row!.add_blob(ib, (float)ibox.top(), (float)ibox.bottom(), 24.0f);
+                BLOBNBOX dot = MkBlob(dl, db, dl + w, db + 2);
+                row.add_blob(dot, (float)(db + 2), (float)db, 24.0f);
+                int t5 = Math.Min(db, (int)ibox.top()) - 5 * k;
+                row.set_line(0.0f, (float)t5, 0.0f);
+                TO_ROW_IT rit = new TO_ROW_IT(tb.get_rows());
+                rit.AddToEnd(row);
+                Makerow.vigorous_noise_removal(tb);
+                s += " " + N(row.blob_list().Length());
+            }
+            l.Add(s);
+        }
+        Emit(output, "doti", l);
+    }
+
     internal static List<string> RunStandalone(List<C_BLOB> pool)
     {
         List<string> output = new List<string>();
@@ -1572,6 +1770,9 @@ public sealed class MakerowDifferentialTests
         SuiteRepeated(output, pool);
         SuiteBlocks(output);
         SuiteSkew(output);
+        SuiteDropoutEq(output);
+        SuiteExpandEq(output);
+        SuiteDotOfI(output, pool);
         return output;
     }
 
