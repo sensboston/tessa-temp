@@ -26,6 +26,10 @@ internal static class ApiRendererText
         var result = new StringBuilder(text.Length);
         foreach (char value in text)
         {
+            if (value == '\0')
+            {
+                break;
+            }
             switch (value)
             {
                 case '<':
@@ -575,6 +579,14 @@ public sealed class TessHOcrRenderer : TessResultRenderer
         : base("hocr")
     {
         font_info_ = false;
+    }
+
+    /// <summary>Writes to memory and includes font capabilities when <paramref name="fontInfo"/> is true.</summary>
+    /// <param name="fontInfo">Whether font attributes are included in the hOCR capabilities header.</param>
+    public TessHOcrRenderer(bool fontInfo)
+        : base("hocr")
+    {
+        font_info_ = fontInfo;
     }
 
     // hocrrenderer.cpp: TessHOcrRenderer::BeginDocumentHandler.
