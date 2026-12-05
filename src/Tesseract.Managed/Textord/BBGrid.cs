@@ -692,7 +692,7 @@ internal class GridSearch<BBC>
             while (it_.CycledList())
             {
                 ++rad_index_;
-                if (rad_index_ >= radius_)
+                if (rad_index_ > radius_)
                 {
                     ++rad_dir_;
                     rad_index_ = 0;
