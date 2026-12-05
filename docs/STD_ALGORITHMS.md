@@ -91,4 +91,14 @@ Everywhere else `StdAlgorithms` is used. Call sites:
 
 | Call site | Key | Equal keys possible | Decision |
 |---|---|---|---|
-| (to be filled) | | | |
+| src/Tesseract.Managed/CCStruct/Blobs.cs:995 | Edge x-coordinate (int) | Yes | StdAlgorithms |
+| src/Tesseract.Managed/CCStruct/Blobs.cs:999 | Edge y-coordinate (int) | Yes | StdAlgorithms |
+| src/Tesseract.Managed/CCStruct/DetLineFit.cs:131 | Distance key (double) | Yes | StdAlgorithms |
+| src/Tesseract.Managed/CCStruct/DetLineFit.cs:207 | Distance key (double) | Yes | StdAlgorithms |
+| src/Tesseract.Managed/CCStruct/LLSQ.cs:235 | Circular value (T) | Yes | StdAlgorithms |
+| src/Tesseract.Managed/Dict/Trie.cs:266 | Word length (int) | Yes | StdAlgorithms |
+| src/Tesseract.Managed/CCUtil/ConsList.cs:703 | List element (comparator) | Yes | StdAlgorithms |
+| src/Tesseract.Managed/CCUtil/IntrusiveForwardList.cs:713 | List element (comparator) | Yes | StdAlgorithms |
+| src/Tesseract.Managed/CCUtil/IntrusiveList.cs:718 | List element (comparator) | Yes | StdAlgorithms |
+| src/Tesseract.Managed/Lstm/RecodeBeam.cs:763 | RecodeNode score (double) | Yes | StdAlgorithms |
+| src/Tesseract.Managed/Textord/TordMain.cs:509 | Blob height (int) | Yes | StdAlgorithms |
