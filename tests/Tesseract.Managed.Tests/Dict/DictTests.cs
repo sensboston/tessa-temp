@@ -110,6 +110,33 @@ public sealed class DictTests
         Assert.Equal(string.Empty, d.output_ambig_words_file.Value);
     }
 
+    // dict.h: the probability in context stub returns 0, the function pointers can be replaced, and the
+    // wildcard is kept.
+    [Fact]
+    public void StubsAndHooks()
+    {
+        var f = Make();
+        var d = f.Dict;
+        Assert.Equal(0.0, d.ProbabilityInContext(new byte[] { 1, 2 }, 2, new byte[] { 3 }, 1));
+        d.probability_in_context_ = (lang, context, contextBytes, character, characterBytes) =>
+            lang.Length + contextBytes + characterBytes;
+        Assert.Equal(4 + 2 + 1, d.ProbabilityInContext(new byte[] { 1, 2 }, 2, new byte[] { 3 }, 1));
+        Assert.Equal(UNICHAR.INVALID_UNICHAR_ID, d.WildcardID());
+        d.SetWildcardID(7);
+        Assert.Equal(7, d.WildcardID());
+        d.SetWordsegRatingAdjustFactor(0.5f);
+
+        // A replaced letter_is_okay_ is used by valid_word.
+        var calls = 0;
+        d.letter_is_okay_ = (args, unicharset, id, end) =>
+        {
+            ++calls;
+            return d.def_letter_is_okay(args, unicharset, id, end);
+        };
+        Assert.Equal((int)PermuterType.SYSTEM_DAWG_PERM, d.valid_word(f.Word("tom")));
+        Assert.Equal(3, calls);
+    }
+
     // dict.cpp: Dict::FinishLoad returns false when no dictionary was loaded.
     [Fact]
     public void FinishLoadNeedsADictionary()

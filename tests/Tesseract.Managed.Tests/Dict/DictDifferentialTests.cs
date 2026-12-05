@@ -185,6 +185,7 @@ public sealed class DictDifferentialTests
         internal List<int> Digits = new List<int>();
         internal List<List<int>> PatternWords = new List<List<int>>();
         internal bool Legacy;
+        internal int Query;
 
         internal int Size => Unicharset.size();
     }
@@ -1130,12 +1131,15 @@ public sealed class DictDifferentialTests
         }
         lines.Add("MODE " + mode + " size_before=" + I(sizeBefore));
         PrintSetup(e, mode, lines);
+        try
+        {
         for (int q = 0; q < queries; ++q)
         {
             var r = new Rng(seed + (ulong)q * 1000003UL);
             uint pick = r.Below(100);
             uint kind;
             string text;
+            e.Query = q;
             if (pick < 35)
             {
                 kind = 0;
@@ -1187,6 +1191,11 @@ public sealed class DictDifferentialTests
                 lines.RemoveAt(lines.Count - 1); // the text ends with a newline: the last part is empty
             }
         }
+        }
+        catch (Exception ex) when (ex is not Xunit.Sdk.XunitException)
+        {
+            throw new InvalidOperationException(mode + " " + model + ": query " + e.Query + " failed: " + ex.Message, ex);
+        }
         lines.Add("END");
         e.Dict.Dispose();
         return lines;
@@ -1216,6 +1225,7 @@ public sealed class DictDifferentialTests
         int line = 0;
         int sections = 0;
         long queriesTotal = 0;
+        int overflowSections = 0;
         while (line < expected.Length && expected[line] != "FINISHED")
         {
             string[] header = expected[line].Split(' ');
@@ -1254,11 +1264,21 @@ public sealed class DictDifferentialTests
             }
             Assert.True(actual.Count == expectedCount,
                 modelRel + " " + mode + ": " + actual.Count + " lines, expected " + expectedCount);
+            for (int k = line; k < end; ++k)
+            {
+                if (expected[k].StartsWith("  overflow:", StringComparison.Ordinal) && expected[k].Contains(":1", StringComparison.Ordinal))
+                {
+                    ++overflowSections;
+                }
+            }
             queriesTotal += queries;
             ++sections;
             line = end + 1;
         }
-        Assert.True(sections >= 12, "Too few sections in the reference: " + sections);
+        Assert.True(sections >= 42, "Too few sections in the reference: " + sections);
+        // hin and rus (fast and best) and the four synthetic unicharsets near a power of two make a pattern
+        // trie whose class ids do not fit in the letter bits; the test is empty without them.
+        Assert.True(overflowSections >= 8, "Too few pattern tries with overflowing class ids: " + overflowSections);
         output.WriteLine("Compared " + sections + " sections, " + queriesTotal + " queries.");
     }
 }
