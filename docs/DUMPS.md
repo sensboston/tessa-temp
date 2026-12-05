@@ -133,6 +133,12 @@ absent component reports `-1 / 0 / 0 / -`. The offsets and lengths come from
 the header table of the file, the `present` flag and the digest come from the
 loaded `TessdataManager`. The last component ends at `file_size`.
 
+`source` is the one field that is not a function of the model file: the path
+the manager was handed, absolute on the machine that wrote the dump. A
+comparison across machines must ignore that line, or pass the model through
+the same relative path on both. Everything else in the file is a function of
+the bytes of the `.traineddata` only.
+
 ### 3.2 `unicharset.txt` — loaded unicharset
 
 ```text
