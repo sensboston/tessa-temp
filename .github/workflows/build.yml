@@ -358,7 +358,7 @@ jobs:
             -I"$TESS_ORACLE_DIR/include" -I"$TESS_ORACLE_DIR/include/leptonica" \
             tests/native/thresholding/harness.cpp \
             -L"$TESS_ORACLE_DIR/lib" -Wl,-rpath,"$TESS_ORACLE_DIR/lib" \
-            -ltesseract -llept -pthread -o "$harness"
+            -ltesseract -lleptonica -pthread -o "$harness"
           export LD_LIBRARY_PATH="$TESS_ORACLE_DIR/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
           for spec in "pages phototest.tif 0 144" "pages phototest.tif 1 300" \
                       "pages phototest.tif 2 600" "blocks devatest.png 0 200" \
