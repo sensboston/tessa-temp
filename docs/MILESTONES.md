@@ -22,6 +22,11 @@ after its contract is in the repository.
 The implementer fills the bodies. Changing a signature or a test needs the lead's approval
 in the pull request.
 
+Exception: when the task text says so (for example, when the oracle is a system library and
+the harness itself is the deliverable, as in M0.5), the implementer writes the acceptance tests
+and the native harness from the specification in the task text. The lead reviews the harness
+first: it must call the real native code, never a copy or a reimplementation.
+
 **Definition of done** (every task):
 - all acceptance tests of the task pass, on CI, on every commit of the branch;
 - no test of an earlier task is broken or weakened;
