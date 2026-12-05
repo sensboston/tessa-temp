@@ -15,7 +15,7 @@ Apply from the Tesseract source root:
     git apply --verbose oracle/patches/0001-tess-dump.patch
 
 diff --git a/cmake/SourceLists.cmake b/cmake/SourceLists.cmake
-index c413163..a479e22 100644
+index c413163e..ffa698a3 100644
 --- a/cmake/SourceLists.cmake
 +++ b/cmake/SourceLists.cmake
 @@ -135,6 +135,7 @@ set(TESSERACT_SRC_CCUTIL
@@ -26,7 +26,15 @@ index c413163..a479e22 100644
      src/ccutil/tprintf.cpp
      src/ccutil/unichar.cpp
      src/ccutil/unicharcompress.cpp
-@@ -448,6 +449,7 @@ set(TESSERACT_HDR_INTERNAL
+@@ -198,6 +199,7 @@ set(TESSERACT_SRC_LSTM
+     src/lstm/functions.cpp
+     src/lstm/input.cpp
+     src/lstm/lstm.cpp
++    src/lstm/lstmdump.cpp
+     src/lstm/lstmrecognizer.cpp
+     src/lstm/maxpool.cpp
+     src/lstm/network.cpp
+@@ -448,6 +450,7 @@ set(TESSERACT_HDR_INTERNAL
      src/ccutil/serialis.h
      src/ccutil/sorthelper.h
      src/ccutil/tessdatamanager.h
@@ -35,7 +43,7 @@ index c413163..a479e22 100644
      src/ccutil/tesstypes.h
      src/ccutil/tprintf.h
 diff --git a/src/api/baseapi.cpp b/src/api/baseapi.cpp
-index f74f7ee..caf7d24 100644
+index f74f7ee4..caf7d24f 100644
 --- a/src/api/baseapi.cpp
 +++ b/src/api/baseapi.cpp
 @@ -53,6 +53,7 @@
@@ -75,7 +83,7 @@ index f74f7ee..caf7d24 100644
  }
  
 diff --git a/src/ccmain/tessedit.cpp b/src/ccmain/tessedit.cpp
-index 3463806..e8a7a52 100644
+index 3463806b..e8a7a526 100644
 --- a/src/ccmain/tessedit.cpp
 +++ b/src/ccmain/tessedit.cpp
 @@ -30,6 +30,7 @@
@@ -108,7 +116,7 @@ index 3463806..e8a7a52 100644
  
    // Setup initial unichar ambigs table and read universal ambigs.
 diff --git a/src/ccutil/tessdatamanager.cpp b/src/ccutil/tessdatamanager.cpp
-index 35b1d91..c1f27fc 100644
+index 35b1d91f..c1f27fc7 100644
 --- a/src/ccutil/tessdatamanager.cpp
 +++ b/src/ccutil/tessdatamanager.cpp
 @@ -133,6 +133,9 @@ bool TessdataManager::LoadMemBuffer(const char *name, const char *data, int size
@@ -131,7 +139,7 @@ index 35b1d91..c1f27fc 100644
  }
  
 diff --git a/src/ccutil/tessdatamanager.h b/src/ccutil/tessdatamanager.h
-index 01bfebe..b09a90b 100644
+index 01bfebe6..b09a90b0 100644
 --- a/src/ccutil/tessdatamanager.h
 +++ b/src/ccutil/tessdatamanager.h
 @@ -193,6 +193,20 @@ public:
@@ -167,7 +175,7 @@ index 01bfebe..b09a90b 100644
  } // namespace tesseract
 diff --git a/src/ccutil/tessdump.cpp b/src/ccutil/tessdump.cpp
 new file mode 100644
-index 0000000..7ae0f73
+index 00000000..7ae0f739
 --- /dev/null
 +++ b/src/ccutil/tessdump.cpp
 @@ -0,0 +1,551 @@
@@ -724,7 +732,7 @@ index 0000000..7ae0f73
 +} // namespace tesseract
 diff --git a/src/ccutil/tessdump.h b/src/ccutil/tessdump.h
 new file mode 100644
-index 0000000..dd65633
+index 00000000..dd656332
 --- /dev/null
 +++ b/src/ccutil/tessdump.h
 @@ -0,0 +1,78 @@
@@ -806,3 +814,330 @@ index 0000000..dd65633
 +} // namespace tesseract
 +
 +#endif // TESSERACT_CCUTIL_TESSDUMP_H_
+diff --git a/src/lstm/lstmdump.cpp b/src/lstm/lstmdump.cpp
+new file mode 100644
+index 00000000..62bed400
+--- /dev/null
++++ b/src/lstm/lstmdump.cpp
+@@ -0,0 +1,136 @@
++#include "lstmdump.h"
++#include "tessdump.h"
++#include "imagedata.h"
++#include "network.h"
++#include "networkio.h"
++#include <allheaders.h>
++#include <atomic>
++#include <cstdint>
++#include <cstring>
++#include <filesystem>
++#include <fstream>
++#include <iomanip>
++#include <memory>
++#include <sstream>
++#include <stdexcept>
++#include <cstdio>
++
++namespace tesseract {
++namespace {
++struct Trace {
++  std::filesystem::path dir;
++  std::ofstream index;
++  std::string path = "root";
++  int sequence = 0;
++  int pass = 0;
++};
++thread_local std::unique_ptr<Trace> current;
++std::atomic<unsigned> next_line{0};
++std::string clean(std::string text) {
++  for (char &c : text) if (c == '\t' || c == '\n' || c == '\r') c = ' ';
++  return text;
++}
++void u32(std::ostream &out, uint32_t v) {
++  for (int i = 0; i < 4; ++i) out.put(static_cast<char>((v >> (8 * i)) & 255));
++}
++std::string number(int n) {
++  std::ostringstream s;
++  s << std::setw(6) << std::setfill('0') << n;
++  return s.str();
++}
++void tensor(const std::string &kind, const NetworkIO &io, const Network *net) {
++  if (!current) return;
++  std::string file = number(current->sequence++) + ".bin";
++  std::ofstream out(current->dir / file, std::ios::binary);
++  out.write("TSDIO001", 8);
++  u32(out, io.int_mode() ? 1 : 2);
++  u32(out, io.Width()); u32(out, io.NumFeatures());
++  u32(out, io.stride_map().Size(FD_BATCH));
++  u32(out, io.stride_map().Size(FD_HEIGHT));
++  u32(out, io.stride_map().Size(FD_WIDTH));
++  for (int t = 0; t < io.Width(); ++t) {
++    for (int f = 0; f < io.NumFeatures(); ++f) {
++      if (io.int_mode()) out.put(static_cast<char>(io.i(t)[f]));
++      else {
++        uint32_t bits;
++        float value = io.f(t)[f];
++        static_assert(sizeof(bits) == sizeof(value), "float must be 32-bit");
++        std::memcpy(&bits, &value, sizeof(bits));
++        u32(out, bits);
++      }
++    }
++  }
++  if (!out) fprintf(stderr, "tessdump: failed to write %s\n", file.c_str());
++  current->index << kind << '\t' << current->pass << '\t' << current->path << '\t'
++                 << (net ? static_cast<int>(net->type()) : -1) << '\t'
++                 << (net ? clean(net->spec()) : "-") << '\t' << file << '\t'
++                 << (io.int_mode() ? "int8" : "float32") << '\t' << io.Width() << '\t'
++                 << io.NumFeatures() << '\n';
++}
++} // namespace
++
++LSTMDump::LSTMDump(const ImageData &data, const Network &network) {
++  const char *base = TessDumpDir();
++  if (!base || current) return;
++  try {
++    current = std::make_unique<Trace>();
++    current->dir = std::filesystem::path(base) / "lstm" / ("line-" + number(next_line++));
++    std::filesystem::create_directories(current->dir);
++    current->index.open(current->dir / "index.tsv");
++    if (!current->index) throw std::runtime_error("cannot open index");
++    current->index << "tessdump\t1\tlstm\n";
++    Image original = data.GetPix();
++    if (original != nullptr) {
++      current->index << "source_image\t" << pixGetWidth(original) << '\t'
++                     << pixGetHeight(original) << '\t' << pixGetDepth(original) << '\n';
++      original.destroy();
++    }
++    current->index << "model_spec\t" << clean(network.spec())
++                   << "\nweights\t" << network.num_weights() << "\nimage_name\t"
++                   << clean(data.imagefilename()) << "\ncolumns\tkind\tpass\tpath\ttype\tspec\tfile\tmode\ttimesteps\tfeatures\n";
++    enabled_ = true;
++  } catch (const std::exception &e) {
++    fprintf(stderr, "tessdump: cannot start LSTM dump: %s\n", e.what());
++    current.reset();
++  }
++}
++LSTMDump::~LSTMDump() {
++  if (enabled_) {
++    if (!current->index) fprintf(stderr, "tessdump: failed to write LSTM index\n");
++    current.reset();
++  }
++}
++void LSTMDump::Input(const Image pix, const NetworkIO &input, float scale) {
++  if (!enabled_) return;
++  ++current->pass;
++  current->path = "root";
++  std::string file = "prepared-" + number(current->pass) + ".pnm";
++  if (pixWrite((current->dir / file).string().c_str(), pix, IFF_PNM))
++    fprintf(stderr, "tessdump: failed to write prepared image\n");
++  current->index << "image\t" << current->pass << "\t" << file << "\t"
++                 << pixGetWidth(pix) << '\t' << pixGetHeight(pix) << '\t' << pixGetDepth(pix)
++                 << '\t' << std::setprecision(9) << scale << '\n';
++  tensor("input", input, nullptr);
++}
++void LSTMDump::Finish(const NetworkIO &input, const NetworkIO &output,
++                      const std::vector<int> &labels, const std::vector<int> &coords) {
++  if (!enabled_) return;
++  current->path = "root";
++  tensor("selected_input", input, nullptr);
++  tensor("output", output, nullptr);
++  current->index << "labels";
++  for (int v : labels) current->index << '\t' << v;
++  current->index << "\nxcoords";
++  for (int v : coords) current->index << '\t' << v;
++  current->index << '\n';
++}
++void DumpForward(Network *network, int child, bool debug, const NetworkIO &input,
++                 const TransposedArray *transpose, NetworkScratch *scratch, NetworkIO *output) {
++  if (!current) { network->Forward(debug, input, transpose, scratch, output); return; }
++  std::string parent = current->path;
++  if (child >= 0) current->path += "/" + std::to_string(child);
++  network->Forward(debug, input, transpose, scratch, output);
++  tensor("layer", *output, network);
++  current->path = parent;
++}
++} // namespace tesseract
+diff --git a/src/lstm/lstmdump.h b/src/lstm/lstmdump.h
+new file mode 100644
+index 00000000..acce9e77
+--- /dev/null
++++ b/src/lstm/lstmdump.h
+@@ -0,0 +1,31 @@
++#ifndef TESSERACT_LSTM_LSTMDUMP_H_
++#define TESSERACT_LSTM_LSTMDUMP_H_
++
++#include <string>
++#include <vector>
++#include "image.h"
++
++namespace tesseract {
++class Network;
++class NetworkIO;
++class NetworkScratch;
++class TransposedArray;
++class ImageData;
++
++// A recognition call owns its trace. Nested Forward calls use its path stack.
++class LSTMDump {
++public:
++  LSTMDump(const ImageData &data, const Network &network);
++  ~LSTMDump();
++  bool enabled() const { return enabled_; }
++  void Input(const Image pix, const NetworkIO &input, float scale);
++  void Finish(const NetworkIO &input, const NetworkIO &output,
++              const std::vector<int> &labels, const std::vector<int> &coords);
++private:
++  bool enabled_ = false;
++};
++
++void DumpForward(Network *network, int child, bool debug, const NetworkIO &input,
++                 const TransposedArray *transpose, NetworkScratch *scratch, NetworkIO *output);
++} // namespace tesseract
++#endif
+diff --git a/src/lstm/lstmrecognizer.cpp b/src/lstm/lstmrecognizer.cpp
+index defbbe76..a34a1928 100644
+--- a/src/lstm/lstmrecognizer.cpp
++++ b/src/lstm/lstmrecognizer.cpp
+@@ -29,6 +29,7 @@
+ #include "imagedata.h"
+ #include "input.h"
+ #include "lstm.h"
++#include "lstmdump.h"
+ #include "normalis.h"
+ #include "pageres.h"
+ #include "plumbing.h"
+@@ -396,6 +397,7 @@ bool LSTMRecognizer::RecognizeLine(const ImageData &image_data,
+                                    float invert_threshold, bool debug,
+                                    bool re_invert, bool upside_down, float *scale_factor,
+                                    NetworkIO *inputs, NetworkIO *outputs) {
++  LSTMDump dump(image_data, *network_);
+   // This ensures consistent recognition results.
+   SetRandomSeed();
+   int min_width = network_->XScaleFactor();
+@@ -419,7 +421,8 @@ bool LSTMRecognizer::RecognizeLine(const ImageData &image_data,
+   inputs->set_int_mode(IntInput());
+   SetRandomSeed();
+   Input::PreparePixInput(network_->InputShape(), pix, &randomizer_, inputs);
+-  network_->Forward(debug, *inputs, nullptr, &scratch_space_, outputs);
++  dump.Input(pix, *inputs, *scale_factor);
++  DumpForward(network_, -1, debug, *inputs, nullptr, &scratch_space_, outputs);
+   // Check for auto inversion.
+   if (invert_threshold > 0.0f) {
+     float pos_min, pos_mean, pos_sd;
+@@ -431,7 +434,8 @@ bool LSTMRecognizer::RecognizeLine(const ImageData &image_data,
+       SetRandomSeed();
+       pixInvert(pix, pix);
+       Input::PreparePixInput(network_->InputShape(), pix, &randomizer_, &inv_inputs);
+-      network_->Forward(debug, inv_inputs, nullptr, &scratch_space_, &inv_outputs);
++      dump.Input(pix, inv_inputs, *scale_factor);
++      DumpForward(network_, -1, debug, inv_inputs, nullptr, &scratch_space_, &inv_outputs);
+       float inv_min, inv_mean, inv_sd;
+       OutputStats(inv_outputs, &inv_min, &inv_mean, &inv_sd);
+       if (inv_mean > pos_mean) {
+@@ -446,11 +450,26 @@ bool LSTMRecognizer::RecognizeLine(const ImageData &image_data,
+         // Inverting was not an improvement, so undo and run again, so the
+         // outputs match the best forward result.
+         SetRandomSeed();
+-        network_->Forward(debug, *inputs, nullptr, &scratch_space_, outputs);
++        if (dump.enabled()) {
++          Image positive = pixInvert(nullptr, pix);
++          dump.Input(positive, *inputs, *scale_factor);
++          positive.destroy();
++        }
++        DumpForward(network_, -1, debug, *inputs, nullptr, &scratch_space_, outputs);
+       }
+     }
+   }
+ 
++  if (dump.enabled()) {
++    // Use a separate decoder so the diagnostic path cannot alter recognition.
++    RecodeBeamSearch *saved_search = search_;
++    search_ = nullptr;
++    std::vector<int> labels, coords;
++    LabelsFromOutputs(*outputs, &labels, &coords);
++    delete search_;
++    search_ = saved_search;
++    dump.Finish(*inputs, *outputs, labels, coords);
++  }
+   pix.destroy();
+   if (debug) {
+     std::vector<int> labels, coords;
+diff --git a/src/lstm/parallel.cpp b/src/lstm/parallel.cpp
+index e310339b..3ae0a385 100644
+--- a/src/lstm/parallel.cpp
++++ b/src/lstm/parallel.cpp
+@@ -27,6 +27,7 @@
+ 
+ #include "functions.h" // For conditional undef of _OPENMP.
+ #include "networkscratch.h"
++#include "lstmdump.h"
+ 
+ namespace tesseract {
+ 
+@@ -70,7 +71,7 @@ void Parallel::Forward(bool debug, const NetworkIO &input,
+ #  pragma omp parallel for num_threads(stack_size)
+ #endif
+     for (int i = 0; i < stack_size; ++i) {
+-      stack_[i]->Forward(debug, input, nullptr, scratch, results[i]);
++      DumpForward(stack_[i], i, debug, input, nullptr, scratch, results[i]);
+     }
+     // Now pack all the results (serially) into the output.
+     int out_offset = 0;
+@@ -92,7 +93,7 @@ void Parallel::Forward(bool debug, const NetworkIO &input,
+     // Run each network, putting the outputs into result.
+     int out_offset = 0;
+     for (int i = 0; i < stack_size; ++i) {
+-      stack_[i]->Forward(debug, input, src_transpose, scratch, result);
++      DumpForward(stack_[i], i, debug, input, src_transpose, scratch, result);
+       // All networks must have the same output width
+       if (i == 0) {
+         output->Resize(*result, NumOutputs());
+diff --git a/src/lstm/reversed.cpp b/src/lstm/reversed.cpp
+index e85d3e62..fdb58707 100644
+--- a/src/lstm/reversed.cpp
++++ b/src/lstm/reversed.cpp
+@@ -20,6 +20,7 @@
+ #include <cstdio>
+ 
+ #include "networkscratch.h"
++#include "lstmdump.h"
+ 
+ namespace tesseract {
+ 
+@@ -55,7 +56,7 @@ void Reversed::Forward(bool debug, const NetworkIO &input,
+   NetworkScratch::IO rev_input(input, scratch);
+   ReverseData(input, rev_input);
+   NetworkScratch::IO rev_output(input, scratch);
+-  stack_[0]->Forward(debug, *rev_input, nullptr, scratch, rev_output);
++  DumpForward(stack_[0], 0, debug, *rev_input, nullptr, scratch, rev_output);
+   ReverseData(*rev_output, output);
+ }
+ 
+diff --git a/src/lstm/series.cpp b/src/lstm/series.cpp
+index 25b0d274..357ceebc 100644
+--- a/src/lstm/series.cpp
++++ b/src/lstm/series.cpp
+@@ -19,6 +19,7 @@
+ 
+ #include "fullyconnected.h"
+ #include "networkscratch.h"
++#include "lstmdump.h"
+ #include "scrollview.h"
+ #include "tesserrstream.h"  // for tesserr
+ #include "tprintf.h"
+@@ -113,13 +114,13 @@ void Series::Forward(bool debug, const NetworkIO &input, const TransposedArray *
+   NetworkScratch::IO buffer2(input, scratch);
+   // Run each network in turn, giving the output of n as the input to n + 1,
+   // with the final network providing the real output.
+-  stack_[0]->Forward(debug, input, input_transpose, scratch, buffer1);
++  DumpForward(stack_[0], 0, debug, input, input_transpose, scratch, buffer1);
+   for (int i = 1; i < stack_size; i += 2) {
+-    stack_[i]->Forward(debug, *buffer1, nullptr, scratch, i + 1 < stack_size ? buffer2 : output);
++    DumpForward(stack_[i], i, debug, *buffer1, nullptr, scratch, i + 1 < stack_size ? buffer2 : output);
+     if (i + 1 == stack_size) {
+       return;
+     }
+-    stack_[i + 1]->Forward(debug, *buffer2, nullptr, scratch,
++    DumpForward(stack_[i + 1], i + 1, debug, *buffer2, nullptr, scratch,
+                            i + 2 < stack_size ? buffer1 : output);
+   }
+ }

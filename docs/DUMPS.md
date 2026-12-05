@@ -386,3 +386,49 @@ git -C /tmp/tess diff > /tmp/change.diff
 # header comment, then check it against a pristine clone:
 git -C /tmp/pristine apply --check --verbose oracle/patches/0001-tess-dump.patch
 ```
+
+## 8. LSTM execution traces (M1.1, draft)
+
+When `TESS_DUMP_DIR` is set, each `LSTMRecognizer::RecognizeLine` call writes
+`lstm/line-NNNNNN/`. Numbering is per process, in recognition-call order. Use
+one process and one output directory per input image and model. The index is
+`index.tsv`; tensor rows are in forward completion order (children before the
+container that owns them). Paths start at `root`; each `/N` is a zero-based
+child index in the enclosing Series, Parallel or Reversed. The type field is
+Tesseract's numeric `NetworkType`, and the spec is `Network::spec()`.
+
+The index also records the loaded model spec and serialized `num_weights`,
+ImageData dimensions, each forward pass's prepared image, and the final
+selected input and decoder output. `prepared-NNNNNN.pnm` is the Pix returned
+by `PrepareLSTMInputs`, after upside-down rotation and, where applicable,
+inversion. It precedes `PreparePixInput`; the `input` tensor is the actual
+NetworkIO after that function. `image` rows contain pass, filename, width,
+height, depth and the recognizer's coordinate scale factor. A recognition can
+run more than one forward pass when testing inversion. `selected_input` and
+`output` are the values actually selected for decoding. The labels and xcoords
+rows are produced by `LabelsFromOutputs` on a separate decoder so dumping
+cannot change the normal decoder's state. For recoded models that method uses
+`LabelsViaReEncode` and its legal-code beam search; it is not a simple
+per-timestep argmax.
+
+Each tensor `.bin` is little-endian, with no native struct padding:
+
+| Offset | Size | Meaning |
+|---:|---:|---|
+| 0 | 8 | ASCII `TSDIO001` |
+| 8 | 4 | type: 1 signed int8, 2 IEEE 754 binary32 |
+| 12 | 4 | timestep count (`NetworkIO::Width`) |
+| 16 | 4 | feature count |
+| 20 | 4 | stride map batch extent |
+| 24 | 4 | stride map height extent |
+| 28 | 4 | stride map width extent |
+| 32 | remainder | timestep-major, then feature-major values; no SIMD padding |
+
+The payload is exactly `timesteps * features` bytes for int8 or four times
+that for float. Stride extents are the native map maxima and can be zero for
+an uninitialized 2D stride map. The M1 reference uses single-image inputs;
+the header does not encode per-image extents for heterogeneous batches.
+
+These files are a draft contract until the native CI checks and the committed
+line manifest are complete. In particular, auto/generic bit equality has not
+yet been established.

@@ -36,6 +36,7 @@ class MakeLinesTests(unittest.TestCase):
             self.assertEqual(count, len(sources) * 2)
             self.assertEqual((base / "one.tsv").read_bytes(), (base / "two.tsv").read_bytes())
             self.assertEqual(run.call_count, len(sources) * 2)
+            self.assertIn("tessedit_create_tsv=1", run.call_args.args[0])
             with (base / "one.tsv").open(newline="") as f:
                 rows = list(csv.DictReader(f, delimiter="\t"))
             self.assertEqual((rows[0]["left"], rows[0]["top"]), ("0", "0"))

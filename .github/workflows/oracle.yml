@@ -28,7 +28,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
 
@@ -383,8 +383,9 @@ jobs:
       - name: Generate line crops
         shell: bash
         run: |
-          set -o pipefail
+          set -Eeuo pipefail
           mkdir -p ci-logs
+          trap 'tail -100 ci-logs/check-lines.log' ERR
           {
             python3 -m venv line-venv
             line-venv/bin/pip install Pillow==11.3.0
@@ -398,9 +399,13 @@ jobs:
               --manifest "$PWD/generated-lines-repeat.tsv"
             cmp generated-lines.tsv generated-lines-repeat.tsv
             echo "PASS: line manifests and crop hashes match"
+            if [ -f corpus/lines.tsv ]; then
+              cmp corpus/lines.tsv generated-lines.tsv
+              echo "PASS: generated line manifest matches corpus/lines.tsv"
+            fi
             wc -l generated-lines.tsv
             head -6 generated-lines.tsv
-          } > ci-logs/check-lines.log 2>&1 || { tail -100 ci-logs/check-lines.log; exit 1; }
+          } > ci-logs/check-lines.log 2>&1
           tail -20 ci-logs/check-lines.log
 
       - name: Upload line manifest
@@ -408,6 +413,27 @@ jobs:
         with:
           name: line-manifest
           path: generated-lines.tsv
+          if-no-files-found: error
+
+      - name: Generate LSTM reference traces
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          trap 'tail -100 ci-logs/check-lstm.log' ERR
+          {
+            TESS_CORPUS_DIR="$(tools/corpus/fetch.sh)"
+            python3 tools/oracle/lstm_reference.py --corpus "$TESS_CORPUS_DIR" \
+              --lines "$PWD/line-crops" --manifest "$PWD/generated-lines.tsv" \
+              --tesseract "$PWD/oracle-check/bin/tesseract" --archive "$PWD/lstm-reference.tar.gz"
+          } > ci-logs/check-lstm.log 2>&1
+          tail -100 ci-logs/check-lstm.log
+
+      - name: Upload LSTM reference traces
+        uses: actions/upload-artifact@v4
+        with:
+          name: lstm-reference
+          path: lstm-reference.tar.gz
+          compression-level: 0
           if-no-files-found: error
 
       - name: Upload dumps artifact
@@ -448,7 +474,7 @@ jobs:
         run: |
           {
             echo "### Oracle CI failure (commit ${GITHUB_SHA::8})"
-            for f in ci-logs/toolchain.log ci-logs/apt.log ci-logs/build.log ci-logs/check-version.log ci-logs/check-list-langs.log ci-logs/check-ldd.log ci-logs/check-combine.log ci-logs/check-flags.log ci-logs/check-tessdump.log ci-logs/check-params.log ci-logs/check-binarize.log ci-logs/check-lines.log ci-logs/check-archive.log; do
+            for f in ci-logs/toolchain.log ci-logs/apt.log ci-logs/build.log ci-logs/check-version.log ci-logs/check-list-langs.log ci-logs/check-ldd.log ci-logs/check-combine.log ci-logs/check-flags.log ci-logs/check-tessdump.log ci-logs/check-params.log ci-logs/check-binarize.log ci-logs/check-lines.log ci-logs/check-lstm.log ci-logs/check-archive.log; do
               [ -f "$f" ] || continue
               echo
               echo "#### $f"
@@ -510,6 +536,11 @@ jobs:
             echo "#### Line manifest"
             echo '```'
             cat generated-lines.tsv
+            echo '```'
+            echo
+            echo "#### LSTM reference"
+            echo '```'
+            cat ci-logs/check-lstm.log
             echo '```'
             echo
             echo "#### Archive"

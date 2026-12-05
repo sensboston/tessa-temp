@@ -32,7 +32,8 @@ def make_lines(corpus, tesseract, output, manifest):
         lang = LANGUAGES.get(source, "eng")
         psm = 3 if source.startswith("pages/") else 6
         command = [str(tesseract), str(corpus / source), "stdout", "--tessdata-dir",
-                   str(models), "-l", lang, "--oem", "1", "--psm", str(psm), "tsv"]
+                   str(models), "-l", lang, "--oem", "1", "--psm", str(psm),
+                   "-c", "tessedit_create_tsv=1"]
         result = subprocess.run(command, check=True, stdout=subprocess.PIPE)
         tsv = csv.DictReader(io.StringIO(result.stdout.decode("utf-8")), delimiter="\t")
         boxes = []
