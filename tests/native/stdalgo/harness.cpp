@@ -8,6 +8,16 @@
 #include <numeric>
 #include <vector>
 
+// Fail only malloc calls made while testing glibc's allocation fallback.
+// The sorting code remains the system qsort.
+extern "C" void *__libc_malloc(std::size_t size) noexcept;
+static bool fail_malloc = false;
+static int failed_allocations = 0;
+extern "C" void *malloc(std::size_t size) noexcept {
+    if (fail_malloc) { ++failed_allocations; return nullptr; }
+    return __libc_malloc(size);
+}
+
 struct Item {
     int key;
     int id;
@@ -69,13 +79,20 @@ template<class T> static int cmp_sized(const void *a, const void *b) {
     return (x > y) - (x < y);
 }
 
-template<class T> static void qsort_sized(const std::vector<Item> &input, std::vector<int> &ids) {
+template<class T> static void qsort_sized(const std::vector<Item> &input, std::vector<int> &ids, bool fail = false) {
     std::vector<T> values(input.size());
     for (std::size_t i = 0; i < input.size(); ++i) {
         values[i].key = input[i].key;
         values[i].id = input[i].id;
     }
+    int failures_before = failed_allocations;
+    fail_malloc = fail;
     std::qsort(values.data(), values.size(), sizeof(T), cmp_sized<T>);
+    fail_malloc = false;
+    if (fail && failed_allocations == failures_before) {
+        std::cerr << "qsort did not attempt an allocation\n";
+        std::exit(1);
+    }
     for (const auto &x : values) ids.push_back(x.id);
 }
 
@@ -188,6 +205,21 @@ int main(int argc, char **argv) {
             }
         }
     }
+    // Force the real glibc qsort allocation to fail and record the heap result.
+    for (int n : {257, 1000, 5000}) for (int range : {1, 2, 3, 10, n / 4, n})
+        for (int shape = 0; shape < 5; ++shape) for (int seed = 1; seed <= 5; ++seed) {
+            auto input = make_input(n, range, shape, seed);
+            for (int size : {8, 16, 24, 40}) {
+                std::vector<int> ids;
+                if (size == 8) qsort_sized<Item>(input, ids, true);
+                else if (size == 16) qsort_sized<Item16>(input, ids, true);
+                else if (size == 24) qsort_sized<Item24>(input, ids, true);
+                else qsort_sized<Item40>(input, ids, true);
+                out << "F " << n << ' ' << range << ' ' << shape << ' ' << seed << ' ' << size;
+                for (int id : ids) out << ' ' << id;
+                out << '\n';
+            }
+        }
     for (int n : sizes) for (int seed = 1; seed <= 5; ++seed) {
         adversary_case(out, n, -1, seed);
         if (n) {

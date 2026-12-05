@@ -81,7 +81,18 @@ public sealed class StdAlgorithmsTests
             }
             Item[] values;
             int expectedOffset;
-            if (algorithm == 'R')
+            if (algorithm == 'F')
+            {
+                values = Input(n, Number(f, 2), Number(f, 3), Number(f, 4));
+                try
+                {
+                    StdAlgorithms.ForceQHeapFallback = true;
+                    StdAlgorithms.QSort<Item>(values, Number(f, 5), Compare);
+                }
+                finally { StdAlgorithms.ForceQHeapFallback = false; }
+                expectedOffset = 6;
+            }
+            else             if (algorithm == 'R')
             {
                 Assert.NotNull(killer);
                 values = killer!;
@@ -117,6 +128,7 @@ public sealed class StdAlgorithmsTests
         Assert.True(cases >= 25000);
         Assert.True(StdAlgorithms.SortHeapFallbacks > 0, "Sort heap fallback not reached.");
         Assert.True(StdAlgorithms.NthHeapFallbacks > 0, "NthElement heap fallback not reached.");
+        Assert.True(StdAlgorithms.QHeapFallbacks > 0, "QSort heap fallback not reached.");
         Assert.True(StdAlgorithms.QSmall > 0 && StdAlgorithms.QStack > 0 && StdAlgorithms.QAllocated > 0);
         Assert.True(StdAlgorithms.QWord32 > 0 && StdAlgorithms.QWord64 > 0 && StdAlgorithms.QBytes > 0 && StdAlgorithms.QIndirect > 0);
     }

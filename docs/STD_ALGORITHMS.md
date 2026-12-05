@@ -5,6 +5,13 @@ versions are GCC `13.3.0` (`__VERSION__`) and glibc `2.39`
 (`gnu_get_libc_version()`). The reference file records both. Tests must reject a
 change until the reference implementation has been checked again.
 
+The runner reported:
+
+```text
+g++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0
+ldd (Ubuntu GLIBC 2.39-0ubuntu8.12) 2.39
+```
+
 Sources:
 
 - GCC 13.3.0, libstdc++ `libstdc++-v3/include/bits/stl_algo.h`:
@@ -19,7 +26,9 @@ merge sort, with a 1024-byte stack buffer or a dynamically allocated buffer.
 Elements larger than 32 bytes are sorted indirectly. Direct merge has word-32,
 word-64 and byte-copy paths. If allocation fails, it uses heap sort. Managed
 code uses managed buffers for both stack and allocated cases and an internal
-allocation-failure hook to test the fallback. Word and byte copy variants have
+allocation-failure hook to test the fallback. The harness intercepts malloc only
+during selected qsort calls to exercise the real glibc allocation failure path;
+the resulting permutations are compared with the managed fallback. Word and byte copy variants have
 the same element comparison and ordering behavior.
 
 The adversarial inputs use the adaptive gas-and-solid technique described in
