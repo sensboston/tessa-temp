@@ -6,10 +6,10 @@ set -euo pipefail
 : "${TESS_CORPUS_DIR:?}"
 upstream="$RUNNER_TEMP/tesseract"
 test "$(git -C "$upstream" rev-parse HEAD)" = 4292f6890aa86ef64eba32090358f40f69dd6d28
-g++ -DNDEBUG -O2 -ffp-contract=off -ffunction-sections -fdata-sections -std=c++17 -DFAST_FLOAT \
+g++ -DNDEBUG -O2 -ffp-contract=off -ffunction-sections -fdata-sections -std=c++17 -DFAST_FLOAT -DGRAPHICS_DISABLED \
     -I "$RUNNER_TEMP/tess-generated" -I "$TESS_ORACLE_DIR/include/leptonica" \
     -I "$upstream/src/ccutil" -I "$upstream/src/ccstruct" -I "$upstream/src/lstm" \
-    -I "$upstream/src/arch" -I "$upstream/include" \
+    -I "$upstream/src/viewer" -I "$upstream/src/arch" -I "$upstream/include" \
     tests/native/networkio/harness.cpp \
     "$upstream/src/lstm/stridemap.cpp" "$upstream/src/lstm/networkio.cpp" \
     "$upstream/src/ccstruct/statistc.cpp" "$upstream/src/lstm/functions.cpp" \
