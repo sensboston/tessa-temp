@@ -264,13 +264,13 @@ void make_synthetic(int id, int &w, int &h, BLOBNBOX_LIST *list) {
 void corpus_blobs(Pix *bin, int w, int h, BLOBNBOX_LIST *all) {
   CCStruct cc;
   Textord tx(&cc);
-  BLOCK_LIST blocks;
-  BLOCK_IT bit(&blocks);
-  bit.add_to_end(new BLOCK("", true, 0, 0, 0, 0, static_cast<TDimension>(w), static_cast<TDimension>(h)));
-  TO_BLOCK_LIST tbs;
+  tesseract::BLOCK_LIST blocks;
+  tesseract::BLOCK_IT bit(&blocks);
+  bit.add_to_end(new tesseract::BLOCK("", true, 0, 0, 0, 0, static_cast<TDimension>(w), static_cast<TDimension>(h)));
+  tesseract::TO_BLOCK_LIST tbs;
   tx.find_components(Image(bin), &blocks, &tbs);
   BLOBNBOX_IT out(all);
-  TO_BLOCK_IT tb_it(&tbs);
+  tesseract::TO_BLOCK_IT tb_it(&tbs);
   for (tb_it.mark_cycle_pt(); !tb_it.cycled_list(); tb_it.forward()) {
     out.add_list_after(&tb_it.data()->blobs);
   }
