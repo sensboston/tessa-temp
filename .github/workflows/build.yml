@@ -112,6 +112,19 @@ jobs:
             "$RUNNER_TEMP/lists-harness" "$RUNNER_TEMP/lists-expected.txt"
           } 2>&1 | tee ci-logs/lists-reference.log
 
+      - name: Build container reference
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p ci-logs
+          {
+            g++ -DNDEBUG -O2 -std=c++17 -I "$RUNNER_TEMP/tess-generated" \
+                -I "$RUNNER_TEMP/tesseract/src/ccutil" -I "$RUNNER_TEMP/tesseract/include" \
+                tests/native/containers/harness.cpp -o "$RUNNER_TEMP/containers-harness"
+            "$RUNNER_TEMP/containers-harness" "$RUNNER_TEMP/containers-expected.txt"
+            wc -l "$RUNNER_TEMP/containers-expected.txt"
+          } 2>&1 | tee ci-logs/containers-reference.log
+
       - name: Report reference failure to PR
         if: failure() && github.event_name == 'pull_request'
         shell: bash
@@ -121,7 +134,7 @@ jobs:
           mkdir -p ci-logs
           {
             echo "### Reference CI failure (commit ${GITHUB_SHA::8})"
-            for f in ci-logs/fetch-data.log ci-logs/native-reference.log ci-logs/lists-reference.log ci-logs/native-ocr.log ci-logs/native-ocr-stderr.log; do
+            for f in ci-logs/fetch-data.log ci-logs/native-reference.log ci-logs/lists-reference.log ci-logs/containers-reference.log ci-logs/native-ocr.log ci-logs/native-ocr-stderr.log; do
               [ -f "$f" ] || continue
               echo
               echo "#### $f"
@@ -159,6 +172,12 @@ jobs:
         with:
           name: stdalgo-reference
           path: ${{ runner.temp }}/stdalgo-expected.txt
+          if-no-files-found: error
+          retention-days: 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: containers-reference
+          path: ${{ runner.temp }}/containers-expected.txt
           if-no-files-found: error
           retention-days: 1
 
@@ -214,6 +233,11 @@ jobs:
           name: lists-reference
           path: lists-reference
 
+      - uses: actions/download-artifact@v4
+        with:
+          name: containers-reference
+          path: containers-reference
+
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: |
@@ -232,6 +256,7 @@ jobs:
         env:
           TESS_STDALGO_EXPECTED: ${{ github.workspace }}/stdalgo-reference/stdalgo-expected.txt
           TESS_LISTS_EXPECTED: ${{ github.workspace }}/lists-reference/lists-expected.txt
+          TESS_CONTAINERS_EXPECTED: ${{ github.workspace }}/containers-reference/containers-expected.txt
           TESS_ORACLE_DIR: ${{ github.workspace }}/artifacts/oracle
           TESS_CORPUS_DIR: ${{ github.workspace }}/artifacts/corpus
         run: |
