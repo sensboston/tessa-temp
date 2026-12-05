@@ -736,7 +736,7 @@ public sealed class MakerowDifferentialTests
 
     // What BaselineDetect does to the rows of a block after make_rows. mode 0: the splines
     // (textord_old_baselines is set by the caller), mode 1: fake splines from the row lines, mode 2:
-    // make_spline_rows that stops at make_old_baselines.
+    // make_spline_rows (which runs make_old_baselines).
     internal static void RunBaseline(List<string> output, string name, Pages pg, int kind, int mode, bool heavy,
                                     (string, string)[] settings)
     {
@@ -780,17 +780,8 @@ public sealed class MakerowDifferentialTests
             }
             else
             {
-                string stage = "none";
-                try
-                {
-                    p.E.Tx.make_spline_rows(block, gradient, true);
-                }
-                catch (NotImplementedException ex)
-                {
-                    Assert.Equal("oldbasel (M3.9)", ex.Message);
-                    stage = "make_old_baselines";
-                }
-                Emit(output, bas + ":stage", stage);
+                p.E.Tx.make_spline_rows(block, gradient, true);
+                Emit(output, bas + ":stage", "none");
                 EmitBlock(output, bas + ":spl", block);
                 if (mode == 2)
                 {
