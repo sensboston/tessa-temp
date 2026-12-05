@@ -37,6 +37,7 @@
 // comes from the real native code, never from a reimplementation.
 
 #include "lstmrecognizer.h"
+#include "lstmdump.h"
 #include "params.h"
 #include "tessdatamanager.h"
 #include "tessdump.h"
@@ -68,6 +69,7 @@ void Usage() {
           "  tessdata     component directory of <lang>.traineddata\n"
           "  unicharset   loaded unicharset with all properties\n"
           "  recoder      loaded recoder code table\n"
+          "  network      model spec and weight count\n"
           "  model        all three, into <dir>/<model set>/<lang>/ (--out or TESS_DUMP_DIR)\n"
           "  params       parameter values after loading configs, like\n"
           "               `tesseract --print-parameters`\n"
@@ -96,6 +98,9 @@ public:
   }
   const tesseract::TessdataManager &mgr() const {
     return mgr_;
+  }
+  const tesseract::Network &network() const {
+    return recognizer_->GetNetworkObject();
   }
   const tesseract::UNICHARSET &unicharset() const {
     return recognizer_->GetUnicharset();
@@ -151,6 +156,8 @@ int CommandModelDump(const char *command, const std::vector<std::string> &args) 
   }
   if (strcmp(command, "tessdata") == 0) {
     Print(tesseract::TessdataDumpText(model.mgr(), model.tessdata_path()));
+  } else if (strcmp(command, "network") == 0) {
+    Print("tessdump 1 network\n" + tesseract::LSTMNetworkSummary(model.network()));
   } else if (strcmp(command, "unicharset") == 0) {
     Print(tesseract::UnicharsetDumpText(model.unicharset()));
   } else {
@@ -349,7 +356,7 @@ int main(int argc, char **argv) {
   if (command == "model") {
     return CommandModelFiles(args);
   }
-  if (command == "tessdata" || command == "unicharset" || command == "recoder") {
+  if (command == "tessdata" || command == "unicharset" || command == "recoder" || command == "network") {
     if (args.size() != 2) {
       fprintf(stderr, "tessdump: %s needs <tessdata-dir> <lang>\n", command.c_str());
       return 2;

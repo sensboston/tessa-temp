@@ -202,6 +202,15 @@ def main():
                             text = validate_index(index)
                             if '\nlayer\t' not in text or '\noutput\t' not in text or '\nlabels' not in text:
                                 raise RuntimeError(f'incomplete network trace: {index}')
+                            if mode == 'generic' and row is chosen[0]:
+                                network = subprocess.run(
+                                    [str(args.tesseract.with_name('tessdump')), 'network',
+                                     str(args.corpus / 'models' / f'tessdata_{quality}'), lang],
+                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True).stdout.decode()
+                                summary_lines = [line for line in text.splitlines()
+                                                 if line.startswith(('model_spec\t', 'weights\t'))]
+                                if network.splitlines() != ['tessdump 1 network'] + summary_lines:
+                                    raise ValueError(f'tessdump network and index disagree: {quality}/{lang}')
                             if mode == 'generic' and sample is None:
                                 sample = text[:3000]
                     compare_layers(temp / 'auto' / 'lstm', temp / 'generic' / 'lstm', row['path'], summary)

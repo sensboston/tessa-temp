@@ -276,6 +276,7 @@ Usage: tessdump <command> <tessdata-dir> <lang> [options]
   tessdata     component directory of <lang>.traineddata
   unicharset   loaded unicharset with all properties
   recoder      loaded recoder code table
+  network      model spec and weight count
   model        all three, into <dir>/<model set>/<lang>/ (--out or TESS_DUMP_DIR)
   params       parameter values after loading configs, like
                `tesseract --print-parameters`
@@ -397,7 +398,8 @@ container that owns them). Paths start at `root`; each `/N` is a zero-based
 child index in the enclosing Series, Parallel or Reversed. The type field is
 Tesseract's numeric `NetworkType`, and the spec is `Network::spec()`.
 
-The index also records the loaded model spec and serialized `num_weights`,
+`tessdump network <tessdata-dir> <lang>` prints the same model spec and
+weight count without an image. The index also records the loaded model spec and serialized `num_weights`,
 ImageData dimensions, each forward pass's prepared image, and the final
 selected input and decoder output. `prepared-NNNNNN.pnm` is the Pix returned
 by `PrepareLSTMInputs`, after upside-down rotation and, where applicable,

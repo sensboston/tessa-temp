@@ -816,10 +816,10 @@ index 00000000..dd656332
 +#endif // TESSERACT_CCUTIL_TESSDUMP_H_
 diff --git a/src/lstm/lstmdump.cpp b/src/lstm/lstmdump.cpp
 new file mode 100644
-index 00000000..62bed400
+index 00000000..effacb98
 --- /dev/null
 +++ b/src/lstm/lstmdump.cpp
-@@ -0,0 +1,136 @@
+@@ -0,0 +1,141 @@
 +#include "lstmdump.h"
 +#include "tessdump.h"
 +#include "imagedata.h"
@@ -891,6 +891,12 @@ index 00000000..62bed400
 +}
 +} // namespace
 +
++std::string LSTMNetworkSummary(const Network &network) {
++  std::ostringstream out;
++  out << "model_spec\t" << clean(network.spec()) << "\nweights\t" << network.num_weights() << '\n';
++  return out.str();
++}
++
 +LSTMDump::LSTMDump(const ImageData &data, const Network &network) {
 +  const char *base = TessDumpDir();
 +  if (!base || current) return;
@@ -907,8 +913,7 @@ index 00000000..62bed400
 +                     << pixGetHeight(original) << '\t' << pixGetDepth(original) << '\n';
 +      original.destroy();
 +    }
-+    current->index << "model_spec\t" << clean(network.spec())
-+                   << "\nweights\t" << network.num_weights() << "\nimage_name\t"
++    current->index << LSTMNetworkSummary(network) << "image_name\t"
 +                   << clean(data.imagefilename()) << "\ncolumns\tkind\tpass\tpath\ttype\tspec\tfile\tmode\ttimesteps\tfeatures\n";
 +    enabled_ = true;
 +  } catch (const std::exception &e) {
@@ -958,10 +963,10 @@ index 00000000..62bed400
 +} // namespace tesseract
 diff --git a/src/lstm/lstmdump.h b/src/lstm/lstmdump.h
 new file mode 100644
-index 00000000..acce9e77
+index 00000000..d1555ee3
 --- /dev/null
 +++ b/src/lstm/lstmdump.h
-@@ -0,0 +1,31 @@
+@@ -0,0 +1,33 @@
 +#ifndef TESSERACT_LSTM_LSTMDUMP_H_
 +#define TESSERACT_LSTM_LSTMDUMP_H_
 +
@@ -975,6 +980,8 @@ index 00000000..acce9e77
 +class NetworkScratch;
 +class TransposedArray;
 +class ImageData;
++
++TESS_API std::string LSTMNetworkSummary(const Network &network);
 +
 +// A recognition call owns its trace. Nested Forward calls use its path stack.
 +class LSTMDump {
@@ -1061,6 +1068,20 @@ index defbbe76..a34a1928 100644
    pix.destroy();
    if (debug) {
      std::vector<int> labels, coords;
+diff --git a/src/lstm/lstmrecognizer.h b/src/lstm/lstmrecognizer.h
+index 53136f6b..89f34556 100644
+--- a/src/lstm/lstmrecognizer.h
++++ b/src/lstm/lstmrecognizer.h
+@@ -125,6 +125,9 @@ public:
+     }
+   }
+ 
++  // Exposes the loaded network to the oracle dump tool.
++  const Network &GetNetworkObject() const { return *network_; }
++
+   // Return the network string.
+   const char *GetNetwork() const {
+     return network_str_.c_str();
 diff --git a/src/lstm/parallel.cpp b/src/lstm/parallel.cpp
 index e310339b..3ae0a385 100644
 --- a/src/lstm/parallel.cpp

@@ -207,7 +207,7 @@ jobs:
                 [ -f "$model" ] || { echo "FAIL: no models in $set" >&2; exit 1; }
                 lang="$(basename "$model" .traineddata)"
                 echo "-- $set/$lang"
-                for command in tessdata unicharset recoder; do
+                for command in tessdata unicharset recoder network; do
                   if ! ./oracle-check/bin/tessdump "$command" "$TESS_CORPUS_DIR/models/$set" "$lang" \
                       > "dumps/$set-$lang-$command.txt" 2> "dumps/$set-$lang-$command.err"; then
                     echo "FAIL: tessdump $command $set $lang" >&2
@@ -233,6 +233,9 @@ jobs:
                 awk -F'\t' '$1 == "code_range" && $2 > 0 { found = 1 } END { exit !found }' \
                   "dumps/$set-$lang-recoder.txt" ||
                   { echo "FAIL: $set/$lang has no recoder code range" >&2; FAILED=1; }
+                awk -F'\t' '$1 == "weights" && $2 > 0 { found = 1 } END { exit !found }' \
+                  "dumps/$set-$lang-network.txt" ||
+                  { echo "FAIL: $set/$lang has no network weight count" >&2; FAILED=1; }
                 # The unicharset dump must have one row per unicharset entry.
                 US_SIZE="$(awk -F'\t' '$1 == "size" { print $2 }' "dumps/$set-$lang-unicharset.txt")"
                 US_ROWS="$(awk -F'\t' '$1 ~ /^[0-9]+$/ { n++ } END { print n + 0 }' \
