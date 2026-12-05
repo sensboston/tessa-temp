@@ -553,6 +553,11 @@ internal sealed class TopPitch
         int projectionRight, float spaceSize, ref float initialPitch, out float bestSpSd,
         out short bestMidCuts, IntrusiveForwardList<ICOORDELT> bestCells, bool testingOn)
     {
+        if (textord_fast_pitch_test.Value)
+        {
+            return tune_row_pitch2(row, projection, projectionLeft, projectionRight, spaceSize,
+                initialPitch, out bestSpSd, out bestMidCuts, bestCells, testingOn);
+        }
         if (textord_disable_pitch_test.Value)
         {
             bestSpSd = initialPitch;
@@ -560,38 +565,42 @@ internal sealed class TopPitch
             return initialPitch;
         }
         bestCells.Clear();
-        float bestSd = compute_pitch_sd2(row, projection, projectionLeft, projectionRight,
-            initialPitch, out bestSpSd, out bestMidCuts, bestCells, testingOn);
+        float initialSd = compute_pitch_sd(row, projection, projectionLeft, projectionRight,
+            spaceSize, initialPitch, out bestSpSd, out bestMidCuts, bestCells, testingOn);
+        float bestSd = initialSd;
         float bestPitch = initialPitch;
         for (int delta = 1; delta <= vars.textord_pitch_range.Value; delta++)
         {
-            float current = compute_pitch_sd2(row, projection, projectionLeft, projectionRight,
-                initialPitch + delta, out float spSd, out short midCuts, new IntrusiveForwardList<ICOORDELT>(), testingOn);
+            float current = compute_pitch_sd(row, projection, projectionLeft, projectionRight,
+                spaceSize, initialPitch + delta, out _, out _, new IntrusiveForwardList<ICOORDELT>(), testingOn);
             if (current < bestSd)
             {
                 bestSd = current;
-                bestSpSd = spSd;
-                bestMidCuts = midCuts;
                 bestPitch = initialPitch + delta;
+            }
+            if (current > initialSd)
+            {
+                break;
             }
         }
         for (int delta = 1; delta <= vars.textord_pitch_range.Value; delta++)
         {
-            float current = compute_pitch_sd2(row, projection, projectionLeft, projectionRight,
-                initialPitch - delta, out float spSd, out short midCuts, new IntrusiveForwardList<ICOORDELT>(), testingOn);
+            float current = compute_pitch_sd(row, projection, projectionLeft, projectionRight,
+                spaceSize, initialPitch - delta, out _, out _, new IntrusiveForwardList<ICOORDELT>(), testingOn);
             if (current < bestSd)
             {
                 bestSd = current;
-                bestSpSd = spSd;
-                bestMidCuts = midCuts;
                 bestPitch = initialPitch - delta;
+            }
+            if (current > initialSd)
+            {
+                break;
             }
         }
         initialPitch = bestPitch;
         bestCells.Clear();
-        bestSd = compute_pitch_sd2(row, projection, projectionLeft, projectionRight,
+        return compute_pitch_sd(row, projection, projectionLeft, projectionRight, spaceSize,
             bestPitch, out bestSpSd, out bestMidCuts, bestCells, testingOn);
-        return bestSd;
     }
 
     // topitch.cpp: tune_row_pitch2.
