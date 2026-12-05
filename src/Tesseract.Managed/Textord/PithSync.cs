@@ -338,7 +338,7 @@ internal static class PithSync
                 offset = (short)Math.Min(short.MaxValue, projection.pile_count(x));
                 if (!blob_edge_mode)
                 {
-                    int radius = Math.Max(1, pitch_error);
+                    int radius = Math.Max(1, (int)pitch_error);
                     bool min = projection.local_min(x);
                     for (int d = 1; d <= radius; d++)
                     {
@@ -389,7 +389,7 @@ internal static class PithSync
         seg_list.Reverse();
         occupation_count = (short)Math.Max(0, seg_list.Count - 1);
         double meanSum = seg_list[^1].sum();
-        double variance = seg_list[^1].squares() - meanSum * meanSum / Math.Max(1, seg_list[^1].index());
+        double variance = seg_list[^1].squares() - meanSum * meanSum / Math.Max(1, seg_list.Count - 1);
         return variance;
     }
 }

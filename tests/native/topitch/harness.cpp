@@ -34,6 +34,12 @@ uint32_t FloatBits(float value) {
   return bits;
 }
 
+uint64_t DoubleBits(double value) {
+  uint64_t bits;
+  std::memcpy(&bits, &value, sizeof(bits));
+  return bits;
+}
+
 std::string Hex32(uint32_t value) {
   char text[16];
   std::snprintf(text, sizeof(text), "%08x", value);
@@ -55,6 +61,20 @@ struct Scenario {
   std::vector<int> positions;
   std::vector<int> widths;
 };
+
+void EmitSegments(std::ostream &out, const char *tag, double rating, int16_t occupation,
+                  FPSEGPT_LIST *segments) {
+  out << tag << '\t' << std::hex << DoubleBits(rating) << std::dec << '\t' << occupation;
+  FPSEGPT_IT it(segments);
+  for (it.mark_cycle_pt(); !it.cycled_list(); it.forward()) {
+    FPSEGPT *point = it.data();
+    out << '\t' << point->position() << ',' << (point->faked ? 1 : 0) << ','
+        << point->fake_count << ',' << point->cheap_cuts() << ','
+        << std::hex << DoubleBits(point->cost_function()) << ',' << DoubleBits(point->sum()) << ','
+        << DoubleBits(point->squares()) << std::dec;
+  }
+  out << '\n';
+}
 
 void RunScenario(std::ostream &out, const Scenario &scenario) {
   BLOCK block;
@@ -100,6 +120,24 @@ void RunScenario(std::ostream &out, const Scenario &scenario) {
   for (cell_it.mark_cycle_pt(); !cell_it.cycled_list(); cell_it.forward()) {
     out << "CELL\t" << cell_it.data()->x() << '\t' << cell_it.data()->y() << '\n';
   }
+  BLOBNBOX_IT sync_blobs(row->blob_list());
+  sync_blobs.mark_cycle_pt();
+  int16_t occupation = 0;
+  FPSEGPT_LIST sync1;
+  double score1 = check_pitch_sync(&sync_blobs, static_cast<int16_t>(scenario.positions.size()),
+      12, 2, &row->projection, &sync1);
+  EmitSegments(out, "SYNC1", score1, occupation, &sync1);
+  sync_blobs.set_to_list(row->blob_list());
+  sync_blobs.mark_cycle_pt();
+  FPSEGPT_LIST sync2;
+  double score2 = check_pitch_sync2(&sync_blobs, static_cast<int16_t>(scenario.positions.size()),
+      12, 2, &row->projection, row->projection_left, row->projection_right,
+      row->xheight * textord_projection_scale, occupation, &sync2, 0, 0);
+  EmitSegments(out, "SYNC2", score2, occupation, &sync2);
+  FPSEGPT_LIST sync3;
+  double score3 = check_pitch_sync3(row->projection_left, row->projection_right, 0, 12, 2,
+      &row->projection, row->xheight * textord_projection_scale, occupation, &sync3, 0, 0);
+  EmitSegments(out, "SYNC3", score3, occupation, &sync3);
   out << "ENDCASE\n";
 }
 

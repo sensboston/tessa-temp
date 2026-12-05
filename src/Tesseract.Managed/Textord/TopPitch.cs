@@ -113,8 +113,8 @@ internal sealed class TopPitch
         block.fixed_pitch = 0.0f;
         block.space_size = block.min_space;
         block.kern_size = block.max_nonspace;
-        block.pr_nonsp = block.xheight * vars.words_default_prop_nonspace.Value;
-        block.pr_space = block.pr_nonsp * vars.textord_spacesize_ratioprop.Value;
+        block.pr_nonsp = (float)(block.xheight * vars.words_default_prop_nonspace.Value);
+        block.pr_space = (float)(block.pr_nonsp * vars.textord_spacesize_ratioprop.Value);
         if (block.get_rows().Empty())
         {
             return;
@@ -264,8 +264,8 @@ internal sealed class TopPitch
         sort_floats(sortedGaps);
         gaps.Clear();
         gaps.AddRange(sortedGaps);
-        float lower = row.xheight * vars.words_default_prop_nonspace.Value;
-        float upper = row.xheight * vars.textord_words_min_minspace.Value;
+        float lower = (float)(row.xheight * vars.words_default_prop_nonspace.Value);
+        float upper = (float)(row.xheight * vars.textord_words_min_minspace.Value);
         int split = 0;
         while (split < gaps.Count && gaps[split] < lower) split++;
         row.pr_nonsp = split == 0 ? lower : gaps[split - 1];
@@ -318,7 +318,7 @@ internal sealed class TopPitch
             row.pitch_decision = PITCH_TYPE.PITCH_DEF_PROP;
             return true;
         }
-        short occupation, midCuts;
+        short midCuts;
         float spaceSd;
         float sd = tune_row_pitch(row, row.projection, row.projection_left, row.projection_right,
             (row.fixed_pitch + nonspace * 3.0f) / 4.0f, row.fixed_pitch, out spaceSd,
@@ -459,7 +459,7 @@ internal sealed class TopPitch
         {
             return;
         }
-        int blockVotes = 0, likeVotes = 0, otherVotes = 0;
+        int blockVotes = 0, likeVotes = 0;
         STATS pitchStats = new STATS(0, Math.Max(1, (int)Math.Ceiling(row.xheight * vars.textord_words_maxspace.Value)));
         TO_BLOCK_IT blockIt = new TO_BLOCK_IT(blocks);
         int blockIndex = 1;
