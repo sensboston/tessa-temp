@@ -359,7 +359,8 @@ internal sealed class TopPitch
         float initialPitch = row.fp_space;
         STATS gapStats = new STATS(0, maxwidth - 1);
         STATS pitchStats = new STATS(0, maxwidth - 1);
-        if (initialPitch > row.xheight * (1.0f + (float)textord_words_default_fixed_limit.Value))
+        if (initialPitch > (double)row.xheight *
+            (1.0 + textord_words_default_fixed_limit.Value))
         {
             initialPitch = row.xheight;
         }
@@ -515,7 +516,7 @@ internal sealed class TopPitch
             int widthUnits;
             if (splitOutsize)
             {
-                widthUnits = (int)Math.Floor((float)blobWidth / initialPitch + 0.5f);
+                widthUnits = (int)Math.Floor((float)blobWidth / initialPitch + 0.5);
                 if (widthUnits < 1)
                 {
                     widthUnits = 1;

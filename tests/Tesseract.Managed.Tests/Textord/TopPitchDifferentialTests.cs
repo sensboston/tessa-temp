@@ -32,10 +32,22 @@ public sealed class TopPitchDifferentialTests
     private static C_OUTLINE Rectangle(int left, int bottom, int right, int top)
     {
         List<ICOORD> steps = new List<ICOORD>();
-        for (int x = left; x < right; x++) steps.Add(new ICOORD(1, 0));
-        for (int y = bottom; y < top; y++) steps.Add(new ICOORD(0, 1));
-        for (int x = right; x > left; x--) steps.Add(new ICOORD(-1, 0));
-        for (int y = top; y > bottom; y--) steps.Add(new ICOORD(0, -1));
+        for (int x = left; x < right; x++)
+        {
+            steps.Add(new ICOORD(1, 0));
+        }
+        for (int y = bottom; y < top; y++)
+        {
+            steps.Add(new ICOORD(0, 1));
+        }
+        for (int x = right; x > left; x--)
+        {
+            steps.Add(new ICOORD(-1, 0));
+        }
+        for (int y = top; y > bottom; y--)
+        {
+            steps.Add(new ICOORD(0, -1));
+        }
         return new C_OUTLINE(new ICOORD((short)left, (short)bottom), steps);
     }
 
