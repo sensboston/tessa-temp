@@ -235,6 +235,14 @@ This section decides what "same result as native" means.
   The port follows the FMA build, which is what ubuntu-24.04 CI and every AVX2 x64 machine
   uses. A CPU without AVX2 that runs the native reference build would differ on those two
   floats, and only there.
+- **Double `sin`, `cos` and `atan2` are CORE-MATH, not glibc.** `LLSQ::vector_fit` (and later the
+  baseline detection and the PDF renderer) call them. glibc 2.39 is not correctly rounded
+  (1 ulp errors on about 0.1% of the inputs) and its source is LGPL, so it is not ported.
+  `CCUtil/CoreMath.Sin`, `Cos` and `Atan2` are ports of the CORE-MATH functions (MIT,
+  correctly rounded, commit `e2e6db2d8dcb`), using only exact operations, so the result is
+  the same on every OS and CPU. They differ from glibc by 1 ulp on rare inputs; the float
+  results of `vector_fit` are compared with the glibc build in the fitting oracle. Details,
+  licenses and numbers: `docs/GLIBC_MATH.md`.
 - `double` vs `float` in non-LSTM code (layout, statistics) follows upstream types exactly.
   C# evaluates float expressions in float (no x87 extended precision), same as the native
   x64 build.
