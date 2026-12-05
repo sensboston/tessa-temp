@@ -1,6 +1,14 @@
-// M1.6: the forward passes of the non-LSTM layers against the native generic-dotproduct traces
+// M1.6 and M1.7: the forward passes of the network against the native generic-dotproduct traces
 // of the corpus models (tools/reference/180-lstm-forward-reference.sh, docs/DUMPS.md section 8).
 //
+// M1.7 gate (EveryLayerEndToEndMatchesNativeTraces): the whole managed network is run from the
+// recorded network input tensor, and the output of every node (LSTM layers, containers, leaves
+// and the final output) is compared with the recorded one. No recorded tensor is used as the
+// input of a node below the root: the input of a child is the managed output of the previous
+// child of a Series, the managed input of the container for a Parallel, and the reversed managed
+// input for a Reversed.
+//
+// M1.6 (NonLstmLayersMatchNativeTraces, below):
 // For every model-line pair of the archive the model is loaded, and every node of the network
 // graph that has no LSTM layer below it (the leaves Input, Convolve, Maxpool, Reconfig,
 // Dropout, FullyConnected, and the Series, Parallel and Reversed containers made of them) is
@@ -280,6 +288,67 @@ public sealed class LstmForwardTraceTests
         }
     }
 
+    // M1.7: runs the node on its managed input, compares its output with the recorded one, then
+    // descends: the children of the node are fed from the managed data only. Returns the output.
+    private static NetworkIO WalkEndToEnd(Model model, Line line, int pass, Network net, string path,
+                                          NetworkIO input, Totals totals, string label)
+    {
+        model.Randomizer.set_seed(unchecked((ulong)((long)model.SampleIteration * 0x10000001L)));
+        model.Randomizer.IntRand();
+        var actual = new NetworkIO();
+        net.Forward(false, input, null, new NetworkScratch(), actual);
+        if (!line.Layers.TryGetValue((pass, path), out RecordedTensor? expected))
+        {
+            totals.Failures.Add(label + " pass " + pass + " " + path + ": no recorded tensor");
+        }
+        else
+        {
+            Assert.Equal(line.Rows[(pass, path)].Type, ((int)net.Type).ToString(CultureInfo.InvariantCulture));
+            Assert.Equal(line.Rows[(pass, path)].Spec, net.Spec());
+            string? difference = NetworkForwardDifferentialTests.Difference(actual, expected);
+            if (difference != null)
+            {
+                totals.Failures.Add(label + " pass " + pass + " " + path + " (" + net.Spec() + "): " + difference);
+            }
+            else
+            {
+                if (net is Plumbing)
+                {
+                    ++totals.Containers;
+                }
+                else
+                {
+                    ++totals.Layers;
+                }
+                string type = net.Type.ToString();
+                totals.ByType[type] = totals.ByType.GetValueOrDefault(type) + 1;
+                totals.Values += (long)expected.Width * expected.Features;
+            }
+        }
+        if (net is Plumbing plumbing)
+        {
+            NetworkIO childInput = input;
+            if (net.Type == NetworkType.NT_XREVERSED || net.Type == NetworkType.NT_YREVERSED ||
+                net.Type == NetworkType.NT_XYTRANSPOSE)
+            {
+                childInput = new NetworkIO();
+                NetworkForwardDifferentialTests.ReverseData(net.Type, input, childInput);
+            }
+            for (int i = 0; i < plumbing.Stack.Count; ++i)
+            {
+                NetworkIO childOutput = WalkEndToEnd(model, line, pass, plumbing.Stack[i], path + "/" + i, childInput,
+                                                     totals, label);
+                if (net.Type == NetworkType.NT_SERIES)
+                {
+                    childInput = childOutput;
+                }
+            }
+        }
+        return actual;
+    }
+
+    private bool endToEnd;
+
     private void ProcessLine(string corpus, Dictionary<(string, string), Model> models, string directory,
                              Dictionary<string, byte[]> files, Totals totals)
     {
@@ -297,11 +366,34 @@ public sealed class LstmForwardTraceTests
         Assert.Equal(model.Root.Spec(), line.ModelSpec);
         ++totals.Pairs;
         totals.Passes += line.Inputs.Count;
-        RunNodes(model, line, model.Root, "root", totals, label);
+        if (endToEnd)
+        {
+            foreach (int pass in line.Inputs.Keys.OrderBy(p => p))
+            {
+                WalkEndToEnd(model, line, pass, model.Root, "root", Build(line.Inputs[pass], label), totals, label);
+            }
+        }
+        else
+        {
+            RunNodes(model, line, model.Root, "root", totals, label);
+        }
     }
 
     [Fact]
     public void NonLstmLayersMatchNativeTraces()
+    {
+        endToEnd = false;
+        RunArchive();
+    }
+
+    [Fact]
+    public void EveryLayerEndToEndMatchesNativeTraces()
+    {
+        endToEnd = true;
+        RunArchive();
+    }
+
+    private void RunArchive()
     {
         string? reference = Environment.GetEnvironmentVariable("TESS_LSTM_FORWARD_REFERENCE");
         string? corpus = Environment.GetEnvironmentVariable("TESS_CORPUS_DIR");
@@ -371,5 +463,9 @@ public sealed class LstmForwardTraceTests
             Assert.Equal(48, totals.Pairs);
         }
         Assert.True(totals.Pairs > 0 && totals.Layers > 0);
+        if (endToEnd)
+        {
+            Assert.True(totals.ByType.GetValueOrDefault("NT_LSTM") > 0);
+        }
     }
 }

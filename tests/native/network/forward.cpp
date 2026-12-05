@@ -1,8 +1,9 @@
-// Native differential reference for M1.6: the inference forward passes of the layers that are
-// not LSTM, as the real upstream 5.5.5 classes run them. Built against the unchanged
+// Native differential reference for M1.6 and M1.7: the inference forward passes of the layers,
+// the LSTM layers (every NT_LSTM* type, 1-D and 2-D, int8 and float weights, alone and inside
+// Series, Parallel and Reversed) included, as the real upstream 5.5.5 classes run them. Built
+// against the unchanged
 // network.cpp, plumbing.cpp, series.cpp, parallel.cpp, reversed.cpp, input.cpp, dropout.cpp,
-// reconfig.cpp, maxpool.cpp, convolve.cpp, fullyconnected.cpp, lstm.cpp (only linked, never
-// run), networkio.cpp, stridemap.cpp, weightmatrix.cpp and functions.cpp, no copies and no
+// reconfig.cpp, maxpool.cpp, convolve.cpp, fullyconnected.cpp, lstm.cpp, networkio.cpp, stridemap.cpp, weightmatrix.cpp and functions.cpp, no copies and no
 // reimplementations, with -DNDEBUG -O2 -ffp-contract=off -DFAST_FLOAT -fno-access-control
 // (the last flag lets the harness call Reversed::ReverseData). The dot products are the
 // generic ones: the harness fails if a SIMD int matrix is active.
@@ -48,6 +49,7 @@
 #include "dropout.h"
 #include "fullyconnected.h"
 #include "input.h"
+#include "lstm.h"
 #include "maxpool.h"
 #include "network.h"
 #include "networkio.h"
@@ -122,6 +124,138 @@ struct NetDef {
     // softmax layer always follows another layer that makes int8 output in a real model.
     bool accepts_float;
 };
+
+static Network *Lstm(const char *name, int ni, int ns, int no, bool two_d, NetworkType type) {
+    return new LSTM(name, ni, ns, no, two_d, type);
+}
+
+// M1.7: the LSTM layers with the upstream constructors. A float LSTM runs on float input only
+// and an int8 LSTM (ConvertToInt) on int8 input only: the matrix of the other kind is empty
+// upstream. A Series that starts with an int8 FullyConnected accepts float input and hands
+// int8 data to the LSTM, as the fast models do.
+template <class Add>
+static void AddLstmNets(Add &add, const StaticShape &shape) {
+    // The five types of the LSTM, float and int8.
+    add("lstm_1d", Finish(Lstm("L", 5, 7, 7, false, NT_LSTM)), 5, kAll2d, false);
+    add("lstm_1d_int", Finish(Lstm("L", 5, 7, 7, false, NT_LSTM), true), 5, kAll2d, true, false);
+    add("lstm_1d_wide", Finish(Lstm("L", 13, 33, 33, false, NT_LSTM)), 13, kAll2d, false);
+    add("lstm_1d_wide_int", Finish(Lstm("L", 13, 33, 33, false, NT_LSTM), true), 13, kAll2d, true, false);
+    add("lstm_1d_tiny", Finish(Lstm("L", 1, 1, 1, false, NT_LSTM)), 1, kAll2d, false);
+    add("lstm_2d", Finish(Lstm("L", 5, 6, 6, true, NT_LSTM)), 5, kAll2d, false);
+    add("lstm_2d_int", Finish(Lstm("L", 5, 6, 6, true, NT_LSTM), true), 5, kAll2d, true, false);
+    add("lstm_2d_wide", Finish(Lstm("L", 9, 17, 17, true, NT_LSTM)), 9, kAll2d, false);
+    add("lstm_summary", Finish(Lstm("L", 5, 7, 7, false, NT_LSTM_SUMMARY)), 5, kAll2d, false);
+    add("lstm_summary_int", Finish(Lstm("L", 5, 7, 7, false, NT_LSTM_SUMMARY), true), 5, kAll2d, true, false);
+    add("lstm_summary_2d", Finish(Lstm("L", 4, 5, 5, true, NT_LSTM_SUMMARY)), 4, kAll2d, false);
+    add("lstm_softmax", Finish(Lstm("L", 5, 7, 11, false, NT_LSTM_SOFTMAX)), 5, kAll2d, false);
+    add("lstm_softmax_int", Finish(Lstm("L", 5, 7, 11, false, NT_LSTM_SOFTMAX), true), 5, kAll2d, true, false);
+    add("lstm_softmax_wide", Finish(Lstm("L", 11, 29, 41, false, NT_LSTM_SOFTMAX)), 11, kAll2d, false);
+    add("lstm_softmax_wide_int", Finish(Lstm("L", 11, 29, 41, false, NT_LSTM_SOFTMAX), true), 11, kAll2d, true,
+        false);
+    add("lstm_encoded", Finish(Lstm("L", 5, 7, 11, false, NT_LSTM_SOFTMAX_ENCODED)), 5, kAll2d, false);
+    add("lstm_encoded_int", Finish(Lstm("L", 5, 7, 11, false, NT_LSTM_SOFTMAX_ENCODED), true), 5, kAll2d, true,
+        false);
+    add("lstm_encoded_pow2", Finish(Lstm("L", 4, 6, 8, false, NT_LSTM_SOFTMAX_ENCODED)), 4, kAll2d, false);
+    add("lstm_encoded_two", Finish(Lstm("L", 4, 6, 2, false, NT_LSTM_SOFTMAX_ENCODED)), 4, kAll2d, false);
+    add("lstm_encoded_one", Finish(Lstm("L", 4, 6, 1, false, NT_LSTM_SOFTMAX_ENCODED)), 4, kAll2d, false);
+    add("lstm_encoded_wide_int", Finish(Lstm("L", 9, 21, 75, false, NT_LSTM_SOFTMAX_ENCODED), true), 9, kAll2d, true,
+        false);
+
+    // LSTM inside Series, Parallel and Reversed.
+    add("series_lstm_stack",
+        Finish(Stack(new Series("S"), {Fc("F", 4, 6, NT_TANH), Lstm("L", 6, 5, 5, false, NT_LSTM),
+                                       Lstm("L", 5, 4, 4, false, NT_LSTM), Fc("F", 4, 3, NT_SOFTMAX)})),
+        4, kAll2d, false);
+    add("series_lstm_stack_int",
+        Finish(Stack(new Series("S"), {Fc("F", 4, 6, NT_TANH), Lstm("L", 6, 5, 5, false, NT_LSTM),
+                                       Lstm("L", 5, 4, 4, false, NT_LSTM), Fc("F", 4, 3, NT_SOFTMAX)}),
+               true),
+        4, kAll2d, true);
+    add("series_lstm_summary_softmax",
+        Finish(Stack(new Series("S"), {Lstm("L", 4, 5, 5, false, NT_LSTM), Lstm("L", 5, 6, 6, false, NT_LSTM_SUMMARY),
+                                       Lstm("L", 6, 4, 9, false, NT_LSTM_SOFTMAX)})),
+        4, kAll2d, false);
+    add("series_lstm_encoded_after_2d",
+        Finish(Stack(new Series("S"), {Lstm("L", 3, 4, 4, true, NT_LSTM), Lstm("L", 4, 5, 6, false, NT_LSTM_SOFTMAX_ENCODED)})),
+        3, kAll2d, false);
+    add("par_rl_lstm",
+        Finish(Stack(new Parallel("B", NT_PAR_RL_LSTM),
+                     {Lstm("L", 4, 5, 5, false, NT_LSTM), Rev("Rx", NT_XREVERSED, Lstm("L", 4, 5, 5, false, NT_LSTM))})),
+        4, kAll2d, false);
+    add("par_rl_lstm_int",
+        Finish(Stack(new Parallel("B", NT_PAR_RL_LSTM),
+                     {Lstm("L", 4, 5, 5, false, NT_LSTM), Rev("Rx", NT_XREVERSED, Lstm("L", 4, 5, 5, false, NT_LSTM))}),
+               true),
+        4, kAll2d, true, false);
+    add("par_rl_summary",
+        Finish(Stack(new Parallel("B", NT_PAR_RL_LSTM),
+                     {Lstm("L", 4, 5, 5, false, NT_LSTM_SUMMARY),
+                      Rev("Rx", NT_XREVERSED, Lstm("L", 4, 5, 5, false, NT_LSTM_SUMMARY))})),
+        4, kAll2d, false);
+    add("par_ud_lstm",
+        Finish(Stack(new Parallel("U", NT_PAR_UD_LSTM),
+                     {Rev("Txy", NT_XYTRANSPOSE, Lstm("L", 4, 5, 5, false, NT_LSTM)),
+                      Rev("Txy", NT_XYTRANSPOSE, Rev("Rx", NT_XREVERSED, Lstm("L", 4, 5, 5, false, NT_LSTM)))})),
+        4, kAll2d, false);
+    add("par_ud_lstm_int",
+        Finish(Stack(new Parallel("U", NT_PAR_UD_LSTM),
+                     {Rev("Txy", NT_XYTRANSPOSE, Lstm("L", 4, 5, 5, false, NT_LSTM)),
+                      Rev("Txy", NT_XYTRANSPOSE, Rev("Rx", NT_XREVERSED, Lstm("L", 4, 5, 5, false, NT_LSTM)))}),
+               true),
+        4, kAll2d, true, false);
+    add("par_2d_lstm",
+        Finish(Stack(new Parallel("2", NT_PAR_2D_LSTM),
+                     {Lstm("L", 4, 3, 3, false, NT_LSTM), Rev("Rx", NT_XREVERSED, Lstm("L", 4, 3, 3, false, NT_LSTM)),
+                      Rev("Ry", NT_YREVERSED, Lstm("L", 4, 3, 3, false, NT_LSTM)),
+                      Rev("Ry", NT_YREVERSED, Rev("Rx", NT_XREVERSED, Lstm("L", 4, 3, 3, false, NT_LSTM)))})),
+        4, kAll2d, false);
+    add("par_2d_lstm_int",
+        Finish(Stack(new Parallel("2", NT_PAR_2D_LSTM),
+                     {Lstm("L", 4, 3, 3, false, NT_LSTM), Rev("Rx", NT_XREVERSED, Lstm("L", 4, 3, 3, false, NT_LSTM)),
+                      Rev("Ry", NT_YREVERSED, Lstm("L", 4, 3, 3, false, NT_LSTM)),
+                      Rev("Ry", NT_YREVERSED, Rev("Rx", NT_XREVERSED, Lstm("L", 4, 3, 3, false, NT_LSTM)))}),
+               true),
+        4, kAll2d, true, false);
+    add("par_2d_lstm_true2d",
+        Finish(Stack(new Parallel("2", NT_PAR_2D_LSTM),
+                     {Lstm("L", 3, 2, 2, true, NT_LSTM), Rev("Rx", NT_XREVERSED, Lstm("L", 3, 2, 2, true, NT_LSTM)),
+                      Rev("Ry", NT_YREVERSED, Lstm("L", 3, 2, 2, true, NT_LSTM)),
+                      Rev("Ry", NT_YREVERSED, Rev("Rx", NT_XREVERSED, Lstm("L", 3, 2, 2, true, NT_LSTM)))})),
+        3, kAll2d, false);
+    add("reversed_x_lstm", Finish(Rev("Rx", NT_XREVERSED, Lstm("L", 4, 5, 5, false, NT_LSTM))), 4, kAll2d, false);
+    add("reversed_y_lstm_2d", Finish(Rev("Ry", NT_YREVERSED, Lstm("L", 4, 5, 5, true, NT_LSTM))), 4, kAll2d, false);
+    add("transposed_lstm_summary",
+        Finish(Rev("Txy", NT_XYTRANSPOSE, Lstm("L", 4, 5, 5, false, NT_LSTM_SUMMARY))), 4, kAll2d, false);
+    add("transposed_lstm_summary_int",
+        Finish(Rev("Txy", NT_XYTRANSPOSE, Lstm("L", 4, 5, 5, false, NT_LSTM_SUMMARY)), true), 4, kAll2d, true, false);
+    // The shape of a model: Input, Convolve, Maxpool, FullyConnected, bidirectional LSTM,
+    // softmax LSTM.
+    add("series_lstm_model_like",
+        Finish(Stack(new Series("S"),
+                     {new Input("I", shape),
+                      Stack(new Series("S"), {new Convolve("C", 1, 1, 1), Fc("F", 9, 8, NT_TANH)}),
+                      new Maxpool("M", 8, 3, 3), Rev("Txy", NT_XYTRANSPOSE, Lstm("L", 8, 6, 6, false, NT_LSTM_SUMMARY)),
+                      Stack(new Parallel("B", NT_PAR_RL_LSTM),
+                            {Lstm("L", 6, 5, 5, false, NT_LSTM), Rev("Rx", NT_XREVERSED, Lstm("L", 6, 5, 5, false, NT_LSTM))}),
+                      Lstm("L", 10, 7, 12, false, NT_LSTM_SOFTMAX)})),
+        1, kOneImage | kRagged, false);
+    add("series_lstm_model_like_int",
+        Finish(Stack(new Series("S"),
+                     {new Input("I", shape),
+                      Stack(new Series("S"), {new Convolve("C", 1, 1, 1), Fc("F", 9, 8, NT_TANH)}),
+                      new Maxpool("M", 8, 3, 3), Rev("Txy", NT_XYTRANSPOSE, Lstm("L", 8, 6, 6, false, NT_LSTM_SUMMARY)),
+                      Stack(new Parallel("B", NT_PAR_RL_LSTM),
+                            {Lstm("L", 6, 5, 5, false, NT_LSTM), Rev("Rx", NT_XREVERSED, Lstm("L", 6, 5, 5, false, NT_LSTM))}),
+                      Lstm("L", 10, 7, 12, false, NT_LSTM_SOFTMAX)}),
+               true),
+        1, kOneImage | kRagged, false);
+    // A float input into an int8 first layer, then int8 LSTMs.
+    add("series_fc_int_lstm_int",
+        Finish(Stack(new Series("S"), {Fc("F", 5, 6, NT_TANH), Lstm("L", 6, 7, 7, false, NT_LSTM),
+                                       Lstm("L", 7, 5, 8, false, NT_LSTM_SOFTMAX_ENCODED)}),
+               true),
+        5, kAll2d, true);
+}
 
 static std::vector<NetDef> BuildNets() {
     std::vector<NetDef> nets;
@@ -287,6 +421,7 @@ static std::vector<NetDef> BuildNets() {
                       Rev("Ry", NT_YREVERSED, Fc("F", 6, 4, NT_TANH)),
                       Rev("Txy", NT_XYTRANSPOSE, new Maxpool("M", 4, 2, 2))})),
         2, kScaled, false);
+    AddLstmNets(add, shape);
     return nets;
 }
 
