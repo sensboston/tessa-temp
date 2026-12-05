@@ -334,13 +334,29 @@ static void run_multi(std::ostream &out, int scenario) {
     if constexpr (Trait::cons) {
       lists[1].sort(compare_item<Item>); snapshot("sort_source");
       lists[0].set_subtract(compare_item<Item>, true, &lists[1], &lists[2]); snapshot("subtract");
-      lists[2].shallow_copy(&lists[1]); snapshot("shallow");
     } else if constexpr (std::is_same_v<Item, DoublyItem>) {
       lists[1].deep_copy(&lists[0], copy_item<Item>); snapshot("deep");
-      lists[2].shallow_copy(&lists[1]); snapshot("shallow");
     } else {
       lists[0].deep_copy(&lists[1], copy_item<Item>); snapshot("deep");
-      lists[2].shallow_copy(&lists[1]); snapshot("shallow");
+    }
+    if constexpr (!std::is_same_v<Item, DoublyItem>) {
+      first.set_to_list(&lists[0]); snapshot("reset0");
+      second.set_to_list(&lists[0]); snapshot("reset1");
+      first.forward(); snapshot("forward0");
+      second.forward(); snapshot("forward1");
+      second.forward(); snapshot("forward1");
+      second.forward(); snapshot("forward1");
+      lists[2].assign_to_sublist(&first, &second); snapshot("partial_sublist");
+      if constexpr (Trait::cons) {
+        lists[2].shallow_clear();
+      } else {
+        lists[2].clear();
+      }
+      snapshot("clear2");
+    }
+    lists[2].shallow_copy(&lists[1]); snapshot("shallow");
+    if constexpr (Trait::cons) {
+      lists[0].set_subtract(compare_item<Item>, false, &lists[1], &lists[2]); snapshot("subtract_all");
     }
     // Avoid destroying the aliased nodes twice; shallow_copy shares the ring.
     lists[2].last = nullptr;

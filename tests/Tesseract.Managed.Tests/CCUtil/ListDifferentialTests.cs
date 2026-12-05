@@ -376,6 +376,9 @@ public sealed class ListDifferentialTests
         void SortSource();
         void Subtract();
         void ShallowCopy();
+        void PartialSublist();
+        void Clear2();
+        void SubtractAll();
         string Snapshot(int scenario, int step, string operation);
     }
 
@@ -401,6 +404,9 @@ public sealed class ListDifferentialTests
         public void SortSource() => throw new InvalidOperationException();
         public void Subtract() => throw new InvalidOperationException();
         public void ShallowCopy() => lists[2].ShallowCopy(lists[1]);
+        public void PartialSublist() => lists[2].AssignToSublist(its[0], its[1]);
+        public void Clear2() => lists[2].Clear();
+        public void SubtractAll() => throw new InvalidOperationException();
         private static string Id(ForwardItem? link)
         {
             return link == null ? "-" : link.Id.ToString(System.Globalization.CultureInfo.InvariantCulture);
@@ -462,6 +468,9 @@ public sealed class ListDifferentialTests
         public void SortSource() => throw new InvalidOperationException();
         public void Subtract() => throw new InvalidOperationException();
         public void ShallowCopy() => lists[2].ShallowCopy(lists[1]);
+        public void PartialSublist() => throw new InvalidOperationException();
+        public void Clear2() => lists[2].Clear();
+        public void SubtractAll() => throw new InvalidOperationException();
         private static string Id(DoublyItem? link)
         {
             return link == null ? "-" : link.Id.ToString(System.Globalization.CultureInfo.InvariantCulture);
@@ -523,6 +532,9 @@ public sealed class ListDifferentialTests
         public void SortSource() => lists[1].Sort((a, b) => (a.Id % 5).CompareTo(b.Id % 5));
         public void Subtract() => lists[0].SetSubtract((a, b) => (a.Id % 5).CompareTo(b.Id % 5), true, lists[1], lists[2]);
         public void ShallowCopy() => lists[2].ShallowCopy(lists[1]);
+        public void PartialSublist() => lists[2].AssignToSublist(its[0], its[1]);
+        public void Clear2() => lists[2].ShallowClear();
+        public void SubtractAll() => lists[0].SetSubtract((a, b) => (a.Id % 5).CompareTo(b.Id % 5), false, lists[1], lists[2]);
         private static string Id(ConsList<ConsItem>.Link? link)
         {
             return link == null ? "-" : link.data!.Id.ToString(System.Globalization.CultureInfo.InvariantCulture);
@@ -700,8 +712,32 @@ public sealed class ListDifferentialTests
             world.DeepCopy();
             Check("deep");
         }
+        if (scenario != 1)
+        {
+            world.Reset(0, 0);
+            Check("reset0");
+            world.Reset(1, 0);
+            Check("reset1");
+            world.Forward(0);
+            Check("forward0");
+            world.Forward(1);
+            Check("forward1");
+            world.Forward(1);
+            Check("forward1");
+            world.Forward(1);
+            Check("forward1");
+            world.PartialSublist();
+            Check("partial_sublist");
+            world.Clear2();
+            Check("clear2");
+        }
         world.ShallowCopy();
         Check("shallow");
+        if (scenario == 2)
+        {
+            world.SubtractAll();
+            Check("subtract_all");
+        }
     }
 
     private static uint Next(ref ulong state)
