@@ -8,7 +8,7 @@ on:
       - 'tools/coverage/**'
 
 permissions:
-  contents: read
+  contents: write
   pull-requests: write
 
 concurrency:
@@ -57,6 +57,18 @@ jobs:
           python3 tools/coverage/report.py --source oracle-build/tesseract-src --data artifacts/coverage \
             --output artifacts/coverage/COVERAGE.md 2>&1 | tee ci-logs/report.log
 
+      # Artifacts may be hosted outside github.com. Store just the Markdown
+      # as an unreferenced Git blob too, for retrieval through the GitHub API.
+      - name: Make report available through GitHub API
+        if: success() && github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -o pipefail
+          python3 -c 'import json,sys; json.dump({"content":open(sys.argv[1], encoding="utf-8").read(),"encoding":"utf-8"},sys.stdout)' artifacts/coverage/COVERAGE.md |
+            gh api --method POST "repos/$GITHUB_REPOSITORY/git/blobs" --input - --jq .sha | tee ci-logs/report-blob.txt
+
       - name: Upload coverage data and report
         if: always()
         uses: actions/upload-artifact@v4
@@ -87,6 +99,9 @@ jobs:
               echo; echo '```'; cat artifacts/coverage/summary.txt; echo '```'
             fi
             if [ -f artifacts/coverage/pr-summary.md ]; then cat artifacts/coverage/pr-summary.md; fi
+            if [ -f ci-logs/report-blob.txt ]; then
+              echo; echo "Report Git blob: $(cat ci-logs/report-blob.txt)"
+            fi
             for f in ci-logs/apt.log ci-logs/pip.log ci-logs/build.log ci-logs/corpus.log ci-logs/run.log ci-logs/gcovr.log ci-logs/report.log; do
               [ -f "$f" ] || continue
               echo; echo "#### $f (tail)"; echo '```'; tail -n 30 "$f"; echo '```'
