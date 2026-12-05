@@ -157,7 +157,7 @@ jobs:
           {
             g++ -DNDEBUG -DGRAPHICS_DISABLED -DDISABLED_LEGACY_ENGINE -O2 -ffp-contract=off -ffunction-sections -fdata-sections -std=c++17 \
                 -I "$RUNNER_TEMP/tess-generated" -I "$RUNNER_TEMP/tesseract/src/ccutil" \
-                -I "$RUNNER_TEMP/tesseract/src/ccstruct" -I "$RUNNER_TEMP/tesseract/include" \
+                -I "$RUNNER_TEMP/tesseract/src/ccstruct" -I "$RUNNER_TEMP/tesseract/src/viewer" -I "$RUNNER_TEMP/tesseract/include" \
                 tests/native/geometry/harness.cpp \
                 "$RUNNER_TEMP/tesseract/src/ccstruct/points.cpp" \
                 "$RUNNER_TEMP/tesseract/src/ccstruct/rect.cpp" \
