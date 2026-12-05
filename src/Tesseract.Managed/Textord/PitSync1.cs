@@ -108,34 +108,6 @@ internal sealed class FPSEGPT
     internal FPSEGPT? previous() => pred;
     internal short cheap_cuts() => mid_cuts;
 
-    // pitsync1.cpp: make_illegal_segment.
-    internal static List<FPSEGPT> make_illegal_segment(IReadOnlyList<FPSEGPT> previous,
-        TBOX blob_box, int region_index, short pitch, short pitch_error, double joined_edge)
-    {
-        List<FPSEGPT> result = new List<FPSEGPT>();
-        int left = blob_box.left();
-        int right = blob_box.right();
-        int first = left + pitch_error;
-        int last = right - pitch_error;
-        for (int x = first; x <= last; x++)
-        {
-            if (x - left > pitch * joined_edge && right - x > pitch * joined_edge)
-            {
-                continue;
-            }
-            int leftDistance = x - left;
-            int rightDistance = right - x;
-            int distance = leftDistance < rightDistance ? leftDistance : rightDistance;
-            short offset = (short)(distance < short.MaxValue ? distance : short.MaxValue);
-            FPSEGPT candidate = new FPSEGPT(x, true, offset, (short)region_index,
-                pitch, pitch_error, previous);
-            if (candidate.previous() != null)
-            {
-                result.Add(candidate);
-            }
-        }
-        return result;
-    }
 }
 
 /// <summary>Legacy fixed-pitch segmentation for textord rows.</summary>
@@ -262,8 +234,8 @@ internal static class PitSync1
                 {
                     break;
                 }
-                nextLayer = make_illegal_segment(previousLayer, currentBox, regionIndex,
-                    pitch, pitch_error, joined_edge);
+                nextLayer = make_illegal_segment(previousLayer, blobs, minIndex, regionIndex,
+                    pitch, pitch_error);
             }
             else if (rightBestX > leftBestX + 1)
             {
@@ -295,9 +267,9 @@ internal static class PitSync1
 
     // pitsync1.cpp: make_illegal_segment.
     internal static List<FPSEGPT> make_illegal_segment(IReadOnlyList<FPSEGPT> previous,
-        TBOX blob_box, short region_index, short pitch, short pitch_error, double joined_edge)
+        IReadOnlyList<BLOBNBOX> blobs, int blob_index, short region_index, short pitch,
+        short pitch_error)
     {
-        _ = joined_edge;
         double bestCost = float.MaxValue;
         int minX = 0;
         int maxX = 0;
@@ -316,13 +288,20 @@ internal static class PitSync1
         }
         minX += pitch - pitch_error;
         maxX += pitch + pitch_error;
+        int currentIndex = blob_index;
+        TBOX blobBox = blobs[currentIndex % blobs.Count].bounding_box();
         List<FPSEGPT> result = new List<FPSEGPT>();
         for (int x = minX; x <= maxX; x++)
         {
-            int offset = x - blob_box.left();
-            if (blob_box.right() - x < offset)
+            while (x > blobBox.right())
             {
-                offset = blob_box.right() - x;
+                currentIndex++;
+                blobBox = blobs[currentIndex % blobs.Count].bounding_box();
+            }
+            int offset = x - blobBox.left();
+            if (blobBox.right() - x < offset)
+            {
+                offset = blobBox.right() - x;
             }
             FPSEGPT point = new FPSEGPT(x, false, (short)offset, region_index, pitch,
                 pitch_error, previous);
