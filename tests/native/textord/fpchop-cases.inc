@@ -31,8 +31,8 @@ const std::vector<ChopShape> &chop_shapes() {
 }
 
 const std::vector<ChopBoundary> &chop_boundaries() {
-  // Every chop coordinate is left_edge (2) + offset. The exact left_edge + pitch_error
-  // cases are the equality boundaries involved in fixed_chop_coutline's early-return guard.
+  // Every chop coordinate is left_edge (2) + offset. left_plus_pitch_error2 hits equality in the
+  // early-return guard; rectangle's repeated leftmost x exercises the strict min-edge scan.
   static const std::vector<ChopBoundary> boundaries = {
       {"one_pixel_outside", -1, 0.0f},
       {"left_edge", 0, 0.0f},
