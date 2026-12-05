@@ -426,6 +426,7 @@ public sealed class FpChopDifferentialTests
             {
                 fixed_pitch = 4.0f,
                 xheight = 8.0f,
+                baseline = new QSPLINE(1, new[] { 0, 16 }, new[] { 0.0, 0.0, 0.0 }),
             };
             BLOBNBOX_IT blobIt = new BLOBNBOX_IT(toRow.blob_list());
             blobIt.AddToEnd(new BLOBNBOX(ChopBlob(shape)));

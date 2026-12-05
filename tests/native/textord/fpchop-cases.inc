@@ -375,6 +375,7 @@ void run_touching_rows(std::ostream &out) {
     trace_fpchop("MONO " + shape.name);
     TO_ROW to_row;
     to_row.fixed_pitch = 4.0f;
+    to_row.baseline = constant_baseline(0, 16, 0.0);
     BLOBNBOX_IT blob_it(to_row.blob_list());
     blob_it.add_to_end(new BLOBNBOX(chop_blob(shape)));
     ICOORDELT_IT cell_it(&to_row.char_cells);
