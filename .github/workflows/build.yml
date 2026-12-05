@@ -189,6 +189,56 @@ jobs:
             wc -l "$RUNNER_TEMP/functions-expected.txt"
           } 2>&1 | tee ci-logs/functions-reference.log
 
+      - name: Build unicharset reference
+        shell: bash
+        env:
+          TESS_ORACLE_DIR: ${{ github.workspace }}/artifacts/oracle
+          TESS_CORPUS_DIR: ${{ github.workspace }}/artifacts/corpus
+        run: |
+          set -euo pipefail
+          mkdir -p ci-logs
+          {
+            if [ ! -d "$RUNNER_TEMP/tesseract" ]; then
+              git clone --depth 1 --branch 5.5.5 https://github.com/tesseract-ocr/tesseract "$RUNNER_TEMP/tesseract"
+              test "$(git -C "$RUNNER_TEMP/tesseract" rev-parse HEAD)" = 4292f6890aa86ef64eba32090358f40f69dd6d28
+              mkdir -p "$RUNNER_TEMP/tess-generated/tesseract"
+              sed -e 's/@GENERIC_MAJOR_VERSION@/5/g' -e 's/@GENERIC_MINOR_VERSION@/5/g' \
+                  -e 's/@GENERIC_MICRO_VERSION@/5/g' -e 's/@PACKAGE_VERSION@/5.5.5/g' \
+                  "$RUNNER_TEMP/tesseract/include/tesseract/version.h.in" > "$RUNNER_TEMP/tess-generated/tesseract/version.h"
+            fi
+            g++ -DNDEBUG -O2 -std=c++17 -I "$RUNNER_TEMP/tess-generated" \
+                -I "$RUNNER_TEMP/tesseract/src/ccutil" -I "$RUNNER_TEMP/tesseract/src/ccstruct" \
+                -I "$RUNNER_TEMP/tesseract/src/dict" -I "$RUNNER_TEMP/tesseract/include" \
+                tests/native/unicharset/harness.cpp \
+                "$RUNNER_TEMP/tesseract/src/ccutil/unicharset.cpp" \
+                "$RUNNER_TEMP/tesseract/src/ccutil/unichar.cpp" \
+                "$RUNNER_TEMP/tesseract/src/ccutil/unicharmap.cpp" \
+                "$RUNNER_TEMP/tesseract/src/ccutil/serialis.cpp" \
+                "$RUNNER_TEMP/tesseract/src/ccutil/errcode.cpp" \
+                "$RUNNER_TEMP/tesseract/src/ccutil/tprintf.cpp" \
+                "$RUNNER_TEMP/tesseract/src/ccutil/params.cpp" \
+                -o "$RUNNER_TEMP/unicharset-harness"
+            reference="$RUNNER_TEMP/unicharset-reference"
+            extraction="$RUNNER_TEMP/unicharset-extraction"
+            mkdir -p "$reference/dumps" "$reference/encode" "$extraction"
+            for model in $(find "$TESS_CORPUS_DIR/models" -type f -name '*.traineddata' | sort); do
+              relative="${model#"$TESS_CORPUS_DIR/"}"
+              set_name="$(basename "$(dirname "$relative")")"
+              lang="$(basename "${model%.traineddata}")"
+              mkdir -p "$reference/dumps/$set_name"
+              "$TESS_ORACLE_DIR/bin/tessdump" unicharset "$TESS_CORPUS_DIR/models/$set_name" "$lang" \
+                > "$reference/dumps/$set_name/$lang.unicharset.txt" 2> "$RUNNER_TEMP/tessdump-stderr.log"
+              prefix="$extraction/$set_name.$lang."
+              "$TESS_ORACLE_DIR/bin/combine_tessdata" -u "$model" "$prefix" > /dev/null
+              "$RUNNER_TEMP/unicharset-harness" "$prefix.lstm-unicharset" \
+                > "$reference/encode/$set_name_$lang.txt"
+            done
+            test "$(find "$reference/dumps" -name '*.unicharset.txt' | wc -l)" -eq 12
+            test "$(find "$reference/encode" -name '*.txt' | wc -l)" -eq 12
+            head -1 "$reference/dumps/tessdata_fast/eng.unicharset.txt"
+            wc -l "$reference/encode/tessdata_fast_eng.txt"
+          } 2>&1 | tee ci-logs/unicharset-reference.log
+
       - name: Report reference failure to PR
         if: failure() && github.event_name == 'pull_request'
         shell: bash
@@ -198,7 +248,7 @@ jobs:
           mkdir -p ci-logs
           {
             echo "### Reference CI failure (commit ${GITHUB_SHA::8})"
-            for f in ci-logs/fetch-data.log ci-logs/native-reference.log ci-logs/tessdata-reference.log ci-logs/lists-reference.log ci-logs/containers-reference.log ci-logs/functions-reference.log ci-logs/native-ocr.log ci-logs/native-ocr-stderr.log; do
+            for f in ci-logs/fetch-data.log ci-logs/native-reference.log ci-logs/tessdata-reference.log ci-logs/lists-reference.log ci-logs/containers-reference.log ci-logs/functions-reference.log ci-logs/unicharset-reference.log ci-logs/native-ocr.log ci-logs/native-ocr-stderr.log; do
               [ -f "$f" ] || continue
               echo
               echo "#### $f"
@@ -225,6 +275,7 @@ jobs:
             echo "Expected word: quick"
             echo
             echo "Tessdata manager parity: 12 models and $(wc -l < "$RUNNER_TEMP/tessdata-reference/components.sha256.tsv") components checked (Directory output and SHA-256)."
+            echo "Unicharset parity: $(find "$RUNNER_TEMP/unicharset-reference/dumps" -name '*.unicharset.txt' | wc -l) native dumps and $(find "$RUNNER_TEMP/unicharset-reference/encode" -name '*.txt' | wc -l) encode reports collected for the managed comparison."
           } > ci-logs/reference-success.md
           gh pr comment ${{ github.event.pull_request.number }} --repo ${{ github.repository }} --body-file ci-logs/reference-success.md
 
@@ -256,6 +307,12 @@ jobs:
         with:
           name: functions-reference
           path: ${{ runner.temp }}/functions-expected.txt
+          if-no-files-found: error
+          retention-days: 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unicharset-reference
+          path: ${{ runner.temp }}/unicharset-reference
           if-no-files-found: error
           retention-days: 1
 
@@ -330,6 +387,11 @@ jobs:
           name: functions-reference
           path: functions-reference
 
+      - uses: actions/download-artifact@v4
+        with:
+          name: unicharset-reference
+          path: unicharset-reference
+
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: |
@@ -350,6 +412,7 @@ jobs:
           TESS_LISTS_EXPECTED: ${{ github.workspace }}/lists-reference/lists-expected.txt
           TESS_CONTAINERS_EXPECTED: ${{ github.workspace }}/containers-reference/containers-expected.txt
           TESS_FUNCTIONS_EXPECTED: ${{ github.workspace }}/functions-reference/functions-expected.txt
+          TESS_UNICHARSET_REFERENCE: ${{ github.workspace }}/unicharset-reference
           TESS_TESSDATA_REFERENCE: ${{ github.workspace }}/tessdata-reference
           TESS_ORACLE_DIR: ${{ github.workspace }}/artifacts/oracle
           TESS_CORPUS_DIR: ${{ github.workspace }}/artifacts/corpus
@@ -437,7 +500,7 @@ jobs:
           set -o pipefail
           mkdir -p ci-logs
           dotnet test tests/Tesseract.Managed.Tests -c Release -f ${{ matrix.tfm }} --no-build \
-            --filter "FullyQualifiedName~Tesseract.Tests.CCUtil.GlibcMathTests|FullyQualifiedName~Tesseract.Tests.Lstm.FunctionsTests|FullyQualifiedName~Tesseract.Tests.Arch.ArchTests" \
+            --filter "FullyQualifiedName~Tesseract.Tests.CCUtil.GlibcMathTests|FullyQualifiedName~Tesseract.Tests.CCUtil.GlibcPrintfTests|FullyQualifiedName~Tesseract.Tests.CCUtil.UnicharTests|FullyQualifiedName~Tesseract.Tests.CCUtil.UnicharsetTests|FullyQualifiedName~Tesseract.Tests.Lstm.FunctionsTests|FullyQualifiedName~Tesseract.Tests.Arch.ArchTests" \
             --blame-hang-timeout 20m \
             --logger "trx;LogFileName=results.trx" --logger "console;verbosity=normal" \
             --results-directory TestResults 2>&1 | tee ci-logs/test.log
