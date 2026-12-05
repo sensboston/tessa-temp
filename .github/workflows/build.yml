@@ -265,6 +265,71 @@ jobs:
             test "$(grep -c '^OP ' "$reference/synthetic/ops.txt")" -eq 22
           } 2>&1 | tee ci-logs/unicharset-reference.log
 
+      - name: Build params and scanutils reference
+        shell: bash
+        env:
+          TESS_ORACLE_DIR: ${{ github.workspace }}/artifacts/oracle
+          TESS_CORPUS_DIR: ${{ github.workspace }}/artifacts/corpus
+        run: |
+          set -euo pipefail
+          mkdir -p ci-logs
+          {
+            g++ -DNDEBUG -O2 -ffp-contract=off -std=c++17 \
+                -I "$RUNNER_TEMP/tess-generated" \
+                -I "$RUNNER_TEMP/tesseract/src/ccutil" \
+                -I "$RUNNER_TEMP/tesseract/include" \
+                tests/native/params/harness.cpp \
+                "$RUNNER_TEMP/tesseract/src/ccutil/params.cpp" \
+                "$RUNNER_TEMP/tesseract/src/ccutil/scanutils.cpp" \
+                "$RUNNER_TEMP/tesseract/src/ccutil/tprintf.cpp" \
+                "$RUNNER_TEMP/tesseract/src/ccutil/serialis.cpp" \
+                "$RUNNER_TEMP/tesseract/src/ccutil/errcode.cpp" \
+                -lm -o "$RUNNER_TEMP/params-harness"
+            "$RUNNER_TEMP/params-harness" "$RUNNER_TEMP/params-expected.txt"
+            wc -l "$RUNNER_TEMP/params-expected.txt"
+
+            # Verify tools/gen/lstm_params_data.py matches the checked-in catalog.
+            "$TESS_ORACLE_DIR/bin/tessdump" params "$TESS_CORPUS_DIR/models/tessdata_fast" eng \
+                > "$RUNNER_TEMP/params-default.txt" 2> /dev/null
+            python3 tools/gen/lstm_params_data.py \
+                "$RUNNER_TEMP/params-default.txt" \
+                "$RUNNER_TEMP/tesseract" \
+                "$RUNNER_TEMP/LstmParamsData.cs"
+            cmp -s src/Tesseract.Managed/CCUtil/LstmParamsData.cs "$RUNNER_TEMP/LstmParamsData.cs" || {
+              echo "FAIL: src/Tesseract.Managed/CCUtil/LstmParamsData.cs is out of sync with tools/gen/lstm_params_data.py" >&2
+              diff -u src/Tesseract.Managed/CCUtil/LstmParamsData.cs "$RUNNER_TEMP/LstmParamsData.cs" >&2
+              exit 1
+            }
+
+            # Generate native `tessdump params` dumps across all 6 corpus languages,
+            # all 27 upstream configs, all 6 upstream tessconfigs, and a multi-config/-c combo.
+            pref="$RUNNER_TEMP/params-oracle-reference"
+            mkdir -p "$pref/langs" "$pref/configs" "$pref/tessconfigs" "$pref/combo" "$pref/data/configs" "$pref/data/tessconfigs"
+            cp "$TESS_ORACLE_DIR/share/tessdata/configs/"* "$pref/data/configs/"
+            cp "$TESS_ORACLE_DIR/share/tessdata/tessconfigs/"* "$pref/data/tessconfigs/"
+            for lang in eng deu rus ara hin chi_sim; do
+              "$TESS_ORACLE_DIR/bin/tessdump" params "$TESS_CORPUS_DIR/models/tessdata_fast" "$lang" \
+                  > "$pref/langs/$lang.txt" 2> /dev/null
+            done
+            for cfg in "$pref/data/configs/"*; do
+              name="$(basename "$cfg")"
+              "$TESS_ORACLE_DIR/bin/tessdump" params "$TESS_CORPUS_DIR/models/tessdata_fast" eng "$cfg" \
+                  > "$pref/configs/$name.txt" 2> /dev/null
+            done
+            for cfg in "$pref/data/tessconfigs/"*; do
+              name="$(basename "$cfg")"
+              "$TESS_ORACLE_DIR/bin/tessdump" params "$TESS_CORPUS_DIR/models/tessdata_fast" eng "$cfg" \
+                  > "$pref/tessconfigs/$name.txt" 2> /dev/null
+            done
+            "$TESS_ORACLE_DIR/bin/tessdump" params "$TESS_CORPUS_DIR/models/tessdata_fast" hin \
+                "$pref/data/configs/tsv" "$pref/data/configs/digits" \
+                -c tessedit_char_blacklist=xyz -c textord_noise_hfract=0.125 \
+                > "$pref/combo/hin-tsv-digits-vars.txt" 2> /dev/null
+            test "$(ls "$pref/configs" | wc -l)" -eq 27
+            test "$(ls "$pref/tessconfigs" | wc -l)" -eq 6
+            echo "Native params oracle reference: 6 langs, 27 configs, 6 tessconfigs, 1 combo."
+          } 2>&1 | tee ci-logs/params-reference.log
+
       - name: Report reference failure to PR
         if: failure() && github.event_name == 'pull_request'
         shell: bash
@@ -274,7 +339,7 @@ jobs:
           mkdir -p ci-logs
           {
             echo "### Reference CI failure (commit ${GITHUB_SHA::8})"
-            for f in ci-logs/fetch-data.log ci-logs/native-reference.log ci-logs/tessdata-reference.log ci-logs/lists-reference.log ci-logs/containers-reference.log ci-logs/functions-reference.log ci-logs/unicharset-reference.log ci-logs/native-ocr.log ci-logs/native-ocr-stderr.log; do
+            for f in ci-logs/fetch-data.log ci-logs/native-reference.log ci-logs/tessdata-reference.log ci-logs/lists-reference.log ci-logs/containers-reference.log ci-logs/functions-reference.log ci-logs/unicharset-reference.log ci-logs/params-reference.log ci-logs/native-ocr.log ci-logs/native-ocr-stderr.log; do
               [ -f "$f" ] || continue
               echo
               echo "#### $f"
@@ -340,6 +405,18 @@ jobs:
         with:
           name: unicharset-reference
           path: ${{ runner.temp }}/unicharset-reference
+          if-no-files-found: error
+          retention-days: 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: params-reference
+          path: ${{ runner.temp }}/params-expected.txt
+          if-no-files-found: error
+          retention-days: 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: params-oracle-reference
+          path: ${{ runner.temp }}/params-oracle-reference
           if-no-files-found: error
           retention-days: 1
 
@@ -419,6 +496,16 @@ jobs:
           name: unicharset-reference
           path: unicharset-reference
 
+      - uses: actions/download-artifact@v4
+        with:
+          name: params-reference
+          path: params-reference
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: params-oracle-reference
+          path: params-oracle-reference
+
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: |
@@ -440,6 +527,8 @@ jobs:
           TESS_CONTAINERS_EXPECTED: ${{ github.workspace }}/containers-reference/containers-expected.txt
           TESS_FUNCTIONS_EXPECTED: ${{ github.workspace }}/functions-reference/functions-expected.txt
           TESS_UNICHARSET_REFERENCE: ${{ github.workspace }}/unicharset-reference
+          TESS_PARAMS_EXPECTED: ${{ github.workspace }}/params-reference/params-expected.txt
+          TESS_PARAMS_ORACLE_REFERENCE: ${{ github.workspace }}/params-oracle-reference
           TESS_TESSDATA_REFERENCE: ${{ github.workspace }}/tessdata-reference
           TESS_ORACLE_DIR: ${{ github.workspace }}/artifacts/oracle
           TESS_CORPUS_DIR: ${{ github.workspace }}/artifacts/corpus
@@ -506,6 +595,11 @@ jobs:
           name: functions-reference
           path: functions-reference
 
+      - uses: actions/download-artifact@v4
+        with:
+          name: params-reference
+          path: params-reference
+
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: |
@@ -523,11 +617,12 @@ jobs:
         shell: bash
         env:
           TESS_FUNCTIONS_EXPECTED: ${{ github.workspace }}/functions-reference/functions-expected.txt
+          TESS_PARAMS_EXPECTED: ${{ github.workspace }}/params-reference/params-expected.txt
         run: |
           set -o pipefail
           mkdir -p ci-logs
           dotnet test tests/Tesseract.Managed.Tests -c Release -f ${{ matrix.tfm }} --no-build \
-            --filter "FullyQualifiedName~Tesseract.Tests.CCUtil.GlibcMathTests|FullyQualifiedName~Tesseract.Tests.CCUtil.GlibcPrintfTests|FullyQualifiedName~Tesseract.Tests.CCUtil.UnicharTests|FullyQualifiedName~Tesseract.Tests.CCUtil.UnicharsetTests|FullyQualifiedName~Tesseract.Tests.CCUtil.UnicharCompressTests.RecodedCharIdSetTruncateEqualityAndHashMatchUpstream|FullyQualifiedName~Tesseract.Tests.CCUtil.UnicharCompressTests.MalformedRecoderDataReturnsFalse|FullyQualifiedName~Tesseract.Tests.Lstm.FunctionsTests|FullyQualifiedName~Tesseract.Tests.Arch.ArchTests" \
+            --filter "FullyQualifiedName~Tesseract.Tests.CCUtil.GlibcMathTests|FullyQualifiedName~Tesseract.Tests.CCUtil.GlibcPrintfTests|FullyQualifiedName~Tesseract.Tests.CCUtil.UnicharTests|FullyQualifiedName~Tesseract.Tests.CCUtil.UnicharsetTests|FullyQualifiedName~Tesseract.Tests.CCUtil.UnicharCompressTests.RecodedCharIdSetTruncateEqualityAndHashMatchUpstream|FullyQualifiedName~Tesseract.Tests.CCUtil.UnicharCompressTests.MalformedRecoderDataReturnsFalse|FullyQualifiedName~Tesseract.Tests.Lstm.FunctionsTests|FullyQualifiedName~Tesseract.Tests.Arch.ArchTests|FullyQualifiedName~Tesseract.Tests.CCUtil.ScanUtilsTests|(FullyQualifiedName~Tesseract.Tests.CCUtil.ParamsTests&FullyQualifiedName!~OracleTessdumpParamsMatchesByteForByte)" \
             --blame-hang-timeout 20m \
             --logger "trx;LogFileName=results.trx" --logger "console;verbosity=normal" \
             --results-directory TestResults 2>&1 | tee ci-logs/test.log

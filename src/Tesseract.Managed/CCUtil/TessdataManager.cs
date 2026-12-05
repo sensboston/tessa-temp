@@ -208,6 +208,9 @@ internal sealed class TessdataManager
         return true;
     }
 
+    /// <summary>is_loaded from ccutil/tessdatamanager.h.</summary>
+    internal bool IsLoaded => loaded;
+
     /// <summary>swap from ccutil/tessdatamanager.h.</summary>
     internal bool Swap => swap;
 

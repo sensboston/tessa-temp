@@ -62,7 +62,7 @@ internal sealed class TFile
         try
         {
             var info = new FileInfo(fileName);
-            if (!info.Exists || info.Length < 0 || info.Length > MaximumFileBytes)
+            if (!info.Exists || info.Length <= 0 || info.Length > MaximumFileBytes)
             {
                 Reset();
                 return false;
