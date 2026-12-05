@@ -102,7 +102,7 @@ public sealed class UnicharsetTests
         var lengths = new List<byte>();
         var srcStr = "\u0627\u062C\uFB01\u0635\u062B";
         // src_str has to be pre-cleaned for lengths to be correct.
-        var cleaned = Encoding.UTF8.GetString(UNICHARSET.CleanupString(srcStr));
+        var cleaned = UNICHARSET.CleanupString(srcStr);
         Assert.True(u.encode_string(cleaned, true, labels, lengths, out var encodedLength));
         Assert.Equal((uint)Encoding.UTF8.GetByteCount(cleaned), encodedLength);
         Assert.Equal(new byte[] { 2, 2, 2, 2, 2 }, lengths);
