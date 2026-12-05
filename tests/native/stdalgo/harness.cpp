@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <fstream>
+#include <gnu/libc-version.h>
 #include <iostream>
 #include <numeric>
 #include <vector>
@@ -89,6 +90,49 @@ template<class T> static void qsort_sized(const std::vector<Item> &input, std::v
     for (const auto &x : values) ids.push_back(x.id);
 }
 
+// McIlroy's antiqsort assigns ranks while the real library compares indices.
+// The remaining gas values stay equal; a second run sorts the resulting fixed keys.
+struct Adversary {
+    std::vector<int> keys;
+    int gas;
+    int next_rank = 0;
+    int candidate = 0;
+
+    explicit Adversary(int n) : keys(n, n - 1), gas(n - 1) {}
+    bool less(int x, int y) {
+        if (keys[x] == gas && keys[y] == gas) {
+            if (x == candidate) keys[x] = next_rank++;
+            else keys[y] = next_rank++;
+        }
+        if (keys[x] == gas) candidate = x;
+        else if (keys[y] == gas) candidate = y;
+        return keys[x] < keys[y];
+    }
+};
+
+static void adversary_case(std::ostream &out, int n, int nth) {
+    if (n == 0) return;
+    Adversary adversary(n);
+    std::vector<int> indices(n);
+    std::iota(indices.begin(), indices.end(), 0);
+    auto compare = [&adversary](int a, int b) { return adversary.less(a, b); };
+    if (nth < 0) std::sort(indices.begin(), indices.end(), compare);
+    else std::nth_element(indices.begin(), indices.begin() + nth, indices.end(), compare);
+
+    std::vector<Item> values;
+    values.reserve(n);
+    for (int i = 0; i < n; ++i) values.push_back({adversary.keys[i], i});
+    auto less = [](const Item &a, const Item &b) { return a.key < b.key; };
+    out << "K " << n << ' ' << nth;
+    for (const auto &value : values) out << ' ' << value.key;
+    out << '\n';
+    if (nth < 0) std::sort(values.begin(), values.end(), less);
+    else std::nth_element(values.begin(), values.begin() + nth, values.end(), less);
+    out << "R " << n << ' ' << nth;
+    for (const auto &value : values) out << ' ' << value.id;
+    out << '\n';
+}
+
 static void emit(std::ostream &out, char algorithm, int n, int range, int shape,
                  int seed, int nth, int size, const std::vector<int> &ids) {
     out << algorithm << ' ' << n << ' ' << range << ' ' << shape << ' ' << seed << ' '
@@ -104,6 +148,7 @@ int main(int argc, char **argv) {
     }
     std::ofstream out(argv[1]);
     if (!out) return 1;
+    out << "V " << __VERSION__ << " | " << gnu_get_libc_version() << '\n';
     const int sizes[] = {0, 1, 2, 3, 4, 5, 15, 16, 17, 18, 31, 32, 33, 64, 100, 257, 1000, 5000};
     auto less = [](const Item &a, const Item &b) { return a.key < b.key; };
     for (int n : sizes) {
@@ -153,6 +198,10 @@ int main(int argc, char **argv) {
                 }
             }
         }
+    }
+    for (int n : sizes) {
+        adversary_case(out, n, -1);
+        if (n) for (int nth : {0, n / 2, n - 1}) adversary_case(out, n, nth);
     }
     if (!out) {
         std::cerr << "Could not write output\n";
