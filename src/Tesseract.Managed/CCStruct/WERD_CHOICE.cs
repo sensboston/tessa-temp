@@ -16,12 +16,10 @@
 // - WERD_CHOICE_LIST is an ELIST upstream: IntrusiveForwardList here. The copy constructor starts
 //   with an empty link, operator= leaves the link alone (WERD_CHOICE::operator= does not call
 //   the base class).
-// - SetScriptPositions takes the blobs of a TWERD through ITwerdBlobBoxes, because TBLOB and
-//   TWERD are ported later (blobs.h, M3.3). Only the blob count and the bounding box of a blob
-//   are read, exactly like upstream.
+// - SetScriptPositions takes the TWERD (blobs.h). Only the blob count and the bounding box of a
+//   blob are read, exactly like upstream.
 // - strings that upstream handles as C strings (const char *) are byte spans that end at the
 //   first NUL byte.
-// - kBlnBaselineOffset is the constant of normalis.h, which is ported later.
 
 using System;
 using System.Collections.Generic;
@@ -30,19 +28,6 @@ using Tesseract.CCUtil;
 using BLOB_CHOICE_LIST = Tesseract.CCUtil.IntrusiveForwardList<Tesseract.CCStruct.BLOB_CHOICE>;
 
 namespace Tesseract.CCStruct;
-
-/// <summary>
-/// The part of TWERD that WERD_CHOICE::SetScriptPositions reads: the blobs of a word, as chopped
-/// (fully segmented). TWERD implements it when blobs.h is ported.
-/// </summary>
-internal interface ITwerdBlobBoxes
-{
-    /// <summary>TWERD::NumBlobs: the number of blobs in the word (blobs.size()).</summary>
-    int NumBlobs();
-
-    /// <summary>blobs[index]->bounding_box().</summary>
-    TBOX BlobBoundingBox(int index);
-}
 
 /// <summary>A word as a sequence of unichar ids with ratings, certainties and segmentation state.</summary>
 internal sealed class WERD_CHOICE : IntrusiveForwardList<WERD_CHOICE>.Link
@@ -67,7 +52,7 @@ internal sealed class WERD_CHOICE : IntrusiveForwardList<WERD_CHOICE>.Link
     private const int kMaxDropCapBottom = -128;
 
     // normalis.h: kBlnBaselineOffset. Offset for baseline normalization.
-    private const int kBlnBaselineOffset = 64;
+    private const int kBlnBaselineOffset = DENORM.kBlnBaselineOffset;
 
     // ratngs.cpp: kPermuterTypeNames.
     private static readonly string[] kPermuterTypeNames =
@@ -783,14 +768,14 @@ internal sealed class WERD_CHOICE : IntrusiveForwardList<WERD_CHOICE>.Link
     // dropcaps are.
     // NOTE: blobs_list should be the chopped_word blobs. (Fully segmented.) The debug output of
     // upstream is not ported.
-    internal void SetScriptPositions(bool small_caps, ITwerdBlobBoxes word, int debug = 0)
+    internal void SetScriptPositions(bool small_caps, TWERD word, int debug = 0)
     {
         // Initialize to normal.
         for (uint i = 0; i < length_; ++i)
         {
             script_pos_[i] = ScriptPos.SP_NORMAL;
         }
-        if (word.NumBlobs() == 0 || (uint)word.NumBlobs() != TotalOfStates())
+        if (word.NumBlobs() == 0 || word.NumBlobs() != TotalOfStates())
         {
             return;
         }
@@ -801,13 +786,13 @@ internal sealed class WERD_CHOICE : IntrusiveForwardList<WERD_CHOICE>.Link
         for (uint blob_index = 0; blob_index < length_; ++blob_index, ++chunk_index)
         {
             int uni_id = unichar_id(blob_index);
-            TBOX blob_box = word.BlobBoundingBox(chunk_index);
+            TBOX blob_box = word.blobs[chunk_index]!.bounding_box();
             if (state_.Length != 0)
             {
                 for (int i = 1; i < state_[blob_index]; ++i)
                 {
                     ++chunk_index;
-                    blob_box = blob_box + word.BlobBoundingBox(chunk_index);
+                    blob_box += word.blobs[chunk_index]!.bounding_box();
                 }
             }
             script_pos_[blob_index] = ScriptPositionOf(false, unicharset_, blob_box, uni_id);

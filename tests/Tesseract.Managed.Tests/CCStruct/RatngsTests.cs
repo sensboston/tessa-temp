@@ -313,7 +313,7 @@ public sealed class RatngsTests
         {
             word.append_unichar_id(a, 1, 0.0f, -1.0f);
         }
-        var blobs = new FixedBlobs(
+        var blobs = TestBlobs.RectWord(
             new TBOX(0, 64, 10, 120),    // on the baseline: normal
             new TBOX(10, 100, 20, 150),  // bottom 100 > 70 + 20: superscript
             new TBOX(20, 10, 30, 60),    // top 60 < 100 - 20 and bottom 10 < 44: subscript
@@ -328,31 +328,12 @@ public sealed class RatngsTests
         Assert.Equal(ScriptPos.SP_NORMAL, word.BlobPosition(1));
         Assert.Equal(ScriptPos.SP_DROPCAP, word.BlobPosition(3));
         // A different number of blobs than the total of the states leaves everything normal.
-        word.SetScriptPositions(false, new FixedBlobs(new TBOX(0, 0, 1, 1)));
+        word.SetScriptPositions(false, TestBlobs.RectWord(new TBOX(0, 0, 1, 1)));
         Assert.Equal(ScriptPos.SP_NORMAL, word.BlobPosition(3));
         Assert.Equal("DROPC", Ratngs.ScriptPosToString(ScriptPos.SP_DROPCAP));
         Assert.Equal("SP_UNKNOWN", Ratngs.ScriptPosToString((ScriptPos)9));
     }
 
-    private sealed class FixedBlobs : ITwerdBlobBoxes
-    {
-        private readonly TBOX[] boxes;
-
-        internal FixedBlobs(params TBOX[] boxes)
-        {
-            this.boxes = boxes;
-        }
-
-        public int NumBlobs()
-        {
-            return boxes.Length;
-        }
-
-        public TBOX BlobBoundingBox(int index)
-        {
-            return boxes[index];
-        }
-    }
 
     private static BLOB_CHOICE_LIST ListOf(int col, int row, params int[] ids)
     {

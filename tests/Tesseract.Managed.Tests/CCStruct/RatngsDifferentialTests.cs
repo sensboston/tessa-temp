@@ -234,24 +234,9 @@ public sealed class RatngsDifferentialTests
 
     // The blobs of a TWERD as rectangles (the harness builds real TBLOBs with one rectangular
     // outline each).
-    private sealed class TestTwerd : ITwerdBlobBoxes
+    private static TWERD MakeTwerd(ref Rng r, uint count)
     {
-        internal readonly List<TBOX> Blobs = new List<TBOX>();
-
-        public int NumBlobs()
-        {
-            return Blobs.Count;
-        }
-
-        public TBOX BlobBoundingBox(int index)
-        {
-            return Blobs[index];
-        }
-    }
-
-    private static TestTwerd MakeTwerd(ref Rng r, uint count)
-    {
-        var word = new TestTwerd();
+        var word = new TWERD();
         for (uint i = 0; i < count; ++i)
         {
             int left = (int)r.Below(200) - 100;
@@ -260,7 +245,7 @@ public sealed class RatngsDifferentialTests
             int height = 1 + (int)r.Below(100);
             int right = left + width;
             int top = bottom + height;
-            word.Blobs.Add(new TBOX((short)left, (short)bottom, (short)right, (short)top));
+            word.blobs.Add(TestBlobs.RectBlob(new TBOX((short)left, (short)bottom, (short)right, (short)top)));
         }
         return word;
     }
@@ -375,7 +360,7 @@ public sealed class RatngsDifferentialTests
                 {
                     count = r.Below(6);
                 }
-                TestTwerd word = MakeTwerd(ref r, count);
+                TWERD word = MakeTwerd(ref r, count);
                 T.SetScriptPositions(small_caps, word, 0);
                 break;
             }
