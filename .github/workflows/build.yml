@@ -72,6 +72,42 @@ jobs:
             /tmp/stdalgo-harness "$RUNNER_TEMP/stdalgo-expected.txt"
           } 2>&1 | tee ci-logs/native-reference.log
 
+      - name: Build native tessdata reference
+        shell: bash
+        env:
+          TESS_ORACLE_DIR: ${{ github.workspace }}/artifacts/oracle
+          TESS_CORPUS_DIR: ${{ github.workspace }}/artifacts/corpus
+        run: |
+          set -euo pipefail
+          mkdir -p ci-logs
+          {
+            reference="$RUNNER_TEMP/tessdata-reference"
+            extraction="$RUNNER_TEMP/tessdata-extraction"
+            mkdir -p "$reference/directories" "$extraction"
+            : > "$reference/components.sha256.tsv"
+            while IFS= read -r model; do
+              relative="${model#"$TESS_CORPUS_DIR/"}"
+              mkdir -p "$reference/directories/$(dirname "$relative")"
+              "$TESS_ORACLE_DIR/bin/combine_tessdata" -d "$model" \
+                > "$reference/directories/$relative.directory"
+              prefix="$extraction/$(basename "${model%.traineddata}")."
+              "$TESS_ORACLE_DIR/bin/combine_tessdata" -u "$model" "$prefix" \
+                > "$RUNNER_TEMP/combine-extract.log"
+              while IFS= read -r suffix; do
+                component="$prefix$suffix"
+                if [ -f "$component" ]; then
+                  hash="$(sha256sum "$component" | awk '{print $1}')"
+                  printf '%s\t%s\t%s\n' "$relative" "$suffix" "$hash" \
+                    >> "$reference/components.sha256.tsv"
+                fi
+              done < <(awk -F: '/^[0-9]+:/ { print $2 }' \
+                "$reference/directories/$relative.directory")
+            done < <(find "$TESS_CORPUS_DIR/models" -type f -name '*.traineddata' | sort)
+            test "$(find "$reference/directories" -name '*.directory' | wc -l)" -eq 12
+            test "$(wc -l < "$reference/components.sha256.tsv")" -gt 12
+            echo "Native manager reference covers 12 models and $(wc -l < "$reference/components.sha256.tsv") components."
+          } 2>&1 | tee ci-logs/tessdata-reference.log
+
       - name: Check native OCR with eng fast
         shell: bash
         env:
@@ -134,7 +170,7 @@ jobs:
           mkdir -p ci-logs
           {
             echo "### Reference CI failure (commit ${GITHUB_SHA::8})"
-            for f in ci-logs/fetch-data.log ci-logs/native-reference.log ci-logs/lists-reference.log ci-logs/containers-reference.log ci-logs/native-ocr.log ci-logs/native-ocr-stderr.log; do
+            for f in ci-logs/fetch-data.log ci-logs/native-reference.log ci-logs/tessdata-reference.log ci-logs/lists-reference.log ci-logs/containers-reference.log ci-logs/native-ocr.log ci-logs/native-ocr-stderr.log; do
               [ -f "$f" ] || continue
               echo
               echo "#### $f"
@@ -159,6 +195,8 @@ jobs:
             cat ci-logs/native-ocr.log
             echo '```'
             echo "Expected word: quick"
+            echo
+            echo "Tessdata manager parity: 12 models and $(wc -l < "$RUNNER_TEMP/tessdata-reference/components.sha256.tsv") components checked (Directory output and SHA-256)."
           } > ci-logs/reference-success.md
           gh pr comment ${{ github.event.pull_request.number }} --repo ${{ github.repository }} --body-file ci-logs/reference-success.md
 
@@ -178,6 +216,12 @@ jobs:
         with:
           name: containers-reference
           path: ${{ runner.temp }}/containers-expected.txt
+          if-no-files-found: error
+          retention-days: 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tessdata-reference
+          path: ${{ runner.temp }}/tessdata-reference
           if-no-files-found: error
           retention-days: 1
 
@@ -238,6 +282,11 @@ jobs:
           name: containers-reference
           path: containers-reference
 
+      - uses: actions/download-artifact@v4
+        with:
+          name: tessdata-reference
+          path: tessdata-reference
+
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: |
@@ -257,6 +306,7 @@ jobs:
           TESS_STDALGO_EXPECTED: ${{ github.workspace }}/stdalgo-reference/stdalgo-expected.txt
           TESS_LISTS_EXPECTED: ${{ github.workspace }}/lists-reference/lists-expected.txt
           TESS_CONTAINERS_EXPECTED: ${{ github.workspace }}/containers-reference/containers-expected.txt
+          TESS_TESSDATA_REFERENCE: ${{ github.workspace }}/tessdata-reference
           TESS_ORACLE_DIR: ${{ github.workspace }}/artifacts/oracle
           TESS_CORPUS_DIR: ${{ github.workspace }}/artifacts/corpus
         run: |
