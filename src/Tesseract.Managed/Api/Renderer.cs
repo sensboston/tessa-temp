@@ -3,7 +3,7 @@
 //
 // Not ported, and why:
 // - TessUnlvRenderer, TessBoxTextRenderer, TessOsdRenderer (GetUNLVText, GetBoxText and GetOsdText are not ported,
-//   see BaseApi.cs), and the renderers of other files (hOCR, ALTO, PAGE, PDF, WordStr, LSTM box): M5.
+//   see BaseApi.cs), and the PDF renderer: M5.
 // - The FILE * of upstream: the output goes to a file that the renderer opens (outputbase + "." + extension, or
 //   standard output for "-" and "stdout"), to a Stream the caller gives, or to a buffer in memory (GetOutput).
 // - font_info of TessTsvRenderer is stored and not used, as in upstream (the TSV text has no font columns).

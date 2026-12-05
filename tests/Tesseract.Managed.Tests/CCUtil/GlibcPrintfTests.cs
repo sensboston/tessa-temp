@@ -67,4 +67,40 @@ public sealed class GlibcPrintfTests
         Assert.Equal("1.40129846e-45", GlibcPrintf.FormatG9(float.Epsilon));
         Assert.Equal("3.40282347e+38", GlibcPrintf.FormatG9(float.MaxValue));
     }
+
+    [Fact]
+    public void DoubleFormatGMatchesGlibcPrintf()
+    {
+        Assert.Equal("0", GlibcPrintf.FormatG(0.0, 8));
+        Assert.Equal("-0", GlibcPrintf.FormatG(-0.0, 8));
+        Assert.Equal("0.015625", GlibcPrintf.FormatG(1.0 / 64.0, 8));
+        Assert.Equal("0.0001", GlibcPrintf.FormatG(1e-4, 8));
+        Assert.Equal("9.999999e-05", GlibcPrintf.FormatG(9.999999e-5, 8));
+        Assert.Equal("999999.5", GlibcPrintf.FormatG(999999.5, 8));
+        Assert.Equal("1.7976931e+308", GlibcPrintf.FormatG(double.MaxValue, 8));
+        Assert.Equal("4.9406565e-324", GlibcPrintf.FormatG(double.Epsilon, 8));
+        Assert.Equal("inf", GlibcPrintf.FormatG(double.PositiveInfinity, 8));
+        Assert.Equal("-inf", GlibcPrintf.FormatG(double.NegativeInfinity, 8));
+        Assert.Equal("nan", GlibcPrintf.FormatG(BitConverter.Int64BitsToDouble(0x7FF8000000000000L), 8));
+        Assert.Equal("-nan", GlibcPrintf.FormatG(BitConverter.Int64BitsToDouble(unchecked((long)0xFFF8000000000000UL)), 8));
+    }
+
+    [Fact]
+    public void FixedFormatFMatchesGlibcPrintf()
+    {
+        Assert.Equal("0.00", GlibcPrintf.FormatF(0.0f, 2));
+        Assert.Equal("-0.00", GlibcPrintf.FormatF(-0.0f, 2));
+        Assert.Equal("0.12", GlibcPrintf.FormatF(0.125f, 2));
+        Assert.Equal("0.38", GlibcPrintf.FormatF(0.375f, 2));
+        Assert.Equal("1.12", GlibcPrintf.FormatF(1.125f, 2));
+        Assert.Equal("1.38", GlibcPrintf.FormatF(1.375f, 2));
+        Assert.Equal("2.67", GlibcPrintf.FormatF(2.675f, 2));
+        Assert.Equal("1.00", GlibcPrintf.FormatF(0.995f, 2));
+        Assert.Equal("1.00", GlibcPrintf.FormatF(1.005f, 2));
+        Assert.Equal("1.01", GlibcPrintf.FormatF(1.015f, 2));
+        Assert.Equal("inf", GlibcPrintf.FormatF(float.PositiveInfinity, 2));
+        Assert.Equal("-inf", GlibcPrintf.FormatF(float.NegativeInfinity, 2));
+        Assert.Equal("nan", GlibcPrintf.FormatF(BitConverter.Int32BitsToSingle(0x7FC00000), 2));
+        Assert.Equal("-nan", GlibcPrintf.FormatF(BitConverter.Int32BitsToSingle(unchecked((int)0xFFC00000)), 2));
+    }
 }

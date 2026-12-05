@@ -12,8 +12,10 @@
 // The harness stops the real TextordPage before make_rows or make_single_row to get the blocks as they
 // are before the stage; the port mirrors what TextordPage does before that point (find_components,
 // the edge offsets, filter_blobs) and the dump of those blocks is compared too, so a difference in
-// the mirror shows. The scenarios "full_*" run the real TextordPage of both sides up to the stop at
-// BaselineDetect (a later task).
+// the mirror shows. The scenarios "full_*" run the real TextordPage of both sides, with make_rows,
+// BaselineDetect and make_old_baselines, up to the stop at compute_fixed_pitch (topitch is a later
+// task; the port throws NotImplementedException there, the harness stops the run with ld --wrap). The
+// PSMs that make a single word run to the end of TextordPage (stage "none").
 //
 // TESS_MAKEROW_EXPECTED names the harness output, TESS_MAKEROW_REFERENCE the directory with the
 // synthetic images, TESS_BINARIZE_REFERENCE the binarized corpus pages. In CI a missing reference is
@@ -512,7 +514,7 @@ public sealed class MakerowDifferentialTests
     }
 
     // The native harness runs the real TextordPage with the stages of makerow either stopping the run
-    // (passReal false) or running (passReal true, the run stops at BaselineDetect). Without passReal the
+    // (passReal false) or running (passReal true, the run stops at compute_fixed_pitch). Without passReal the
     // port does by hand what TextordPage does before the stage: find_components and the edge offsets of
     // the blocks, or filter_blobs for blocks that were prefilled (kind not 0).
     internal static Prep Prepare(Pages pg, int kind, PageSegMode psm, bool passReal, bool useGrey = false,

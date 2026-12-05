@@ -598,9 +598,10 @@ internal static class OcrBlock
     // It consumes the blobs provided in the new_blobs list. The blobs leftover in the new_blobs list
     // after the call weren't matched to any blobs of the words in block list.
     // The output not_found_blobs is a list of blobs from the original segmentation in the
-    // block_list for which no corresponding new blobs were found.
+    // block_list for which no corresponding new blobs were found; it may be null (as upstream passes
+    // nullptr), and then the blobs of a word without a match stay in the word.
     internal static void RefreshWordBlobsFromNewBlobs(BLOCK_LIST block_list, C_BLOB_LIST new_blobs,
-                                                      C_BLOB_LIST not_found_blobs)
+                                                      C_BLOB_LIST? not_found_blobs)
     {
         // Now iterate over all the blobs in the segmentation_block_list_, and just replace the
         // corresponding c-blobs inside the werds.

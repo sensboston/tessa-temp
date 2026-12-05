@@ -8,7 +8,8 @@
 //   PrintSegmentationStats and GetBoxForTBOX (used only to draw the debug image). The two parameters
 //   devanagari_split_debuglevel and devanagari_split_debugimage control only that output; the port has none.
 // - The debug list not_found_blobs of RefreshSegmentationWithNewBlobs: upstream passes it only when the debug
-//   image is on, and passes nullptr otherwise. The port passes an empty list; its content is not used.
+//   image is on, and passes nullptr otherwise. The port always passes null (a list that is passed in takes the
+//   blobs of an unmatched word away from the word).
 //
 // Notes on fidelity:
 // - Upstream boxCreate returns NULL for a box that is off the image (see BoxCreateOrNull), and the code
@@ -551,8 +552,10 @@ internal sealed class ShiroRekhaSplitter
         {
             throw new TessErrorException("ShiroRekhaSplitter::RefreshSegmentationWithNewBlobs: ASSERT_HOST(segmentation_block_list_) failed.");
         }
-        C_BLOB_LIST not_found_blobs = new C_BLOB_LIST();
-        OcrBlock.RefreshWordBlobsFromNewBlobs(segmentation_block_list_, new_blobs, not_found_blobs);
+        // Upstream passes nullptr unless the debug image is on. A list that is passed in takes the blobs of a
+        // word that has no match away from it (WERD::ConstructWerdWithNewBlobs appends them to it), so it must
+        // be null here.
+        OcrBlock.RefreshWordBlobsFromNewBlobs(segmentation_block_list_, new_blobs, null);
     }
 
     // devanagari_processing.cpp: ShiroRekhaSplitter::GetModeHeight. This method returns the computed mode-height of

@@ -55,6 +55,7 @@ internal sealed class IteratorsTestApi
     // The ROW rows of the native reference of the run (see the header). Empty when the real SegmentPage runs.
     internal List<string> ExpectedRows = new List<string>();
 
+
     internal IteratorsTestApi()
     {
         Tess = new TessEngine(Params);
@@ -79,25 +80,6 @@ internal sealed class IteratorsTestApi
                                      names.ToArray(), values.ToArray(), false, mgr);
         Params.UpdateDotProduct();
         return rc == 0 ? 0 : -1;
-    }
-
-    // Sets the Devanagari split strategies of the engine and its sub-languages to NO_SPLIT (the real splitter is
-    // M3.14). Returns true if a strategy was set.
-    internal bool DisableDevanagariSplit()
-    {
-        bool any = false;
-        var engines = new List<TessEngine> { Tess };
-        engines.AddRange(Tess.sub_langs_);
-        foreach (TessEngine t in engines)
-        {
-            if (t.pageseg_devanagari_split_strategy.Value != 0 || t.ocr_devanagari_split_strategy.Value != 0)
-            {
-                t.pageseg_devanagari_split_strategy.SetValue(0);
-                t.ocr_devanagari_split_strategy.SetValue(0);
-                any = true;
-            }
-        }
-        return any;
     }
 
     // TessBaseAPI::SetPageSegMode.

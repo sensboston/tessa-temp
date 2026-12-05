@@ -5,12 +5,13 @@
 // Ported: Version, SetInputName, SetOutputName, SetVariable, GetIntVariable, GetBoolVariable, GetDoubleVariable,
 // GetStringVariable, GetVariableAsString, Init (the datapath form), InitForAnalysePage, SetPageSegMode, GetPageSegMode, SetImage (Pix and
 // raw bytes), SetSourceResolution, SetRectangle, GetThresholdedImage, GetThresholdedImageScaleFactor, Recognize,
-// GetIterator, GetMutableIterator, GetLTRIterator, GetUTF8Text, GetTSVText, MeanTextConf, AllWordConfidences, Clear,
+// GetIterator, GetMutableIterator, GetLTRIterator, GetUTF8Text, GetTSVText, the hOCR / ALTO / PAGE / WordStr / LSTM box
+// renderers, MeanTextConf, AllWordConfidences, Clear,
 // End, IsValidWord, and the internal members they use: InternalSetImage, Threshold, FindLines, ClearResults.
 //
 // Not ported, and why:
-// - hOCR, ALTO, PAGE, PDF, box, UNLV, WordStr and OSD output (GetHOCRText, GetAltoText, GetBoxText, GetUNLVText,
-//   GetOsdText, ...), ProcessPages and its helpers (multi-page documents, TIFF, file lists), TesseractRect,
+// - PDF, box, UNLV and OSD output (GetBoxText, GetUNLVText, GetOsdText, ...), ProcessPages and its helpers
+//   (multi-page documents, TIFF, file lists), TesseractRect,
 //   AnalyseLayout, GetRegions / GetTextlines / GetStrips / GetWords / GetConnectedComponents / GetComponentImages,
 //   GetTextDirection, DetectOrientationScript, DetectOS, GetBlockTextOrientations, the C API: M5.
 // - Init from a memory buffer or with a FileReader, GetInitLanguagesAsString, GetLoadedLanguagesAsVector,
@@ -47,9 +48,9 @@ namespace Tesseract;
 
 /// <summary>
 /// The Tesseract API (baseapi.h: TessBaseAPI), the subset of M2.12: recognition of one image with the LSTM engine and
-/// the text and TSV results. Not thread safe: one instance per thread.
+/// the text, TSV and layout renderers. Not thread safe: one instance per thread.
 /// </summary>
-public sealed class TessBaseApi : IDisposable
+public sealed partial class TessBaseApi : IDisposable
 {
     // baseapi.cpp: kMinRectSize is not used here. The credible resolutions of baseapi.cpp (Threshold).
     private const int kMinCredibleResolution = 70;
@@ -85,6 +86,8 @@ public sealed class TessBaseApi : IDisposable
 
     // The engine, the thresholder and the results, for the tests.
     internal TessEngine? Tess => tesseract_;
+
+    internal string InputName => input_file_;
 
     internal ImageThresholder? Thresholder => thresholder_;
 
