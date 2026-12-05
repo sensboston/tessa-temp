@@ -69,6 +69,7 @@
 #include "stepblob.h"
 #include "textord.h"
 #include "tordmain.h"
+#include "tovars.h"
 #include "unicharset.h"
 #include "werd.h"
 
@@ -610,6 +611,30 @@ Pix *make_special_page(int w, int h, uint64_t seed) {
   return p;
 }
 
+// Filled rectangles with 24 to 26 holes, the first few of them with an island: the number of descendants of the
+// rectangle (the holes and the islands count) is 43 to 47, around edges_children_count_limit (45), the edge
+// of count_children.
+Pix *make_holes_page() {
+  Pix *p = pixCreate(420, 220, 1);
+  for (int r = 0; r < 15; ++r) {
+    int total = 43 + r % 5;
+    int holes = 24 + r / 5;
+    int islands = total - holes;
+    int x0 = 5 + (r % 5) * 82;
+    int y0 = 5 + (r / 5) * 72;
+    fill_rect(p, x0, y0, x0 + 76, y0 + 66, true);
+    for (int n = 0; n < holes; ++n) {
+      int hx = x0 + 4 + (n % 6) * 12;
+      int hy = y0 + 4 + (n / 6) * 12;
+      fill_rect(p, hx, hy, hx + 8, hy + 8, false);
+      if (n < islands) {
+        fill_rect(p, hx + 2, hy + 2, hx + 6, hy + 6, true);
+      }
+    }
+  }
+  return p;
+}
+
 struct Synthetic {
   std::string name;
   Pix *bin;
@@ -623,6 +648,7 @@ std::vector<Synthetic> make_synthetic() {
   v.push_back({"page_inverse", make_page(260, 200, 14, true)});
   v.push_back({"page_special", make_special_page(320, 280, 15)});
   v.push_back({"page_large", make_page(900, 700, 16, false)});
+  v.push_back({"page_holes", make_holes_page()});
   return v;
 }
 
@@ -1518,7 +1544,7 @@ void run_cleanup_single(std::ostream &out) {
   static const PageSegMode kModes[7] = {PSM_SINGLE_LINE, PSM_SINGLE_WORD, PSM_AUTO,       PSM_SPARSE_TEXT,
                                         PSM_SINGLE_BLOCK, PSM_RAW_LINE,   PSM_SINGLE_CHAR};
   UNICHARSET us;
-  for (int sc = 0; sc < 14; ++sc) {
+  for (int sc = 0; sc < 28; ++sc) {
     Rng g{UINT64_C(0xC1EA) + sc * UINT64_C(131)};
     g.next();
     g.next();
@@ -1556,7 +1582,12 @@ void run_cleanup_single(std::ostream &out) {
     PAGE_RES_IT it(pr);
     for (it.restart_page(); it.word() != nullptr; it.forward()) {
       WERD_CHOICE *wc = new WERD_CHOICE(&us);
-      wc->set_certainty(-static_cast<float>(g.range(0, 40)) / 4.0f);
+      // Every second set of seven modes has the same certainty everywhere: the rows tie.
+      if ((sc / 7) % 2 == 1) {
+        wc->set_certainty(-2.5f);
+      } else {
+        wc->set_certainty(-static_cast<float>(g.range(0, 40)) / 4.0f);
+      }
       it.word()->best_choice = wc;
     }
     Lines l;
@@ -1746,6 +1777,37 @@ void run_standalone(std::ostream &out) {
   }
   run_bbgrid(out);
   run_cleanup_single(out);
+  // The global parameters of tovars.cpp.
+  {
+    Lines l;
+    l.push_back("b " + B(textord_show_initial_words) + B(textord_blocksall_fixed) +
+                B(textord_blocksall_prop) + B(textord_pitch_scalebigwords));
+    l.push_back("i " + N(textord_dotmatrix_gap) + " " + N(textord_debug_block) + " " +
+                N(textord_pitch_range) + " " + N(textord_words_veto_power));
+    l.push_back("textord_wordstats_smooth_factor " + hex64(dbits(textord_wordstats_smooth_factor)));
+    l.push_back("textord_words_maxspace " + hex64(dbits(textord_words_maxspace)));
+    l.push_back("textord_words_default_maxspace " + hex64(dbits(textord_words_default_maxspace)));
+    l.push_back("textord_words_default_minspace " + hex64(dbits(textord_words_default_minspace)));
+    l.push_back("textord_words_min_minspace " + hex64(dbits(textord_words_min_minspace)));
+    l.push_back("textord_words_default_nonspace " + hex64(dbits(textord_words_default_nonspace)));
+    l.push_back("textord_words_initial_lower " + hex64(dbits(textord_words_initial_lower)));
+    l.push_back("textord_words_initial_upper " + hex64(dbits(textord_words_initial_upper)));
+    l.push_back("textord_words_minlarge " + hex64(dbits(textord_words_minlarge)));
+    l.push_back("textord_words_pitchsd_threshold " + hex64(dbits(textord_words_pitchsd_threshold)));
+    l.push_back("textord_words_def_fixed " + hex64(dbits(textord_words_def_fixed)));
+    l.push_back("textord_words_def_prop " + hex64(dbits(textord_words_def_prop)));
+    l.push_back("textord_pitch_rowsimilarity " + hex64(dbits(textord_pitch_rowsimilarity)));
+    l.push_back("words_initial_lower " + hex64(dbits(words_initial_lower)));
+    l.push_back("words_initial_upper " + hex64(dbits(words_initial_upper)));
+    l.push_back("words_default_prop_nonspace " + hex64(dbits(words_default_prop_nonspace)));
+    l.push_back("words_default_fixed_space " + hex64(dbits(words_default_fixed_space)));
+    l.push_back("words_default_fixed_limit " + hex64(dbits(words_default_fixed_limit)));
+    l.push_back("textord_words_definite_spread " + hex64(dbits(textord_words_definite_spread)));
+    l.push_back("textord_spacesize_ratioprop " + hex64(dbits(textord_spacesize_ratioprop)));
+    l.push_back("textord_fpiqr_ratio " + hex64(dbits(textord_fpiqr_ratio)));
+    l.push_back("textord_max_pitch_iqr " + hex64(dbits(textord_max_pitch_iqr)));
+    emit(out, "tovars", l);
+  }
   // Parameter defaults of Textord.
   {
     CCStruct cc;

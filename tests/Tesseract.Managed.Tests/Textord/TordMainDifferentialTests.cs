@@ -20,6 +20,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Runtime.CompilerServices;
 using System.Text;
 using Leptonica;
 using Tesseract.CCStruct;
@@ -1340,6 +1341,97 @@ public sealed class TordMainDifferentialTests
         }
     }
 
+    // ---- CleanupSingleRowResult ----------------------------------------------------------------------------------
+
+    // Page results of blocks with several rows of words; every word gets a best choice with a random
+    // certainty (with ties), and the single row result is cleaned up.
+    private static void RunCleanupSingle(List<string> output)
+    {
+        PageSegMode[] kModes =
+        {
+            PageSegMode.PSM_SINGLE_LINE, PageSegMode.PSM_SINGLE_WORD, PageSegMode.PSM_AUTO,
+            PageSegMode.PSM_SPARSE_TEXT, PageSegMode.PSM_SINGLE_BLOCK, PageSegMode.PSM_RAW_LINE,
+            PageSegMode.PSM_SINGLE_CHAR,
+        };
+        UNICHARSET us = new UNICHARSET();
+        for (int sc = 0; sc < 28; ++sc)
+        {
+            Rng g = new Rng { state = unchecked(0xC1EAUL + (ulong)sc * 131UL) };
+            g.Next();
+            g.Next();
+            Engine e = new Engine(kNoSettings);
+            PageSegMode psm = kModes[sc % 7];
+            BLOCK_LIST blocks = new BLOCK_LIST();
+            BLOCK_IT bit = new BLOCK_IT(blocks);
+            int nb = g.Range(1, 3);
+            for (int b = 0; b < nb; ++b)
+            {
+                BLOCK blk = new BLOCK("", true, 0, 0, 0, (short)(b * 100), 200, (short)(b * 100 + 90));
+                ROW_IT ri = new ROW_IT(blk.row_list());
+                int nr = g.Range(1, 5);
+                for (int r = 0; r < nr; ++r)
+                {
+                    int[] xs = { 0, 200 };
+                    double[] co = { 0.0, 0.0, (double)(b * 100 + r * 15) };
+                    ROW row = new ROW(1, xs, co, 10.0f, 3.0f, 3.0f, 1, 5);
+                    WERD_IT wi = new WERD_IT(row.word_list());
+                    int nw = g.Range(1, 3);
+                    for (int w = 0; w < nw; ++w)
+                    {
+                        C_BLOB_LIST bl = new C_BLOB_LIST();
+                        C_BLOB_IT bi = new C_BLOB_IT(bl);
+                        int x = 5 + w * 40;
+                        bi.AddAfterThenMove(C_BLOB.FakeBlob(MkBox(x, b * 100 + r * 15, x + 20, b * 100 + r * 15 + 10)));
+                        wi.AddToEnd(new WERD(bl, 0, null));
+                    }
+                    row.recalc_bounding_box();
+                    ri.AddToEnd(row);
+                }
+                bit.AddToEnd(blk);
+            }
+            PAGE_RES pr = new PAGE_RES(false, blocks, new StrongBox<WERD_CHOICE?>(null));
+            PAGE_RES_IT it = new PAGE_RES_IT(pr);
+            for (it.restart_page(); it.word() != null; it.forward())
+            {
+                WERD_CHOICE wc = new WERD_CHOICE(us);
+                // Every second set of seven modes has the same certainty everywhere: the rows tie.
+                if ((sc / 7) % 2 == 1)
+                {
+                    wc.set_certainty(-2.5f);
+                }
+                else
+                {
+                    wc.set_certainty(-(float)g.Range(0, 40) / 4.0f);
+                }
+                it.word()!.best_choice = wc;
+            }
+            List<string> l = new List<string>();
+            void Dump(string when)
+            {
+                PAGE_RES_IT di = new PAGE_RES_IT(pr);
+                ROW_RES? lastRow = null;
+                int rowIdx = -1;
+                string t = when + " psm " + N((int)psm);
+                List<string> words = new List<string>();
+                for (di.restart_page(); di.word() != null; di.forward())
+                {
+                    if (!ReferenceEquals(di.row(), lastRow))
+                    {
+                        lastRow = di.row();
+                        ++rowIdx;
+                    }
+                    words.Add("w " + N(rowIdx) + " " + F(di.word()!.best_choice!.certainty()));
+                }
+                l.Add(t + " words " + N(words.Count));
+                l.AddRange(words);
+            }
+            Dump("before");
+            e.Tx.CleanupSingleRowResult(psm, pr);
+            Dump("after");
+            Emit(output, "cleanup" + N(sc), l);
+        }
+    }
+
     // ---- the scenario of one image --------------------------------------------------------------------------------
 
     private static List<string> RunImage(string key, Pix bin, ulong seed)
@@ -1423,6 +1515,39 @@ public sealed class TordMainDifferentialTests
             Emit(output, "toolarge", new List<string> { "to_blocks " + N(tbs.Length()) });
         }
         RunBbgrid(output);
+        RunCleanupSingle(output);
+        // The global parameters of tovars.cpp.
+        {
+            Tovars tv = new Tovars(new LstmParams().GlobalParams);
+            List<string> l = new List<string>();
+            l.Add("b " + B(tv.textord_show_initial_words) + B(tv.textord_blocksall_fixed) +
+                  B(tv.textord_blocksall_prop) + B(tv.textord_pitch_scalebigwords));
+            l.Add("i " + N(tv.textord_dotmatrix_gap) + " " + N(tv.textord_debug_block) + " " +
+                  N(tv.textord_pitch_range) + " " + N(tv.textord_words_veto_power));
+            l.Add("textord_wordstats_smooth_factor " + Hex64(DBits(tv.textord_wordstats_smooth_factor)));
+            l.Add("textord_words_maxspace " + Hex64(DBits(tv.textord_words_maxspace)));
+            l.Add("textord_words_default_maxspace " + Hex64(DBits(tv.textord_words_default_maxspace)));
+            l.Add("textord_words_default_minspace " + Hex64(DBits(tv.textord_words_default_minspace)));
+            l.Add("textord_words_min_minspace " + Hex64(DBits(tv.textord_words_min_minspace)));
+            l.Add("textord_words_default_nonspace " + Hex64(DBits(tv.textord_words_default_nonspace)));
+            l.Add("textord_words_initial_lower " + Hex64(DBits(tv.textord_words_initial_lower)));
+            l.Add("textord_words_initial_upper " + Hex64(DBits(tv.textord_words_initial_upper)));
+            l.Add("textord_words_minlarge " + Hex64(DBits(tv.textord_words_minlarge)));
+            l.Add("textord_words_pitchsd_threshold " + Hex64(DBits(tv.textord_words_pitchsd_threshold)));
+            l.Add("textord_words_def_fixed " + Hex64(DBits(tv.textord_words_def_fixed)));
+            l.Add("textord_words_def_prop " + Hex64(DBits(tv.textord_words_def_prop)));
+            l.Add("textord_pitch_rowsimilarity " + Hex64(DBits(tv.textord_pitch_rowsimilarity)));
+            l.Add("words_initial_lower " + Hex64(DBits(tv.words_initial_lower)));
+            l.Add("words_initial_upper " + Hex64(DBits(tv.words_initial_upper)));
+            l.Add("words_default_prop_nonspace " + Hex64(DBits(tv.words_default_prop_nonspace)));
+            l.Add("words_default_fixed_space " + Hex64(DBits(tv.words_default_fixed_space)));
+            l.Add("words_default_fixed_limit " + Hex64(DBits(tv.words_default_fixed_limit)));
+            l.Add("textord_words_definite_spread " + Hex64(DBits(tv.textord_words_definite_spread)));
+            l.Add("textord_spacesize_ratioprop " + Hex64(DBits(tv.textord_spacesize_ratioprop)));
+            l.Add("textord_fpiqr_ratio " + Hex64(DBits(tv.textord_fpiqr_ratio)));
+            l.Add("textord_max_pitch_iqr " + Hex64(DBits(tv.textord_max_pitch_iqr)));
+            Emit(output, "tovars", l);
+        }
         // Parameter defaults of Textord.
         {
             Engine e = new Engine(kNoSettings);

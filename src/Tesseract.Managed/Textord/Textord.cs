@@ -3,8 +3,6 @@
 // TordMain.cs (partial class).
 //
 // Not ported yet, and why:
-// - Textord::CleanupSingleRowResult: it walks a PAGE_RES with PAGE_RES_IT, which is ported in M2.8
-//   (a parallel task); the method is added there.
 // - The stages TextordPage calls after the blobs are sorted are ported in later tasks. Each call
 //   site throws NotImplementedException naming the milestone: make_rows and make_single_row
 //   (makerow, M3.7-M3.8), BaselineDetect (baselinedetect, M3.10), make_words (wordseg and
@@ -16,8 +14,7 @@
 //   belong to those files' tasks; only their parameters are here, because textord.cpp owns them.
 // - to_win, close_to_win and the drawing in TextordPage: ScrollView, compiled out with
 //   GRAPHICS_DISABLED.
-// - tovars.cpp: the parameters of tovars.cpp are registered by the parameter catalog
-//   (LstmParamsData) and are read by the tasks that use them (topitch, tospace, wordseg).
+// - tovars.cpp: its global parameters are in Tovars.cs.
 //
 // Notes on fidelity:
 // - The member parameters (textord_*, tosp_*) are created by LstmParams (CCUtil/Params.cs) in the
@@ -339,6 +336,48 @@ internal sealed partial class Textord
     private static void NotYetPorted(string stage)
     {
         throw new NotImplementedException(stage);
+    }
+
+    // textord.cpp: Textord::CleanupSingleRowResult.
+    // If we were supposed to return only a single textline, and there is more
+    // than one, clean up and leave only the best.
+    internal void CleanupSingleRowResult(PageSegMode pageseg_mode, PAGE_RES page_res)
+    {
+        if (PageSegModes.PSM_LINE_FIND_ENABLED(pageseg_mode) || PageSegModes.PSM_SPARSE(pageseg_mode))
+        {
+            return; // No cleanup required.
+        }
+        PAGE_RES_IT it = new PAGE_RES_IT(page_res);
+        // Find the best row, being the greatest mean word conf.
+        float row_total_conf = 0.0f;
+        int row_word_count = 0;
+        ROW_RES? best_row = null;
+        float best_conf = 0.0f;
+        for (it.restart_page(); it.word() != null; it.forward())
+        {
+            WERD_RES word = it.word()!;
+            row_total_conf += word.best_choice!.certainty();
+            ++row_word_count;
+            if (!ReferenceEquals(it.next_row(), it.row()))
+            {
+                row_total_conf /= row_word_count;
+                if (best_row == null || best_conf < row_total_conf)
+                {
+                    best_row = it.row();
+                    best_conf = row_total_conf;
+                }
+                row_total_conf = 0.0f;
+                row_word_count = 0;
+            }
+        }
+        // Now eliminate any word not in the best row.
+        for (it.restart_page(); it.word() != null; it.forward())
+        {
+            if (!ReferenceEquals(it.row(), best_row))
+            {
+                it.DeleteCurrentWord();
+            }
+        }
     }
 
     // textord.cpp: Textord::TextordPage.
