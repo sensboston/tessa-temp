@@ -1154,19 +1154,33 @@ internal sealed class LstmParams
 
     // Instantiates all 487 parameters of the LSTM-only build in exact native registration order.
     internal LstmParams()
+        : this(null)
     {
-        GlobalParams = new ParamsVectors();
+    }
+
+    // Instantiates the member parameters of one more engine instance that shares the file-scope
+    // (global) parameters of sharedGlobalsFrom, as the Tesseract objects of the sub-languages of
+    // one process share the *_VAR parameters (tessedit.cpp: init_tesseract makes them with
+    // `new Tesseract`). With null it makes all 487 parameters, global ones too.
+    internal LstmParams(LstmParams? sharedGlobalsFrom)
+    {
+        GlobalParams = sharedGlobalsFrom != null ? sharedGlobalsFrom.GlobalParams : new ParamsVectors();
         MemberParams = new ParamsVectors();
 
         IntParam? oem = null;
         BoolParam? initOnly = null;
         StringParam? writeParams = null;
-        StringParam? dotproduct = null;
+        StringParam? dotproduct = sharedGlobalsFrom?.dotproductParam;
 
         LstmParamDefinition[] defs = LstmParamsData.All;
         for (int i = 0; i < defs.Length; i++)
         {
             ref readonly LstmParamDefinition def = ref defs[i];
+            if (sharedGlobalsFrom != null && def.IsGlobal)
+            {
+                continue;
+            }
+
             ParamsVectors target = def.IsGlobal ? GlobalParams : MemberParams;
             switch (def.Kind)
             {
