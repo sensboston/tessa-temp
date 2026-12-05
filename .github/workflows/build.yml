@@ -195,6 +195,8 @@ jobs:
             cat ci-logs/native-ocr.log
             echo '```'
             echo "Expected word: quick"
+            echo
+            echo "Tessdata manager parity: 12 models and $(wc -l < "$RUNNER_TEMP/tessdata-reference/components.sha256.tsv") components checked (Directory output and SHA-256)."
           } > ci-logs/reference-success.md
           gh pr comment ${{ github.event.pull_request.number }} --repo ${{ github.repository }} --body-file ci-logs/reference-success.md
 
