@@ -112,7 +112,8 @@ and `PlumbingTests` are the upstream tests; `LstmNullCharTests` patches the
 and `CorruptedNetworkTests` exercises the remaining load-time checks with
 hand-built streams.
 
-`network-reference` is a per-run artifact. The test job downloads it and sets
-`TESS_NETWORK_REFERENCE`; missing reference data fails in CI. Without the
-variable the differential tests return locally. The file-free tests run in the
-kernels job on Ubuntu, Windows and macOS for net8.0 and net10.0.
+`tools/reference/160-network-reference.sh` builds the harness, runs it on the
+corpus models and `tessdump network`, and publishes `network-reference`
+(docs/CI.md); the test job exports `TESS_NETWORK_REFERENCE`. Missing reference
+data fails in CI; without the variable the differential tests return locally.
+All tests run on Ubuntu, Windows and macOS for net8.0 and net10.0.

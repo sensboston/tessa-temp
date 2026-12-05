@@ -208,6 +208,12 @@ internal sealed class TessdataManager
         return true;
     }
 
+    /// <summary>GetDataFileName from ccutil/tessdatamanager.h.</summary>
+    internal string GetDataFileName()
+    {
+        return dataFileName;
+    }
+
     /// <summary>is_loaded from ccutil/tessdatamanager.h.</summary>
     internal bool IsLoaded => loaded;
 

@@ -1,0 +1,19 @@
+\d\d\d-\d\d\d\d
+1-8\d\d-GOOG-411
+http://www.\n\*.com
+\A\a\*
+\c\*\p
+\n\n\n
+a\*b
+\\
+\q
+x\
+(\d\d\d) \d\d\d-\d\d\d\d
+\d\*.\d\d
+$\d\*
+中文\d
+привет\*
+
+\p\p
+\d\d\d-\d\d\d\d
+\d\d
