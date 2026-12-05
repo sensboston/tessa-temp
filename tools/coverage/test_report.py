@@ -38,8 +38,8 @@ int main() {
                 {'line_number': 2, 'count': 0}, {'line_number': 4, 'count': 1},
                 {'line_number': 5, 'count': 1}]}]}
             (data / 'gcovr.json').write_text(json.dumps(trace))
-            (data / 'params/default.txt').write_text('Tesseract parameters:\nfoo\t0\tdescription\n')
-            (data / 'params/digits.txt').write_text('Tesseract parameters:\nfoo\t1\tdescription\n')
+            (data / 'params/default.txt').write_text('Tesseract parameters:\nfoo\t0\tdescription\n\tcontinuation\n')
+            (data / 'params/digits.txt').write_text('Tesseract parameters:\nfoo\t1\tdescription\n\tcontinuation\n')
             (data / 'summary.txt').write_text('attempted: 1\nsuccessful: 1\n')
             (data / 'runs.tsv').write_text('image\tmodel\tlanguage\tpsm\tvariant\tstatus\tseconds\na\tfast\teng\t3\tmatrix\tok\t1\n')
             output = root / 'coverage.md'
@@ -49,6 +49,7 @@ int main() {
             self.assertIn('| 1-3 |', text)
             self.assertIn('1: 1/2', text)
             self.assertIn('`foo` | `0` | `digits: 1`', text)
+            self.assertIn('1 of 1 parameters changed.', text)
             self.assertIn('`src/api/example.h`', text)
             self.assertNotIn('`src/api/legacy.cpp`', text)
             self.assertIn('| src/api | 2 | 1 | 1 | 4 | 2 | 2 |', text)

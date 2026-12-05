@@ -68,7 +68,7 @@ def params(data):
         values = {}
         for line in path.read_text(errors='replace').splitlines():
             cols = line.split('\t', 2)
-            if len(cols) >= 2 and cols[0] != 'Tesseract parameters:':
+            if len(cols) >= 2 and re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*', cols[0]):
                 values[cols[0]] = cols[1]
         return values
     directory = data / 'params'
