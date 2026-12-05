@@ -8,7 +8,6 @@ namespace Tesseract.CCUtil;
 /// <summary>Counts occurrences of values and exposes the native qsort order.</summary>
 internal sealed class SortHelper<T> where T : IEquatable<T>
 {
-    [StructLayout(LayoutKind.Sequential)]
     internal readonly struct SortPair<TValue>
     {
         // sorthelper.h: SortHelper::SortPair.
