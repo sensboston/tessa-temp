@@ -352,10 +352,10 @@ public sealed class UnicharsetDumpTests
 
     // The encode report lines, in the harness format: for every probe an
     // E line for giveUpOnFailure true and false, then an S line for step.
-    private static string BuildEncodeReport(UNICHARSET unicharset)
+    private static string BuildEncodeReport(UNICHARSET unicharset, IReadOnlyList<byte[]> probes)
     {
         var builder = new StringBuilder();
-        foreach (var probe in EncodeProbes)
+        foreach (var probe in probes)
         {
             var hex = probe.Length == 0 ? "-" : Convert.ToHexString(probe).ToLowerInvariant();
             foreach (var giveUp in new[] { true, false })
