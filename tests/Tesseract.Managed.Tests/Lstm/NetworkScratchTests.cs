@@ -193,6 +193,10 @@ public sealed class NetworkScratchTests
         b.ResizeNoInit(-1, -1);
         Assert.Equal(1, b.Dim1);
         Assert.Equal(2, b.Dim2);
+        var io = new NetworkIO();
+        io.float_array.Resize(1, 1, 7f);
+        io.Zero();
+        Assert.Equal(0f, io.f(0)[0]);
     }
 
     // networkio.cpp: CopyAll only copies f_, while CopyPacking clears the tail at offset zero.

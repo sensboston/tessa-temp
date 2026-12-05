@@ -104,11 +104,11 @@ internal sealed partial class NetworkIO
     {
         if (int_mode)
         {
-            i_.Clear();
+            i_.Data.Clear();
         }
         else
         {
-            f_.Clear();
+            f_.Data.Clear();
         }
     }
 
