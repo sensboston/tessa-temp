@@ -450,3 +450,20 @@ are both run for each selected pair. The diagnostic counts compare `layer`
 payloads, including container outputs, in forward-pass and graph-path order;
 a byte that exists only on one side counts as different. If a whole layer is
 absent, it is counted as structural, not as a byte count.
+
+For example, oracle CI at commit `24d184c` measured the following fast-model
+results on its runner. A layer count is a count of layer executions with a
+difference, including container layers. Values can differ on another CPU.
+
+| Model | Lines with differences | Layer executions | Different payload bytes | Structural differences |
+|---|---:|---:|---:|---:|
+| eng | 68 / 323 | 250 | 1,591,602 | 0 |
+| deu | 61 / 323 | 235 | 1,546,309 | 0 |
+| ara | 88 / 323 | 374 | 2,714,138 | 13 |
+| hin | 99 / 323 | 480 | 5,878,649 | 26 |
+| rus | 0 / 3 | 0 | 0 | 0 |
+| chi_sim | 0 / 3 | 0 | 0 | 0 |
+
+That run produced 1,368 model-line pairs across fast and best, and the generic
+archive was 1,121,788,515 bytes compressed. The CI comment contains the first
+ten reported differences for each model and the corresponding best results.
