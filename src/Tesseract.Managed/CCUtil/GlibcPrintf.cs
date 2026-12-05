@@ -1,9 +1,11 @@
 // Exact %.9g formatting for float values, as used by the tessdump oracle
 // tool (oracle/patches/0001-tess-dump.patch, FloatField in tessdump.cpp,
-// docs/DUMPS.md section 3). This is not engine code: recognition never
-// formats floats this way. It exists so a managed dump can be compared
-// byte for byte with the native dump on every platform, where the C#
-// runtime formatter would differ in exponent style and special values.
+// docs/DUMPS.md section 3), and the general %.Ng form behind it, which the
+// engine needs once: Dropout::spec (lstm/dropout.h) prints the dropout rate
+// with "%g" (precision 6), and the spec string must equal the native one. A
+// managed dump can thus be compared byte for byte with the native dump on
+// every platform, where the C# runtime formatter would differ in exponent
+// style and special values.
 //
 // The conversion is done with exact integer arithmetic. A float is a
 // dyadic rational m * 2^e, so its decimal expansion is finite: for e < 0
@@ -22,12 +24,23 @@ using System.Text;
 
 namespace Tesseract.CCUtil;
 
-/// <summary>glibc printf %.9g for a float, independent of the platform runtime.</summary>
+/// <summary>glibc printf %g for a float, independent of the platform runtime.</summary>
 internal static class GlibcPrintf
 {
     /// <summary>FloatField from oracle tessdump.cpp: snprintf with %.9g.</summary>
     internal static string FormatG9(float value)
     {
+        return FormatG(value, 9);
+    }
+
+    /// <summary>snprintf "%.{precision}g" of a float (a float converted to double prints the same digits).</summary>
+    internal static string FormatG(float value, int precision)
+    {
+        if (precision < 1)
+        {
+            // C99 7.21.6.1: a precision of zero is treated as 1 for %g.
+            precision = 1;
+        }
         var bits = BitConverter.SingleToInt32Bits(value);
         var sign = bits < 0;
         var exponentField = (bits >> 23) & 0xff;
@@ -71,19 +84,19 @@ internal static class GlibcPrintf
         }
         var digits = numerator.ToString(CultureInfo.InvariantCulture);
         var exponent = digits.Length - 1 + decimalExponentShift;
-        var rounded = RoundDigits(digits, ref exponent);
-        return FormatRounded(sign, rounded, exponent);
+        var rounded = RoundDigits(digits, precision, ref exponent);
+        return FormatRounded(sign, rounded, exponent, precision);
     }
 
-    /// <summary>Rounds exact decimal digits to 9 significant digits, ties to even.</summary>
-    private static string RoundDigits(string digits, ref int exponent)
+    /// <summary>Rounds exact decimal digits to the given number of significant digits, ties to even.</summary>
+    private static string RoundDigits(string digits, int precision, ref int exponent)
     {
-        if (digits.Length <= 9)
+        if (digits.Length <= precision)
         {
             return TrimTrailingZeros(digits);
         }
-        var kept = digits.Substring(0, 9);
-        var rest = digits.Substring(9);
+        var kept = digits.Substring(0, precision);
+        var rest = digits.Substring(precision);
         var roundUp = false;
         if (rest[0] > '5')
         {
@@ -103,7 +116,7 @@ internal static class GlibcPrintf
             {
                 roundUp = true;
             }
-            else if ((kept[8] - '0') % 2 != 0)
+            else if ((kept[precision - 1] - '0') % 2 != 0)
             {
                 roundUp = true;
             }
@@ -140,14 +153,14 @@ internal static class GlibcPrintf
     }
 
     /// <summary>Applies the C %g layout to rounded digits and a decimal exponent.</summary>
-    private static string FormatRounded(bool sign, string digits, int exponent)
+    private static string FormatRounded(bool sign, string digits, int exponent, int precision)
     {
         var output = new StringBuilder();
         if (sign)
         {
             output.Append('-');
         }
-        if (exponent >= -4 && exponent < 9)
+        if (exponent >= -4 && exponent < precision)
         {
             AppendFixed(output, digits, exponent);
         }
@@ -158,7 +171,7 @@ internal static class GlibcPrintf
         return output.ToString();
     }
 
-    /// <summary>Fixed notation for -4 &lt;= exponent &lt; 9.</summary>
+    /// <summary>Fixed notation for -4 &lt;= exponent &lt; precision.</summary>
     private static void AppendFixed(StringBuilder output, string digits, int exponent)
     {
         if (exponent >= 0)

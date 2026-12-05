@@ -277,6 +277,79 @@ jobs:
             wc -l "$reference/weightmatrix-models.txt"
           } 2>&1 | tee ci-logs/weightmatrix-reference.log
 
+      - name: Build network reference
+        shell: bash
+        env:
+          TESS_ORACLE_DIR: ${{ github.workspace }}/artifacts/oracle
+          TESS_CORPUS_DIR: ${{ github.workspace }}/artifacts/corpus
+        run: |
+          set -euo pipefail
+          mkdir -p ci-logs
+          {
+            reference="$RUNNER_TEMP/network-reference"
+            mkdir -p "$reference/synthetic"
+            # The graph of the 12 models and 53 synthetic networks, real network classes
+            # (tests/native/network/graph.cpp): the recognizer header, the layer walk and
+            # the shapes, and the synthetic networks written with the upstream Serialize.
+            flags="-DNDEBUG -O2 -ffp-contract=off -std=c++17 -DFAST_FLOAT -DGRAPHICS_DISABLED -fno-access-control"
+            includes="-I $RUNNER_TEMP/tess-generated \
+                -I $RUNNER_TEMP/tesseract/src/ccutil \
+                -I $RUNNER_TEMP/tesseract/src/ccstruct \
+                -I $RUNNER_TEMP/tesseract/src/lstm \
+                -I $RUNNER_TEMP/tesseract/src/arch \
+                -I $RUNNER_TEMP/tesseract/src/viewer \
+                -I $TESS_ORACLE_DIR/include/leptonica \
+                -I $RUNNER_TEMP/tesseract/include"
+            src="$RUNNER_TEMP/tesseract/src"
+            g++ $flags -ffunction-sections -fdata-sections -Wl,--gc-sections $includes \
+                tests/native/network/graph.cpp \
+                "$src/lstm/network.cpp" \
+                "$src/lstm/plumbing.cpp" \
+                "$src/lstm/series.cpp" \
+                "$src/lstm/parallel.cpp" \
+                "$src/lstm/reversed.cpp" \
+                "$src/lstm/input.cpp" \
+                "$src/lstm/dropout.cpp" \
+                "$src/lstm/reconfig.cpp" \
+                "$src/lstm/maxpool.cpp" \
+                "$src/lstm/convolve.cpp" \
+                "$src/lstm/fullyconnected.cpp" \
+                "$src/lstm/lstm.cpp" \
+                "$src/lstm/networkio.cpp" \
+                "$src/lstm/stridemap.cpp" \
+                "$src/lstm/weightmatrix.cpp" \
+                "$src/lstm/functions.cpp" \
+                "$src/arch/dotproduct.cpp" \
+                "$src/arch/intsimdmatrix.cpp" \
+                "$src/arch/simddetect.cpp" \
+                "$src/ccstruct/statistc.cpp" \
+                "$src/ccutil/params.cpp" \
+                "$src/ccutil/tprintf.cpp" \
+                "$src/ccutil/serialis.cpp" \
+                "$src/ccutil/errcode.cpp" \
+                "$src/ccutil/tessdatamanager.cpp" \
+                -o "$RUNNER_TEMP/network-graph-harness"
+            mapfile -t models < <(find "$TESS_CORPUS_DIR/models" -type f -name '*.traineddata' | sort)
+            test "${#models[@]}" -eq 12
+            "$RUNNER_TEMP/network-graph-harness" "$reference" "${models[@]}" 2> /dev/null
+            test "$(grep -c '^MODEL ' "$reference/network-models.txt")" -eq 12
+            test "$(grep -c '^NET ' "$reference/network-synthetic.txt")" -eq 53
+            test "$(find "$reference/synthetic" -name '*.bin' | wc -l)" -eq 53
+            wc -l "$reference/network-models.txt" "$reference/network-synthetic.txt"
+            # The oracle binary's own view of every model: `tessdump network` prints the
+            # root spec and the serialized weight count (docs/DUMPS.md section 8).
+            for model in "${models[@]}"; do
+              set_name="$(basename "$(dirname "$model")")"
+              lang="$(basename "${model%.traineddata}")"
+              mkdir -p "$reference/oracle/$set_name"
+              "$TESS_ORACLE_DIR/bin/tessdump" network "$TESS_CORPUS_DIR/models/$set_name" "$lang" \
+                > "$reference/oracle/$set_name/$lang.network.txt" 2> /dev/null \
+                || { echo "FAIL: tessdump network rc=$? for $set_name/$lang"; exit 1; }
+            done
+            test "$(find "$reference/oracle" -name '*.network.txt' | wc -l)" -eq 12
+            cat "$reference/oracle/tessdata_fast/eng.network.txt"
+          } 2>&1 | tee ci-logs/network-reference.log
+
       - name: Build unicharset reference
         shell: bash
         env:
@@ -427,7 +500,7 @@ jobs:
           mkdir -p ci-logs
           {
             echo "### Reference CI failure (commit ${GITHUB_SHA::8})"
-            for f in ci-logs/fetch-data.log ci-logs/native-reference.log ci-logs/tessdata-reference.log ci-logs/lists-reference.log ci-logs/containers-reference.log ci-logs/functions-reference.log ci-logs/weightmatrix-reference.log ci-logs/logf-reference.log ci-logs/networkio-reference.log ci-logs/unicharset-reference.log ci-logs/params-reference.log ci-logs/native-ocr.log ci-logs/native-ocr-stderr.log; do
+            for f in ci-logs/fetch-data.log ci-logs/native-reference.log ci-logs/tessdata-reference.log ci-logs/lists-reference.log ci-logs/containers-reference.log ci-logs/functions-reference.log ci-logs/weightmatrix-reference.log ci-logs/network-reference.log ci-logs/logf-reference.log ci-logs/networkio-reference.log ci-logs/unicharset-reference.log ci-logs/params-reference.log ci-logs/native-ocr.log ci-logs/native-ocr-stderr.log; do
               [ -f "$f" ] || continue
               echo
               echo "#### $f"
@@ -510,6 +583,12 @@ jobs:
         with:
           name: weightmatrix-reference
           path: ${{ runner.temp }}/weightmatrix-reference
+          if-no-files-found: error
+          retention-days: 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: network-reference
+          path: ${{ runner.temp }}/network-reference
           if-no-files-found: error
           retention-days: 1
       - uses: actions/upload-artifact@v4
@@ -619,6 +698,11 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
+          name: network-reference
+          path: network-reference
+
+      - uses: actions/download-artifact@v4
+        with:
           name: unicharset-reference
           path: unicharset-reference
 
@@ -655,6 +739,7 @@ jobs:
           TESS_FUNCTIONS_EXPECTED: ${{ github.workspace }}/functions-reference/functions-expected.txt
           TESS_LOGF_EXPECTED: ${{ github.workspace }}/logf-reference/logf-expected.txt
           TESS_WEIGHTMATRIX_REFERENCE: ${{ github.workspace }}/weightmatrix-reference
+          TESS_NETWORK_REFERENCE: ${{ github.workspace }}/network-reference
           TESS_UNICHARSET_REFERENCE: ${{ github.workspace }}/unicharset-reference
           TESS_PARAMS_EXPECTED: ${{ github.workspace }}/params-reference/params-expected.txt
           TESS_PARAMS_ORACLE_REFERENCE: ${{ github.workspace }}/params-oracle-reference
@@ -763,7 +848,7 @@ jobs:
           set -o pipefail
           mkdir -p ci-logs
           dotnet test tests/Tesseract.Managed.Tests -c Release -f ${{ matrix.tfm }} --no-build \
-            --filter "FullyQualifiedName~Tesseract.Tests.Lstm.WeightMatrix|FullyQualifiedName~Tesseract.Tests.CCStruct.MatrixDeserializeSizeTests|FullyQualifiedName~Tesseract.Tests.CCUtil.GlibcMathTests|FullyQualifiedName~Tesseract.Tests.CCUtil.GlibcPrintfTests|FullyQualifiedName~Tesseract.Tests.CCUtil.UnicharTests|FullyQualifiedName~Tesseract.Tests.CCUtil.UnicharsetTests|FullyQualifiedName~Tesseract.Tests.CCUtil.UnicharCompressTests.RecodedCharIdSetTruncateEqualityAndHashMatchUpstream|FullyQualifiedName~Tesseract.Tests.CCUtil.UnicharCompressTests.MalformedRecoderDataReturnsFalse|FullyQualifiedName~Tesseract.Tests.Lstm.FunctionsTests|FullyQualifiedName~Tesseract.Tests.Arch.ArchTests|FullyQualifiedName~Tesseract.Tests.Lstm.StrideMapTests|FullyQualifiedName~Tesseract.Tests.Lstm.NetworkIOTests|FullyQualifiedName~Tesseract.Tests.Lstm.NetworkScratchTests|FullyQualifiedName~Tesseract.Tests.CCUtil.ScanUtilsTests|(FullyQualifiedName~Tesseract.Tests.CCUtil.ParamsTests&FullyQualifiedName!~OracleTessdumpParamsMatchesByteForByte)" \
+            --filter "FullyQualifiedName~Tesseract.Tests.Lstm.WeightMatrix|FullyQualifiedName~Tesseract.Tests.CCStruct.MatrixDeserializeSizeTests|FullyQualifiedName~Tesseract.Tests.CCUtil.GlibcMathTests|FullyQualifiedName~Tesseract.Tests.CCUtil.GlibcPrintfTests|FullyQualifiedName~Tesseract.Tests.CCUtil.UnicharTests|FullyQualifiedName~Tesseract.Tests.CCUtil.UnicharsetTests|FullyQualifiedName~Tesseract.Tests.CCUtil.UnicharCompressTests.RecodedCharIdSetTruncateEqualityAndHashMatchUpstream|FullyQualifiedName~Tesseract.Tests.CCUtil.UnicharCompressTests.MalformedRecoderDataReturnsFalse|FullyQualifiedName~Tesseract.Tests.Lstm.FunctionsTests|FullyQualifiedName~Tesseract.Tests.Arch.ArchTests|FullyQualifiedName~Tesseract.Tests.Lstm.StrideMapTests|FullyQualifiedName~Tesseract.Tests.Lstm.NetworkIOTests|FullyQualifiedName~Tesseract.Tests.Lstm.NetworkScratchTests|FullyQualifiedName~Tesseract.Tests.Lstm.NetworkLayerTests|FullyQualifiedName~Tesseract.Tests.Lstm.PlumbingTests|FullyQualifiedName~Tesseract.Tests.Lstm.PlumbingDimensionsTests|FullyQualifiedName~Tesseract.Tests.Lstm.CorruptedNetworkTests|FullyQualifiedName~Tesseract.Tests.CCUtil.ScanUtilsTests|(FullyQualifiedName~Tesseract.Tests.CCUtil.ParamsTests&FullyQualifiedName!~OracleTessdumpParamsMatchesByteForByte)" \
             --blame-hang-timeout 20m \
             --logger "trx;LogFileName=results.trx" --logger "console;verbosity=normal" \
             --results-directory TestResults 2>&1 | tee ci-logs/test.log
