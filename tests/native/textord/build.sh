@@ -34,7 +34,7 @@ if ! TESS_FPCHOP_TRACE=1 "$RUNNER_TEMP/textord-harness" "$binarize" "$output" \
   cat "$RUNNER_TEMP/textord-harness.err" >&2
   exit 1
 fi
-sort "$RUNNER_TEMP/textord-harness.err" | uniq -c | head -20
+sort "$RUNNER_TEMP/textord-harness.err" | uniq -c | sed -n '1,20p'
 wc -l "$output"/*-expected.txt
 grep -q '^END 15$' "$output/blkocc-expected.txt"
 grep -q '^END 15$' "$output/underlin-expected.txt"
