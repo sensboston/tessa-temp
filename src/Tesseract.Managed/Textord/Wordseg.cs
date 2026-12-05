@@ -6,8 +6,8 @@
 // - The tprintf output and the testpt / testing_row bookkeeping that only feeds it (testing_on
 //   and textord_show_initial_words), the plot_word_decisions drawing (compiled out with
 //   GRAPHICS_DISABLED), and the block / row disagreement check of row_words that only prints.
-// - compute_fixed_pitch (topitch.cpp, M3.11) and compute_fixed_pitch_cjk (cjkpitch.cpp, M3.14),
-//   which make_words calls first: those call sites throw NotImplementedException naming the
+// - compute_fixed_pitch_cjk (cjkpitch.cpp, M3.14),
+//   which make_words calls first: that call site throws NotImplementedException naming the
 //   milestone.
 // - fixed_pitch_words (fpchop.cpp, M3.12), which make_real_words calls for the rows of a fixed
 //   pitch block: that call site throws NotImplementedException naming the milestone.
@@ -54,6 +54,7 @@ internal sealed class Wordseg
     internal readonly BoolParam textord_space_size_is_variable;
 
     private readonly Tovars tovars_;
+    internal readonly TopPitch topitch_;
 
     internal Wordseg(ParamsVectors globalParams)
     {
@@ -61,6 +62,7 @@ internal sealed class Wordseg
         textord_chopper_test = ParamsLookup.FindBool(globalParams, "textord_chopper_test");
         textord_space_size_is_variable = ParamsLookup.FindBool(globalParams, "textord_space_size_is_variable");
         tovars_ = new Tovars(globalParams);
+        topitch_ = new TopPitch(globalParams);
     }
 
     // A call site of a stage that is ported by a later task: it always throws. The method is not
@@ -139,7 +141,7 @@ internal sealed class Wordseg
         {
             // compute_fixed_pitch(page_tr, port_blocks, gradient, !bool(textord_test_landscape))
             // (textord/topitch.cpp).
-            NotYetPorted("compute_fixed_pitch (textord/topitch.cpp): milestone M3.11");
+            topitch_.compute_fixed_pitch(page_tr, port_blocks, gradient, !textord.textord_test_landscape.Value);
         }
         textord.to_spacing(port_blocks);
         block_it = new TO_BLOCK_IT(port_blocks);
