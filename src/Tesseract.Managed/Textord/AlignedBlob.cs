@@ -14,6 +14,7 @@
 // - FindVerticalAlignment returns null when the good points list is empty or when
 //   TabVector::FitVector fails. Upstream dereferences the list iterator or the returned pointer in
 //   those cases, which is undefined behaviour, so no reference output can contain them.
+// - AlignTabs and FindAlignedBlob are internal (upstream private) so that the tests can call them.
 // - AlignTabs sets end_y to 0 before its loop. FindAlignedBlob always assigns end_y before it
 //   returns, so this only satisfies the definite-assignment rule of the out parameter.
 
@@ -247,7 +248,7 @@ internal class AlignedBlob : BlobGrid
     // alignedblob.cpp: AlignedBlob::AlignTabs.
     // Walks from bbox in the given direction, collecting the aligned blobs into good_points.
     // Returns the number of points added and sets end_y to the last y reached.
-    private int AlignTabs(AlignedBlobParams params_, bool top_to_bottom, BLOBNBOX? bbox, ConsList<BLOBNBOX> good_points,
+    internal int AlignTabs(AlignedBlobParams params_, bool top_to_bottom, BLOBNBOX? bbox, ConsList<BLOBNBOX> good_points,
                           out int end_y)
     {
         end_y = 0;
@@ -287,7 +288,7 @@ internal class AlignedBlob : BlobGrid
     // alignedblob.cpp: AlignedBlob::FindAlignedBlob.
     // Finds the next blob in the given direction from bbox that is aligned with it at x_start.
     // Sets end_y to the far limit of the search. Returns null when no aligned blob is found.
-    private BLOBNBOX? FindAlignedBlob(AlignedBlobParams p, bool top_to_bottom, BLOBNBOX bbox, int x_start, out int end_y)
+    internal BLOBNBOX? FindAlignedBlob(AlignedBlobParams p, bool top_to_bottom, BLOBNBOX bbox, int x_start, out int end_y)
     {
         TBOX box = bbox.bounding_box();
         int start_y = top_to_bottom ? box.bottom() : box.top();

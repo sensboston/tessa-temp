@@ -4,6 +4,8 @@
 
 using Tesseract.CCStruct;
 using Tesseract.CCUtil;
+using BLOBNBOX_LIST = Tesseract.CCUtil.IntrusiveForwardList<Tesseract.CCStruct.BLOBNBOX>;
+using BLOBNBOX_IT = Tesseract.CCUtil.IntrusiveForwardList<Tesseract.CCStruct.BLOBNBOX>.Iterator;
 
 namespace Tesseract.Textord;
 
@@ -20,9 +22,9 @@ internal class BlobGrid : BBGrid<BLOBNBOX>
     // Inserts all the blobs from the given list, with x and y spreading,
     // without removing from the source list, so ownership remains with the
     // source list.
-    internal void InsertBlobList(ConsList<BLOBNBOX> blobs)
+    internal void InsertBlobList(BLOBNBOX_LIST blobs)
     {
-        ConsList<BLOBNBOX>.Iterator blob_it = new ConsList<BLOBNBOX>.Iterator(blobs);
+        BLOBNBOX_IT blob_it = new BLOBNBOX_IT(blobs);
         for (blob_it.MarkCyclePt(); !blob_it.CycledList(); blob_it.Forward())
         {
             BLOBNBOX blob = blob_it.Data();
