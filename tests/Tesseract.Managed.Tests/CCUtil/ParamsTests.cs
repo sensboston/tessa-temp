@@ -12,6 +12,8 @@ using Xunit.Abstractions;
 
 namespace Tesseract.Tests.CCUtil;
 
+// Shares the TessLog sink with the dictionary tests, so they must not run in parallel.
+[Collection("TessLog")]
 public sealed class ParamsTests
 {
     private readonly ITestOutputHelper output;
