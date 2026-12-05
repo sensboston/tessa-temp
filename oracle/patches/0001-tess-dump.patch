@@ -1,0 +1,808 @@
+Dump points for the native oracle build (M0.3).
+
+Adds the TESS_DUMP_DIR environment variable and the first dump points: the
+component directory of a .traineddata file, the loaded unicharset, the loaded
+recoder, and the binarized image. Later milestones add more dump points to the
+same patch.
+
+The file formats are specified in docs/DUMPS.md of the Tesseract.Managed
+repository. The dump code lives in src/ccutil/tessdump.{h,cpp}; the tessdump
+tool of the oracle prints the same functions, so there is exactly one
+definition of every format.
+
+Apply from the Tesseract source root:
+
+    git apply --verbose oracle/patches/0001-tess-dump.patch
+
+diff --git a/cmake/SourceLists.cmake b/cmake/SourceLists.cmake
+index c413163..a479e22 100644
+--- a/cmake/SourceLists.cmake
++++ b/cmake/SourceLists.cmake
+@@ -135,6 +135,7 @@ set(TESSERACT_SRC_CCUTIL
+     src/ccutil/scanutils.cpp
+     src/ccutil/serialis.cpp
+     src/ccutil/tessdatamanager.cpp
++    src/ccutil/tessdump.cpp
+     src/ccutil/tprintf.cpp
+     src/ccutil/unichar.cpp
+     src/ccutil/unicharcompress.cpp
+@@ -448,6 +449,7 @@ set(TESSERACT_HDR_INTERNAL
+     src/ccutil/serialis.h
+     src/ccutil/sorthelper.h
+     src/ccutil/tessdatamanager.h
++    src/ccutil/tessdump.h
+     src/ccutil/tesserrstream.h
+     src/ccutil/tesstypes.h
+     src/ccutil/tprintf.h
+diff --git a/src/api/baseapi.cpp b/src/api/baseapi.cpp
+index f74f7ee..caf7d24 100644
+--- a/src/api/baseapi.cpp
++++ b/src/api/baseapi.cpp
+@@ -53,6 +53,7 @@
+ #include "rect.h"            // for TBOX
+ #include "stepblob.h"        // for C_BLOB_IT, C_BLOB, C_BLOB_LIST
+ #include "tessdatamanager.h" // for TessdataManager, kTrainedDataSuffix
++#include "tessdump.h"       // for TessDumpDir
+ #include "tesseractclass.h"  // for Tesseract
+ #include "tprintf.h"         // for tprintf
+ #include "werd.h"            // for WERD, WERD_IT, W_FUZZY_NON, W_FUZZY_SP
+@@ -2123,6 +2124,27 @@ bool TessBaseAPI::Threshold(Pix **pix) {
+         thresholder_->GetScaledEstimatedResolution(), estimated_res);
+   }
+   tesseract_->set_source_resolution(estimated_res);
++
++  // Dump point: the binarized image (oracle/patches/0001-tess-dump.patch).
++  // Threshold is the single place every layout and recognition path goes
++  // through to get the binary image, so the dump is written once per page and
++  // is independent of the page segmentation mode. The image is written as an
++  // uncompressed PNM (PBM for 1 bpp): byte exact on every machine, unlike PNG
++  // where the result would depend on the zlib build. Dumps are disabled
++  // unless TESS_DUMP_DIR is set, and a dump never changes the engine state.
++  if (const char *dump_dir = TessDumpDir(); dump_dir != nullptr) {
++    std::error_code ec;
++    std::filesystem::create_directories(dump_dir, ec);
++    const char *input_name = GetInputName();
++    std::string dump_name = input_name != nullptr ? input_name : "noname.tif";
++    if (std::filesystem::path(dump_name).has_parent_path()) {
++      dump_name = std::filesystem::path(dump_name).filename().string();
++    }
++    const std::string path = (std::filesystem::path(dump_dir) / (dump_name + ".binarized.pnm")).string();
++    if (*pix == nullptr || pixWrite(path.c_str(), *pix, IFF_PNM) != 0) {
++      tprintf("Warning: could not dump the binarized image to %s\n", path.c_str());
++    }
++  }
+   return true;
+ }
+ 
+diff --git a/src/ccmain/tessedit.cpp b/src/ccmain/tessedit.cpp
+index 3463806..e8a7a52 100644
+--- a/src/ccmain/tessedit.cpp
++++ b/src/ccmain/tessedit.cpp
+@@ -30,6 +30,7 @@
+ #include "stopper.h"
+ #include "tesseractclass.h"
+ #include "tessvars.h"
++#include "tessdump.h" // for DumpModelData
+ #include "tprintf.h"
+ #ifndef DISABLED_LEGACY_ENGINE
+ #  include "chop.h"
+@@ -212,6 +213,20 @@ bool Tesseract::init_tesseract_lang_data(const std::string &language, OcrEngineM
+   }
+   right_to_left_ = unicharset.major_right_to_left();
+ 
++  // Dump points of the native oracle build (oracle/patches/0001-tess-dump.patch).
++  // The model is fully loaded at this point: the component directory, the
++  // unicharset and the recoder are what M0.8, M0.10 and M0.11 compare
++  // against. The unicharset is taken from the recognizer, which is the one
++  // loaded from TESSDATA_LSTM_UNICHARSET with load_from_file(); the copy in
++  // Tesseract::unicharset above is a CopyFrom() of it that exists for text
++  // output and keeps the derived fields of a fresh UNICHARSET. Dumps are
++  // disabled unless TESS_DUMP_DIR is set, and a dump never changes the state
++  // of the engine.
++  if (lstm_recognizer_ != nullptr) {
++    DumpModelData(*mgr, tessdata_path, lstm_recognizer_->GetUnicharset(),
++                  lstm_recognizer_->GetRecoder(), lang.c_str());
++  }
++
+ #ifndef DISABLED_LEGACY_ENGINE
+ 
+   // Setup initial unichar ambigs table and read universal ambigs.
+diff --git a/src/ccutil/tessdatamanager.cpp b/src/ccutil/tessdatamanager.cpp
+index 35b1d91..c1f27fc 100644
+--- a/src/ccutil/tessdatamanager.cpp
++++ b/src/ccutil/tessdatamanager.cpp
+@@ -133,6 +133,9 @@ bool TessdataManager::LoadMemBuffer(const char *name, const char *data, int size
+   if (!fp.DeSerialize(&offset_table[0], num_entries)) {
+     return false;
+   }
++  // Keep the header for the dump points (oracle/patches/0001-tess-dump.patch).
++  num_header_entries_ = num_entries;
++  component_offsets_ = offset_table;
+   for (unsigned i = 0; i < num_entries && i < TESSDATA_NUM_ENTRIES; ++i) {
+     if (offset_table[i] >= 0) {
+       if (offset_table[i] > size) {
+@@ -218,6 +221,8 @@ void TessdataManager::Clear() {
+   for (auto &entry : entries_) {
+     entry.clear();
+   }
++  component_offsets_.clear();
++  num_header_entries_ = 0;
+   is_loaded_ = false;
+ }
+ 
+diff --git a/src/ccutil/tessdatamanager.h b/src/ccutil/tessdatamanager.h
+index 01bfebe..b09a90b 100644
+--- a/src/ccutil/tessdatamanager.h
++++ b/src/ccutil/tessdatamanager.h
+@@ -193,6 +193,20 @@ public:
+     return data_file_name_;
+   }
+ 
++  // The offset table of the proprietary file this data came from, as byte
++  // offsets from its start, with -1 for an absent component. Empty when the
++  // data was not loaded from such a file (for example after OverwriteEntry).
++  // Added by oracle/patches/0001-tess-dump.patch for the dump points; the
++  // engine itself never reads it.
++  const std::vector<int64_t> &component_offsets() const {
++    return component_offsets_;
++  }
++  // Number of entries the header of the file declares, which can be larger
++  // than TESSDATA_NUM_ENTRIES when a newer file carries more components.
++  uint32_t num_header_entries() const {
++    return num_header_entries_;
++  }
++
+   /**
+    * Reads all the standard tesseract config and data files for a language
+    * at the given path and bundles them up into one binary data file.
+@@ -248,6 +262,9 @@ private:
+   bool swap_;
+   // Contents of each element of the traineddata file.
+   std::vector<char> entries_[TESSDATA_NUM_ENTRIES];
++  // Offset table and entry count of the header, kept for the dump points.
++  std::vector<int64_t> component_offsets_;
++  uint32_t num_header_entries_ = 0;
+ };
+ 
+ } // namespace tesseract
+diff --git a/src/ccutil/tessdump.cpp b/src/ccutil/tessdump.cpp
+new file mode 100644
+index 0000000..7ae0f73
+--- /dev/null
++++ b/src/ccutil/tessdump.cpp
+@@ -0,0 +1,551 @@
++///////////////////////////////////////////////////////////////////////
++// File:        tessdump.cpp
++// Description: Dump points for the native oracle build (TESS_DUMP_DIR).
++// Author:      Tesseract.Managed project
++//
++// (C) Copyright 2026, Tesseract.Managed authors.
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++// http://www.apache.org/licenses/LICENSE-2.0
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++//
++///////////////////////////////////////////////////////////////////////
++//
++// This file is added by oracle/patches/0001-tess-dump.patch. See
++// docs/DUMPS.md for the formats and for the dump points of later milestones.
++
++#include "tessdump.h"
++
++#include "serialis.h"  // for TFile
++#include "tessdatamanager.h"
++#include "unicharcompress.h"
++#include "unicharset.h"
++
++#include <tesseract/version.h> // for TESSERACT_VERSION_STR
++
++#include <algorithm>
++#include <cctype>
++#include <cstdint>
++#include <system_error>
++#include <cstdio>
++#include <cstdlib>
++#include <cstring>
++#include <filesystem>
++#include <fstream>
++#include <set>
++#include <string>
++#include <vector>
++
++namespace tesseract {
++
++const char *const kTessDumpFormat = "tessdump 1";
++
++// ---------------------------------------------------------------------------
++// Small helpers. Nothing here is shared with the engine.
++// ---------------------------------------------------------------------------
++
++namespace {
++
++// Escapes a byte string so that it stays on one line and stays ASCII except
++// for the printable UTF-8 the unicharset uses. Backslash, tab, CR, LF,
++// DEL, other control bytes and invalid bytes are written as \xNN.
++std::string EscapeField(const char *data, size_t size) {
++  std::string out;
++  out.reserve(size);
++  for (size_t i = 0; i < size; ++i) {
++    const unsigned char c = static_cast<unsigned char>(data[i]);
++    switch (c) {
++      case '\\':
++        out += "\\\\";
++        break;
++      case '\t':
++        out += "\\t";
++        break;
++      case '\n':
++        out += "\\n";
++        break;
++      case '\r':
++        out += "\\r";
++        break;
++      default:
++        if (c < 0x20 || c == 0x7f) {
++          char buf[8];
++          snprintf(buf, sizeof(buf), "\\x%02x", c);
++          out += buf;
++        } else {
++          out += static_cast<char>(c);
++        }
++        break;
++    }
++  }
++  return out;
++}
++std::string EscapeField(const std::string &str) {
++  return EscapeField(str.data(), str.size());
++}
++
++// Exact round-trip text for a float: 9 significant digits are enough to read
++// the same float back, and no locale is involved.
++std::string FloatField(float value) {
++  char buf[32];
++  snprintf(buf, sizeof(buf), "%.9g", static_cast<double>(value));
++  return buf;
++}
++
++// Makes a language code safe as a directory name.
++std::string SafeName(const char *name) {
++  std::string safe = name != nullptr ? name : "unknown";
++  for (char &c : safe) {
++    const unsigned char u = static_cast<unsigned char>(c);
++    if (!(std::isalnum(u) || c == '.' || c == '_' || c == '+' || c == '-')) {
++      c = '_';
++    }
++  }
++  if (safe.empty()) {
++    safe = "unknown";
++  }
++  return safe;
++}
++
++// Minimal SHA-256, only to identify a component in a dump. It is not used for
++// anything the engine does, so a plain portable implementation is enough.
++class Sha256 {
++public:
++  Sha256() {
++    state_[0] = 0x6a09e667u;
++    state_[1] = 0xbb67ae85u;
++    state_[2] = 0x3c6ef372u;
++    state_[3] = 0xa54ff53au;
++    state_[4] = 0x510e527fu;
++    state_[5] = 0x9b05688cu;
++    state_[6] = 0x1f83d9abu;
++    state_[7] = 0x5be0cd19u;
++  }
++
++  void Update(const void *data, size_t size) {
++    const uint8_t *bytes = static_cast<const uint8_t *>(data);
++    total_ += size;
++    while (size > 0) {
++      const size_t take = std::min(size, sizeof(buffer_) - buffered_);
++      memcpy(buffer_ + buffered_, bytes, take);
++      buffered_ += take;
++      bytes += take;
++      size -= take;
++      if (buffered_ == sizeof(buffer_)) {
++        Block(buffer_);
++        buffered_ = 0;
++      }
++    }
++  }
++
++  std::string HexDigest() {
++    const uint64_t bits = total_ * 8;
++    uint8_t pad = 0x80;
++    Update(&pad, 1);
++    pad = 0;
++    while (buffered_ != 56) {
++      Update(&pad, 1);
++    }
++    uint8_t length[8];
++    for (int i = 0; i < 8; ++i) {
++      length[i] = static_cast<uint8_t>(bits >> (56 - 8 * i));
++    }
++    Update(length, sizeof(length));
++    char hex[65];
++    for (int i = 0; i < 8; ++i) {
++      snprintf(hex + 8 * i, 9, "%08x", state_[i]);
++    }
++    return std::string(hex, 64);
++  }
++
++private:
++  static uint32_t Rotate(uint32_t value, int bits) {
++    return (value >> bits) | (value << (32 - bits));
++  }
++
++  void Block(const uint8_t *block) {
++    static const uint32_t kK[64] = {
++        0x428a2f98u, 0x71374491u, 0xb5c0fbcfu, 0xe9b5dba5u, 0x3956c25bu, 0x59f111f1u,
++        0x923f82a4u, 0xab1c5ed5u, 0xd807aa98u, 0x12835b01u, 0x243185beu, 0x550c7dc3u,
++        0x72be5d74u, 0x80deb1feu, 0x9bdc06a7u, 0xc19bf174u, 0xe49b69c1u, 0xefbe4786u,
++        0x0fc19dc6u, 0x240ca1ccu, 0x2de92c6fu, 0x4a7484aau, 0x5cb0a9dcu, 0x76f988dau,
++        0x983e5152u, 0xa831c66du, 0xb00327c8u, 0xbf597fc7u, 0xc6e00bf3u, 0xd5a79147u,
++        0x06ca6351u, 0x14292967u, 0x27b70a85u, 0x2e1b2138u, 0x4d2c6dfcu, 0x53380d13u,
++        0x650a7354u, 0x766a0abbu, 0x81c2c92eu, 0x92722c85u, 0xa2bfe8a1u, 0xa81a664bu,
++        0xc24b8b70u, 0xc76c51a3u, 0xd192e819u, 0xd6990624u, 0xf40e3585u, 0x106aa070u,
++        0x19a4c116u, 0x1e376c08u, 0x2748774cu, 0x34b0bcb5u, 0x391c0cb3u, 0x4ed8aa4au,
++        0x5b9cca4fu, 0x682e6ff3u, 0x748f82eeu, 0x78a5636fu, 0x84c87814u, 0x8cc70208u,
++        0x90befffau, 0xa4506cebu, 0xbef9a3f7u, 0xc67178f2u};
++    uint32_t w[64];
++    for (int i = 0; i < 16; ++i) {
++      w[i] = (static_cast<uint32_t>(block[4 * i]) << 24) |
++             (static_cast<uint32_t>(block[4 * i + 1]) << 16) |
++             (static_cast<uint32_t>(block[4 * i + 2]) << 8) |
++             static_cast<uint32_t>(block[4 * i + 3]);
++    }
++    for (int i = 16; i < 64; ++i) {
++      const uint32_t s0 = Rotate(w[i - 15], 7) ^ Rotate(w[i - 15], 18) ^ (w[i - 15] >> 3);
++      const uint32_t s1 = Rotate(w[i - 2], 17) ^ Rotate(w[i - 2], 19) ^ (w[i - 2] >> 10);
++      w[i] = w[i - 16] + s0 + w[i - 7] + s1;
++    }
++    uint32_t a = state_[0], b = state_[1], c = state_[2], d = state_[3];
++    uint32_t e = state_[4], f = state_[5], g = state_[6], h = state_[7];
++    for (int i = 0; i < 64; ++i) {
++      const uint32_t s1 = Rotate(e, 6) ^ Rotate(e, 11) ^ Rotate(e, 25);
++      const uint32_t ch = (e & f) ^ (~e & g);
++      const uint32_t temp1 = h + s1 + ch + kK[i] + w[i];
++      const uint32_t s0 = Rotate(a, 2) ^ Rotate(a, 13) ^ Rotate(a, 22);
++      const uint32_t maj = (a & b) ^ (a & c) ^ (b & c);
++      const uint32_t temp2 = s0 + maj;
++      h = g;
++      g = f;
++      f = e;
++      e = d + temp1;
++      d = c;
++      c = b;
++      b = a;
++      a = temp1 + temp2;
++    }
++    state_[0] += a;
++    state_[1] += b;
++    state_[2] += c;
++    state_[3] += d;
++    state_[4] += e;
++    state_[5] += f;
++    state_[6] += g;
++    state_[7] += h;
++  }
++
++  uint32_t state_[8];
++  uint8_t buffer_[64] = {};
++  size_t buffered_ = 0;
++  uint64_t total_ = 0;
++};
++
++// Raised when a dump file cannot be written. Reported once, then ignored.
++class DumpError {};
++
++void WriteFile(const std::filesystem::path &path, const std::string &contents) {
++  std::ofstream out(path, std::ios::binary | std::ios::trunc);
++  if (!out) {
++    throw DumpError();
++  }
++  out.write(contents.data(), static_cast<std::streamsize>(contents.size()));
++  if (!out) {
++    throw DumpError();
++  }
++}
++
++// The bytes of one component of a loaded TessdataManager, or empty.
++bool ComponentBytes(const TessdataManager &mgr, TessdataType type, std::vector<char> *bytes) {
++  TFile fp;
++  if (!mgr.GetComponent(type, &fp)) {
++    return false;
++  }
++  const size_t size = fp.RemainingBytes();
++  bytes->resize(size);
++  if (size > 0 && !fp.DeSerialize(bytes->data(), size)) {
++    bytes->clear();
++    return false;
++  }
++  return true;
++}
++
++std::string BuildTessdataDump(const TessdataManager &mgr, const std::string &tessdata_path) {
++  const std::vector<int64_t> &offsets = mgr.component_offsets();
++  std::error_code ec;
++  const uintmax_t file_size = std::filesystem::file_size(tessdata_path, ec);
++
++  std::string out = std::string(kTessDumpFormat) + " tessdata\n";
++  out += "source\t" + EscapeField(tessdata_path) + "\n";
++  out += "file_size\t" + (ec ? std::string("-") : std::to_string(file_size)) + "\n";
++  out += "num_entries\t" + std::to_string(mgr.num_header_entries()) + "\n";
++  out += "swap\t" + std::string(mgr.swap() ? "1" : "0") + "\n";
++  out += "version\t" + EscapeField(mgr.VersionString()) + "\n";
++  out += "builder\t" + std::string(TESSERACT_VERSION_STR) + "\n";
++  out += "index\tsuffix\toffset\tlength\tpresent\tsha256\n";
++
++  // The directory answers two questions at once: which components the model
++  // has (and their content digest) and where each of them starts in the file.
++  // The offsets come from the header of the .traineddata file, not from the
++  // sizes, so they can be checked against the file itself.
++  for (unsigned i = 0; i < TESSDATA_NUM_ENTRIES; ++i) {
++    const TessdataType type = static_cast<TessdataType>(i);
++    const bool present = mgr.IsComponentAvailable(type);
++    int64_t offset = -1;
++    int64_t length = 0;
++    if (i < offsets.size() && offsets[i] >= 0) {
++      offset = offsets[i];
++      int64_t end = ec ? -1 : static_cast<int64_t>(file_size);
++      for (unsigned j = i + 1; j < offsets.size(); ++j) {
++        if (offsets[j] >= 0) {
++          end = offsets[j];
++          break;
++        }
++      }
++      if (end >= offset) {
++        length = end - offset;
++      }
++    }
++    std::string digest = "-";
++    std::vector<char> bytes;
++    if (present && ComponentBytes(mgr, type, &bytes)) {
++      Sha256 sha;
++      sha.Update(bytes.data(), bytes.size());
++      digest = sha.HexDigest();
++    }
++    out += std::to_string(i) + "\t" + kTessdataFileSuffixes[i] + "\t" + std::to_string(offset) +
++           "\t" + std::to_string(length) + "\t" + (present ? "1" : "0") + "\t" + digest + "\n";
++  }
++  return out;
++}
++
++std::string BuildScriptTable(const UNICHARSET &unicharset) {
++  const int size = unicharset.get_script_table_size();
++  std::string out = "scripts\t" + std::to_string(size) + "\n";
++  for (int i = 0; i < size; ++i) {
++    out += "script\t" + std::to_string(i) + "\t" +
++           EscapeField(unicharset.get_script_from_script_id(i)) + "\n";
++  }
++  out += "sids";
++  struct Sid {
++    const char *name;
++    int (UNICHARSET::*getter)() const;
++  };
++  const Sid sids[] = {
++      {"null", &UNICHARSET::null_sid},         {"common", &UNICHARSET::common_sid},
++      {"latin", &UNICHARSET::latin_sid},       {"cyrillic", &UNICHARSET::cyrillic_sid},
++      {"greek", &UNICHARSET::greek_sid},       {"han", &UNICHARSET::han_sid},
++      {"hiragana", &UNICHARSET::hiragana_sid}, {"katakana", &UNICHARSET::katakana_sid},
++      {"thai", &UNICHARSET::thai_sid},         {"hangul", &UNICHARSET::hangul_sid},
++      {"default", &UNICHARSET::default_sid},
++  };
++  for (const Sid &sid : sids) {
++    out += std::string("\t") + sid.name + "=" + std::to_string((unicharset.*(sid.getter))());
++  }
++  out += "\n";
++  return out;
++}
++
++std::string BuildUnicharsetDump(const UNICHARSET &unicharset) {
++  std::string out = std::string(kTessDumpFormat) + " unicharset\n";
++  out += "builder\t" + std::string(TESSERACT_VERSION_STR) + "\n";
++  out += "size\t" + std::to_string(unicharset.size()) + "\n";
++  out += BuildScriptTable(unicharset);
++  out += "script_has_upper_lower\t" + std::string(unicharset.script_has_upper_lower() ? "1" : "0") +
++         "\n";
++  out += "script_has_xheight\t" + std::string(unicharset.script_has_xheight() ? "1" : "0") + "\n";
++  out += "top_bottom_useful\t" + std::string(unicharset.top_bottom_useful() ? "1" : "0") + "\n";
++  out += "has_special_codes\t" + std::string(unicharset.has_special_codes() ? "1" : "0") + "\n";
++  out += "any_repeated_unicodes\t" + std::string(unicharset.AnyRepeatedUnicodes() ? "1" : "0") +
++         "\n";
++  out += "major_right_to_left\t" + std::string(unicharset.major_right_to_left() ? "1" : "0") +
++         "\n";
++  out +=
++      "columns\tid\tunichar\tnormed\tnormed_ids\tproperties\tisalpha\tislower\tisupper\tisdigit\t"
++      "ispunctuation\tisngram\tenabled\tisprivate\tchartype\tscript_id\tscript\tother_case\t"
++      "mirror\tdirection\tmin_bottom\tmax_bottom\tmin_top\tmax_top\twidth\twidth_sd\tbearing\t"
++      "bearing_sd\tadvance\tadvance_sd\tfragment\n";
++
++  for (unsigned id = 0; id < unicharset.size(); ++id) {
++    // get_properties() returns the bit mask of the five flags; the individual
++    // getters are dumped beside it, so a port that breaks one of them shows it.
++    const unsigned mask = unicharset.get_properties(id);
++    const int script_id = unicharset.get_script(id);
++    int min_bottom = 0, max_bottom = 0, min_top = 0, max_top = 0;
++    unicharset.get_top_bottom(id, &min_bottom, &max_bottom, &min_top, &max_top);
++    float width = 0, width_sd = 0, bearing = 0, bearing_sd = 0, advance = 0, advance_sd = 0;
++    unicharset.get_width_stats(id, &width, &width_sd);
++    unicharset.get_bearing_stats(id, &bearing, &bearing_sd);
++    unicharset.get_advance_stats(id, &advance, &advance_sd);
++    std::string normed_ids;
++    for (UNICHAR_ID normed : unicharset.normed_ids(id)) {
++      if (!normed_ids.empty()) {
++        normed_ids += ",";
++      }
++      normed_ids += std::to_string(normed);
++    }
++    std::string fragment = "-";
++    if (const CHAR_FRAGMENT *frag = unicharset.get_fragment(id)) {
++      fragment = EscapeField(frag->to_string());
++    }
++
++    out += std::to_string(id);
++    out += "\t" + EscapeField(unicharset.id_to_unichar(id));
++    out += "\t" + EscapeField(unicharset.get_normed_unichar(id));
++    out += "\t" + (normed_ids.empty() ? std::string("-") : normed_ids);
++    out += "\t" + std::to_string(mask);
++    out += std::string("\t") + (unicharset.get_isalpha(id) ? "1" : "0");
++    out += std::string("\t") + (unicharset.get_islower(id) ? "1" : "0");
++    out += std::string("\t") + (unicharset.get_isupper(id) ? "1" : "0");
++    out += std::string("\t") + (unicharset.get_isdigit(id) ? "1" : "0");
++    out += std::string("\t") + (unicharset.get_ispunctuation(id) ? "1" : "0");
++    out += std::string("\t") + (unicharset.get_isngram(id) ? "1" : "0");
++    out += std::string("\t") + (unicharset.get_enabled(id) ? "1" : "0");
++    out += std::string("\t") + (unicharset.get_isprivate(id) ? "1" : "0");
++    const char chartype = unicharset.get_chartype(id);
++    out += std::string("\t") + (chartype == 0 ? std::string("-") : std::string(1, chartype));
++    out += "\t" + std::to_string(script_id);
++    out += "\t" + EscapeField(unicharset.get_script_from_script_id(script_id));
++    out += "\t" + std::to_string(unicharset.get_other_case(id));
++    out += "\t" + std::to_string(unicharset.get_mirror(id));
++    out += "\t" + std::to_string(static_cast<int>(unicharset.get_direction(id)));
++    out += "\t" + std::to_string(min_bottom);
++    out += "\t" + std::to_string(max_bottom);
++    out += "\t" + std::to_string(min_top);
++    out += "\t" + std::to_string(max_top);
++    out += "\t" + FloatField(width);
++    out += "\t" + FloatField(width_sd);
++    out += "\t" + FloatField(bearing);
++    out += "\t" + FloatField(bearing_sd);
++    out += "\t" + FloatField(advance);
++    out += "\t" + FloatField(advance_sd);
++    out += "\t" + fragment;
++    out += "\n";
++  }
++  return out;
++}
++
++std::string CodeField(const RecodedCharID &code) {
++  if (code.length() == 0) {
++    return "-";
++  }
++  std::string out = std::to_string(code(0));
++  for (uint32_t i = 1; i < code.length(); ++i) {
++    out += "," + std::to_string(code(i));
++  }
++  return out;
++}
++
++std::string CodeListField(const std::vector<int> *codes) {
++  if (codes == nullptr || codes->empty()) {
++    return "-";
++  }
++  std::string out = std::to_string((*codes)[0]);
++  for (size_t i = 1; i < codes->size(); ++i) {
++    out += "," + std::to_string((*codes)[i]);
++  }
++  return out;
++}
++
++// Sorts recoded codes by length and then by value, so the dump does not
++// depend on any container order.
++struct CodeLess {
++  bool operator()(const RecodedCharID &a, const RecodedCharID &b) const {
++    if (a.length() != b.length()) {
++      return a.length() < b.length();
++    }
++    for (uint32_t i = 0; i < a.length(); ++i) {
++      if (a(i) != b(i)) {
++        return a(i) < b(i);
++      }
++    }
++    return false;
++  }
++};
++
++std::string BuildRecoderDump(const UNICHARSET &unicharset, const UnicharCompress &recoder) {
++  std::string out = std::string(kTessDumpFormat) + " recoder\n";
++  out += "builder\t" + std::string(TESSERACT_VERSION_STR) + "\n";
++  out += "code_range\t" + std::to_string(recoder.code_range()) + "\n";
++  out += "unicharset_size\t" + std::to_string(unicharset.size()) + "\n";
++  out += "columns\tid\tlength\tcode\tdecoded\tdecoded_unichar\n";
++
++  std::set<RecodedCharID, CodeLess> prefixes;
++  for (unsigned id = 0; id < unicharset.size(); ++id) {
++    RecodedCharID code;
++    recoder.EncodeUnichar(id, &code);
++    const int decoded = recoder.DecodeUnichar(code);
++    std::string decoded_unichar = "-";
++    if (decoded >= 0 && static_cast<unsigned>(decoded) < unicharset.size()) {
++      decoded_unichar = EscapeField(unicharset.id_to_unichar(decoded));
++    }
++    out += std::to_string(id) + "\t" + std::to_string(code.length()) + "\t" + CodeField(code) +
++           "\t" + std::to_string(decoded) + "\t" + decoded_unichar + "\n";
++    // Every proper prefix of a code is a node of the decoding trie.
++    for (uint32_t length = 1; length < code.length(); ++length) {
++      RecodedCharID prefix = code;
++      prefix.Truncate(length);
++      prefixes.insert(prefix);
++    }
++  }
++
++  out += "columns\tprefix\tis_valid_first\tnext_codes\tfinal_codes\n";
++  for (const RecodedCharID &prefix : prefixes) {
++    const int first = prefix(0);
++    out += "node\t" + CodeField(prefix) + "\t" +
++           (recoder.IsValidFirstCode(first) ? "1" : "0") + "\t" +
++           CodeListField(recoder.GetNextCodes(prefix)) + "\t" +
++           CodeListField(recoder.GetFinalCodes(prefix)) + "\n";
++  }
++  return out;
++}
++
++} // namespace
++
++std::string TessdataDumpText(const TessdataManager &mgr, const std::string &tessdata_path) {
++  return BuildTessdataDump(mgr, tessdata_path);
++}
++
++std::string UnicharsetDumpText(const UNICHARSET &unicharset) {
++  return BuildUnicharsetDump(unicharset);
++}
++
++std::string RecoderDumpText(const UNICHARSET &unicharset, const UnicharCompress &recoder) {
++  return BuildRecoderDump(unicharset, recoder);
++}
++
++const char *TessDumpDir() {
++  const char *dir = getenv("TESS_DUMP_DIR");
++  if (dir == nullptr || dir[0] == '\0') {
++    return nullptr;
++  }
++  return dir;
++}
++
++bool DumpModelData(const TessdataManager &mgr, const std::string &tessdata_path,
++                   const UNICHARSET &unicharset, const UnicharCompress &recoder,
++                   const char *name, std::string *written_to) {
++  const char *dir = TessDumpDir();
++  if (dir == nullptr) {
++    return true;
++  }
++  // Layout: <TESS_DUMP_DIR>/<model set>/<language>/. The model set is the
++  // name of the directory the .traineddata file was loaded from, which is
++  // what distinguishes tessdata_fast from tessdata_best for the same
++  // language. Without one, the language level is the top level.
++  std::filesystem::path root(dir);
++  const std::filesystem::path traineddata(tessdata_path);
++  const std::string set = traineddata.parent_path().filename().string();
++  if (!set.empty() && set != "." && set != "/") {
++    root /= SafeName(set.c_str());
++  }
++  const std::filesystem::path target = root / SafeName(name);
++  try {
++    std::error_code ec;
++    std::filesystem::create_directories(target, ec);
++    if (ec) {
++      fprintf(stderr, "tessdump: cannot create %s: %s\n", target.string().c_str(),
++              ec.message().c_str());
++      return false;
++    }
++    if (written_to != nullptr) {
++      *written_to = target.string();
++    }
++    WriteFile(target / "tessdata.txt", BuildTessdataDump(mgr, tessdata_path));
++    WriteFile(target / "unicharset.txt", BuildUnicharsetDump(unicharset));
++    WriteFile(target / "recoder.txt", BuildRecoderDump(unicharset, recoder));
++  } catch (const DumpError &) {
++    fprintf(stderr, "tessdump: cannot write the dumps of '%s' into %s\n", name != nullptr ? name : "?",
++            target.string().c_str());
++    return false;
++  }
++  return true;
++}
++
++} // namespace tesseract
+diff --git a/src/ccutil/tessdump.h b/src/ccutil/tessdump.h
+new file mode 100644
+index 0000000..dd65633
+--- /dev/null
++++ b/src/ccutil/tessdump.h
+@@ -0,0 +1,78 @@
++///////////////////////////////////////////////////////////////////////
++// File:        tessdump.h
++// Description: Dump points for the native oracle build (TESS_DUMP_DIR).
++// Author:      Tesseract.Managed project
++//
++// (C) Copyright 2026, Tesseract.Managed authors.
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++// http://www.apache.org/licenses/LICENSE-2.0
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++//
++///////////////////////////////////////////////////////////////////////
++//
++// This file is added by oracle/patches/0001-tess-dump.patch. It is not part
++// of Tesseract 5.5.5. See docs/DUMPS.md for the file formats.
++//
++// A dump point writes a plain text file that describes the state of the
++// engine at a fixed place of the pipeline, so the managed port can be
++// compared with the native build stage by stage (ARCHITECTURE.md section 9).
++//
++// Dumps are written only when the environment variable TESS_DUMP_DIR is set
++// and not empty. A dump never changes the behavior of the engine: every value
++// comes from a const accessor, and a failure to write is reported on stderr
++// and otherwise ignored.
++
++#ifndef TESSERACT_CCUTIL_TESSDUMP_H_
++#define TESSERACT_CCUTIL_TESSDUMP_H_
++
++#include <tesseract/export.h> // for TESS_API
++
++#include <string>
++
++namespace tesseract {
++
++class TessdataManager;
++class UNICHARSET;
++class UnicharCompress;
++
++// Format version of every dump file. It is written on the first line of each
++// file together with the dump kind. Bump it when a file gains, loses or
++// reorders fields, so a managed test can reject a dump of another version.
++extern const char *const kTessDumpFormat;
++
++// Returns the directory named by TESS_DUMP_DIR, or nullptr when the variable
++// is unset or empty, which disables the dumps.
++TESS_API const char *TessDumpDir();
++
++// Text of the three model dumps, without touching the file system. The
++// tessdump tool of the oracle prints them; the dump points write them. Both
++// use the same code, so there is exactly one definition of each format.
++TESS_API std::string TessdataDumpText(const TessdataManager &mgr,
++                                      const std::string &tessdata_path);
++TESS_API std::string UnicharsetDumpText(const UNICHARSET &unicharset);
++TESS_API std::string RecoderDumpText(const UNICHARSET &unicharset, const UnicharCompress &recoder);
++
++// Writes the dumps of one fully loaded language model into
++// <TESS_DUMP_DIR>/<model set>/<name>/:
++//   tessdata.txt   the component directory of the .traineddata file
++//   unicharset.txt the loaded UNICHARSET with all its properties
++//   recoder.txt    the loaded UnicharCompress code table
++// `tessdata_path` is the file the manager was initialized from. It is read
++// again to report the byte offset of every component, which
++// TessdataManager does not keep. `name` is the language code; every character
++// outside [A-Za-z0-9._+-] is replaced by '_'.
++// `written_to`, when not null, receives the directory that was written.
++// Returns true when the dumps were written, or when dumps are disabled.
++TESS_API bool DumpModelData(const TessdataManager &mgr, const std::string &tessdata_path,
++                            const UNICHARSET &unicharset, const UnicharCompress &recoder,
++                            const char *name, std::string *written_to = nullptr);
++
++} // namespace tesseract
++
++#endif // TESSERACT_CCUTIL_TESSDUMP_H_
