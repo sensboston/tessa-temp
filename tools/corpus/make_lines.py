@@ -4,6 +4,7 @@ import argparse
 import csv
 import hashlib
 import io
+import os
 import subprocess
 from pathlib import Path
 
@@ -34,7 +35,11 @@ def make_lines(corpus, tesseract, output, manifest):
         command = [str(tesseract), str(corpus / source), "stdout", "--tessdata-dir",
                    str(models), "-l", lang, "--oem", "1", "--psm", str(psm),
                    "-c", "tessedit_create_tsv=1"]
-        result = subprocess.run(command, check=True, stdout=subprocess.PIPE)
+        env = os.environ.copy()
+        env["OMP_THREAD_LIMIT"] = "1"
+        env.pop("TESS_DUMP_DIR", None)
+        env.pop("DOTPRODUCT", None)
+        result = subprocess.run(command, check=True, stdout=subprocess.PIPE, env=env)
         tsv = csv.DictReader(io.StringIO(result.stdout.decode("utf-8")), delimiter="\t")
         boxes = []
         for row in tsv:

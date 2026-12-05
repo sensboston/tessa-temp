@@ -405,6 +405,8 @@ jobs:
             fi
             wc -l generated-lines.tsv
             head -6 generated-lines.tsv
+            tar -czf line-crops.tar.gz line-crops
+            ls -lh line-crops.tar.gz
           } > ci-logs/check-lines.log 2>&1
           tail -20 ci-logs/check-lines.log
 
@@ -412,8 +414,21 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: line-manifest
-          path: generated-lines.tsv
+          path: |
+            generated-lines.tsv
+            line-crops.tar.gz
           if-no-files-found: error
+
+      - name: Report line manifest to PR
+        if: github.event_name == 'pull_request'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 tools/corpus/split_manifest_comment.py generated-lines.tsv ci-logs
+          for part in ci-logs/line-manifest-*.md; do
+            gh pr comment ${{ github.event.pull_request.number }} --repo ${{ github.repository }} --body-file "$part"
+          done
 
       - name: Generate LSTM reference traces
         shell: bash
@@ -535,7 +550,7 @@ jobs:
             echo
             echo "#### Line manifest"
             echo '```'
-            cat generated-lines.tsv
+            cat ci-logs/check-lines.log | tail -10
             echo '```'
             echo
             echo "#### LSTM reference"
