@@ -14,17 +14,16 @@
 // the outputs), LabelsFromOutputs, LabelsViaSimpleText, DecodeLabels, DecodeLabel,
 // DecodeSingleLabel.
 //
+// M2.6: LoadDictionary, GetDict, dict_ and search_ (RecodeBeamSearch), LabelsViaReEncode,
+// and RecognizeLine(image_data, invert_threshold, debug, worst_dict_cert, line_box, words, ...)
+// down to the beam search (RecognizeLineToBeam).
+//
 // Not ported:
-// - LoadDictionary, GetDict and the dict_ member: the dictionary is M2.2. Load with a
-//   non-empty language is rejected until then, so that no caller silently runs without the
-//   dictionary that upstream would have loaded.
-// - search_ (RecodeBeamSearch) is M2.6. The calls of upstream that need it throw
-//   NotImplementedException: the second half of RecognizeLine(image_data, invert_threshold,
-//   debug, worst_dict_cert, line_box, words, ...) (Decode, ExtractBestPathAsWords, the
-//   lstm_choice_mode part), and LabelsViaReEncode (Decode, ExtractBestPathAsLabels).
-//   LabelsFromOutputs reaches it for every network whose output is not a simple softmax,
-//   which is every tessdata_fast and tessdata_best model of the corpus. The words parameter
-//   (PointerVector of WERD_RES) is left out of that overload because WERD_RES is not ported.
+// - The rest of RecognizeLine(image_data, invert_threshold, debug, worst_dict_cert, line_box,
+//   words, ...): ExtractBestPathAsWords and the lstm_choice_mode part that fills the words
+//   need WERD_RES (a parallel task). The words parameter (PointerVector of WERD_RES) is left
+//   out of that overload; it throws NotImplementedException after the beam search.
+// - Dict::GlobalDawgCache: LoadDictionary gives the dictionary a private cache.
 // - The debug block at the end of RecognizeLine (LabelsFromOutputs, DisplayForward,
 //   DebugActivationPath): debug output only, GRAPHICS_DISABLED display and tprintf.
 // - Training: the constructor with a language data path prefix (ccutil_ is reduced to the
@@ -37,6 +36,7 @@ using System.Collections.Generic;
 using Leptonica;
 using Tesseract.CCStruct;
 using Tesseract.CCUtil;
+using DictClass = Tesseract.Dict.Dict;
 
 namespace Tesseract.Lstm;
 
@@ -97,6 +97,15 @@ internal sealed class LSTMRecognizer
 
     // lstmrecognizer.h: scratch_space_. Reusable scratch space for the forward pass.
     private readonly NetworkScratch scratch_space_ = new NetworkScratch();
+
+    // lstmrecognizer.h: dict_. The dictionary used by the beam search (null without a dictionary).
+    private DictClass? dict_;
+
+    // The parameters that Dict registers (upstream: ccutil_.params()).
+    private LstmParams? dictParams_;
+
+    // lstmrecognizer.h: search_. The beam search, made on first use.
+    private RecodeBeamSearch? search_;
 
     // lstmrecognizer.cpp: kDictRatio and kCertOffset, the arguments of the beam search of the
     // first RecognizeLine overload (M2.6).
@@ -320,8 +329,42 @@ internal sealed class LSTMRecognizer
             return true;
         }
         // Allow it to run without a dictionary.
-        // LoadDictionary(params, lang, mgr);
-        throw new NotImplementedException("LSTMRecognizer::LoadDictionary is ported in M2.2; load with an empty lang.");
+        LoadDictionary(params_, lang, mgr);
+        return true;
+    }
+
+    // lstmrecognizer.h: GetDict(). Provides access to the Dict that this classifier works with.
+    internal DictClass? GetDict() => dict_;
+
+    // lstmrecognizer.cpp: LSTMRecognizer::LoadDictionary. Loads the dictionary of the language from the
+    // model. The member parameters of Dict (user words and patterns files and the load flags) live in a
+    // LstmParams of the recognizer, as upstream registers them in its ccutil_; params_ (may be null) is the
+    // set of parameters whose values the four user_* parameters take (upstream dereferences it, so a
+    // caller there always passes one). The global dawg cache of upstream is not ported: the dictionary
+    // makes its own cache (Dict.SetupForLoad(null)).
+    internal bool LoadDictionary(ParamsVectors? params_, string lang, TessdataManager mgr)
+    {
+        dict_ = null;
+        search_ = null;
+        dictParams_ = new LstmParams();
+        DictClass dict = new DictClass(unicharset_, dictParams_.MemberParams, lang);
+        if (params_ != null)
+        {
+            dict.user_words_file.ResetFrom(params_);
+            dict.user_words_suffix.ResetFrom(params_);
+            dict.user_patterns_file.ResetFrom(params_);
+            dict.user_patterns_suffix.ResetFrom(params_);
+        }
+        dict.SetupForLoad(null);
+        dict.LoadLSTM(lang, mgr);
+        if (dict.FinishLoad())
+        {
+            dict_ = dict;
+            return true; // Success.
+        }
+        TessLog.TPrintf("Failed to load any lstm-specific dictionaries for lang " + lang + "!!\n");
+        dict.Dispose();
+        return false;
     }
 
     // lstmrecognizer.cpp: LSTMRecognizer::DeSerialize. Reads from the given file. Returns
@@ -458,18 +501,48 @@ internal sealed class LSTMRecognizer
     internal void RecognizeLine(ImageData image_data, float invert_threshold, bool debug, double worst_dict_cert,
                                 TBOX line_box, int lstm_choice_mode, int lstm_choice_amount)
     {
-        NetworkIO outputs = new NetworkIO();
-        NetworkIO inputs = new NetworkIO();
-        if (!RecognizeLine(image_data, invert_threshold, debug, false, false, out float scale_factor, inputs, outputs))
+        if (!RecognizeLineToBeam(image_data, invert_threshold, debug, worst_dict_cert, lstm_choice_mode,
+                                 out _, out _))
         {
             return;
         }
-        // TODO(M2.6): create search_ (RecodeBeamSearch(recoder_, null_char_, SimpleTextOutput(), dict_)) when
-        // null, search_->excludedUnichars.clear(), search_->Decode(outputs, kDictRatio, kCertOffset,
-        // worst_dict_cert, &GetUnicharset(), lstm_choice_mode), search_->ExtractBestPathAsWords(line_box,
-        // scale_factor, debug, &GetUnicharset(), words) and the lstm_choice_mode part.
-        throw new NotImplementedException("RecodeBeamSearch is ported in M2.6; RecognizeLine stops at the outputs.");
+        // The rest of upstream (ExtractBestPathAsWords, which builds WERD_RES, and the lstm_choice_mode part
+        // that fills the words) needs WERD_RES, which is a parallel task.
+        throw new NotImplementedException("RecodeBeamSearch.ExtractBestPathAsWords needs WERD_RES; use RecognizeLineToBeam.");
     }
+
+    // The part of the first RecognizeLine overload of upstream before ExtractBestPathAsWords: runs the
+    // network on the line image and decodes the outputs with the beam search (search_ made on first use,
+    // excludedUnichars cleared, Decode with kDictRatio, kCertOffset and worst_dict_cert). Returns false when
+    // the network could not run (upstream returns without words). outputs and scale_factor are the results
+    // of the second overload. The beam search stays in this recognizer: GetSearch() gives access to it, so a
+    // caller can extract the best path.
+    internal bool RecognizeLineToBeam(ImageData image_data, float invert_threshold, bool debug,
+                                      double worst_dict_cert, int lstm_choice_mode, out NetworkIO outputs,
+                                      out float scale_factor)
+    {
+        outputs = new NetworkIO();
+        NetworkIO inputs = new NetworkIO();
+        if (!RecognizeLine(image_data, invert_threshold, debug, false, false, out scale_factor, inputs, outputs))
+        {
+            return false;
+        }
+        DecodeOutputs(outputs, worst_dict_cert, lstm_choice_mode);
+        return true;
+    }
+
+    // lstmrecognizer.cpp: the lines of RecognizeLine (first overload) that make search_ when it is null,
+    // clear its excludedUnichars and decode the outputs with the dictionary ratio and certainty offset.
+    internal RecodeBeamSearch DecodeOutputs(NetworkIO outputs, double worst_dict_cert, int lstm_choice_mode)
+    {
+        search_ ??= new RecodeBeamSearch(recoder_, null_char_, SimpleTextOutput(), dict_);
+        search_.excludedUnichars.Clear();
+        search_.Decode(outputs, kDictRatio, kCertOffset, worst_dict_cert, GetUnicharset(), lstm_choice_mode);
+        return search_;
+    }
+
+    // The beam search of this recognizer (search_), null until the first decode.
+    internal RecodeBeamSearch? GetSearch() => search_;
 
     // lstmrecognizer.cpp: LSTMRecognizer::OutputStats. Helper computes min and mean best
     // results in the output.
@@ -612,13 +685,12 @@ internal sealed class LSTMRecognizer
 
     // lstmrecognizer.cpp: LSTMRecognizer::LabelsViaReEncode. As LabelsViaCTC except that this
     // function constructs the best path that contains only legal sequences of subcodes for
-    // CJK. The beam search is M2.6, so this throws.
+    // CJK.
     internal void LabelsViaReEncode(NetworkIO output, List<int> labels, List<int> xcoords)
     {
-        // TODO(M2.6): create search_ (RecodeBeamSearch(recoder_, null_char_, SimpleTextOutput(), dict_)) when
-        // null, search_->Decode(output, 1.0, 0.0, RecodeBeamSearch::kMinCertainty, nullptr) and
-        // search_->ExtractBestPathAsLabels(labels, xcoords).
-        throw new NotImplementedException("RecodeBeamSearch is ported in M2.6; LabelsViaReEncode needs it.");
+        search_ ??= new RecodeBeamSearch(recoder_, null_char_, SimpleTextOutput(), dict_);
+        search_.Decode(output, 1.0, 0.0, RecodeBeamSearch.kMinCertainty, null);
+        search_.ExtractBestPathAsLabels(labels, xcoords);
     }
 
     // lstmrecognizer.cpp: LSTMRecognizer::LabelsViaSimpleText. Converts the network output to
