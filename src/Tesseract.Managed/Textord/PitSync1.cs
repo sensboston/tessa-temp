@@ -158,89 +158,177 @@ internal static class PitSync1
         {
             pitch_error = (short)((pitch - 3) / 2);
         }
-        TBOX firstBox = blobs[0].bounding_box();
-        TBOX lastBox = blobs[^1].bounding_box();
-        int leftEdge = firstBox.left() + pitch_error;
-        int rightEdge = lastBox.right();
-        int minX = leftEdge - pitch + pitch_error * 2 + 1;
+        TBOX currentBox = blobs[0].bounding_box();
+        int leftEdge = currentBox.left() + pitch_error;
+        for (int i = 1; i < blobs.Count; i++)
+        {
+            currentBox = blobs[i].bounding_box();
+        }
+        int rightEdge = currentBox.right();
         int maxX = leftEdge;
+        int minX = maxX - pitch + pitch_error * 2 + 1;
         int rightMax = rightEdge + pitch - pitch_error - 1;
-        List<FPSEGPT> layer = new List<FPSEGPT>();
+        List<FPSEGPT> firstLayer = new List<FPSEGPT>();
         for (int x = minX; x <= maxX; x++)
         {
-            layer.Add(new FPSEGPT(x));
+            firstLayer.Add(new FPSEGPT(x));
         }
-        short region = 1;
-        double bestCost = double.MaxValue;
+        List<List<FPSEGPT>> lattice = new List<List<FPSEGPT>> { firstLayer };
+        int minIndex = 0;
+        short regionIndex = 1;
+        double bestCost = float.MaxValue;
         FPSEGPT? bestEnd = null;
-        int segmentLeft = minX;
-        int segmentRight = maxX;
-        int blobIndex = 0;
-        while (segmentLeft <= rightMax)
+        short bestRegionIndex = 0;
+        do
         {
-            segmentLeft += pitch - pitch_error;
-            segmentRight += pitch + pitch_error;
-            while (blobIndex < blobs.Count && blobs[blobIndex].bounding_box().right() < segmentLeft)
+            int leftBestX = -1;
+            int rightBestX = -1;
+            List<FPSEGPT> previousLayer = lattice[^1];
+            List<FPSEGPT> nextLayer = new List<FPSEGPT>();
+            minX += pitch - pitch_error;
+            maxX += pitch + pitch_error;
+            while (currentBox.right() < minX && minIndex < blobs.Count)
             {
-                blobIndex++;
+                minIndex++;
+                currentBox = blobs[minIndex % blobs.Count].bounding_box();
             }
-            List<FPSEGPT> next = new List<FPSEGPT>();
-            for (int x = segmentLeft; x <= segmentRight && x <= rightMax; x++)
+            int maxIndex = minIndex;
+            TBOX maxBox = currentBox;
+            TBOX nextBox = blobs[(maxIndex + 1) % blobs.Count].bounding_box();
+            for (int x = minX; x <= maxX && x <= rightMax; x++)
             {
-                int selected = Math.Min(blobIndex, blobs.Count - 1);
-                TBOX box = blobs[selected].bounding_box();
-                bool legal = x <= box.left() + pitch_error || x >= box.right() - pitch_error ||
-                    x >= rightEdge || (selected + 1 < blobs.Count && x >= blobs[selected + 1].bounding_box().left()) ||
-                    (x - box.left() > pitch * joined_edge && box.right() - x > pitch * joined_edge);
-                bool faking = !legal;
-                int offsetValue = 0;
-                if (x - box.left() > 0 && x - box.left() <= pitch_error)
+                while (x < rightEdge && maxIndex < blobs.Count && x > maxBox.right())
                 {
-                    offsetValue = x - box.left();
+                    maxIndex++;
+                    maxBox = nextBox;
+                    nextBox = blobs[(maxIndex + 1) % blobs.Count].bounding_box();
                 }
-                else if (box.right() - x > 0 && box.right() - x <= pitch_error)
+                bool legal = x <= maxBox.left() + pitch_error || x >= maxBox.right() - pitch_error ||
+                    x >= rightEdge || (maxIndex < blobs.Count - 1 && x >= nextBox.left()) ||
+                    (x - maxBox.left() > pitch * joined_edge && maxBox.right() - x > pitch * joined_edge);
+                short offset;
+                bool faking = false;
+                if (legal)
                 {
-                    offsetValue = box.right() - x;
+                    if (x - maxBox.left() > 0 && x - maxBox.left() <= pitch_error)
+                    {
+                        offset = (short)(x - maxBox.left());
+                    }
+                    else if (maxBox.right() - x > 0 && maxBox.right() - x <= pitch_error &&
+                             (maxIndex >= blobs.Count - 1 || x < nextBox.left()))
+                    {
+                        offset = (short)(maxBox.right() - x);
+                    }
+                    else
+                    {
+                        offset = 0;
+                    }
                 }
-                else if (faking)
+                else
                 {
-                    offsetValue = projection.pile_count(x);
+                    offset = (short)projection.pile_count(x);
+                    faking = true;
                 }
-                FPSEGPT point = new FPSEGPT(x, faking, (short)Math.Min(short.MaxValue, offsetValue),
-                    region, pitch, pitch_error, layer);
+                FPSEGPT point = new FPSEGPT(x, faking, offset, regionIndex, pitch,
+                    pitch_error, previousLayer);
                 if (point.previous() != null)
                 {
-                    next.Add(point);
-                    if (x >= rightEdge - pitch_error && point.cost_function() < bestCost)
+                    nextLayer.Add(point);
+                    if (x >= rightEdge - pitch_error)
                     {
                         point.terminal = true;
-                        bestCost = point.cost_function();
-                        bestEnd = point;
+                        if (point.cost_function() < bestCost)
+                        {
+                            bestCost = point.cost_function();
+                            bestEnd = point;
+                            bestRegionIndex = regionIndex;
+                            leftBestX = x;
+                            rightBestX = x;
+                        }
+                        else if (point.cost_function() == bestCost && rightBestX == x - 1)
+                        {
+                            rightBestX = x;
+                        }
                     }
                 }
             }
-            if (next.Count == 0)
+            if (nextLayer.Count == 0)
             {
-                break;
+                if (bestEnd != null)
+                {
+                    break;
+                }
+                nextLayer = make_illegal_segment(previousLayer, currentBox, regionIndex,
+                    pitch, pitch_error, joined_edge);
             }
-            layer = next;
-            region++;
-            if (segmentLeft > rightMax)
+            else if (rightBestX > leftBestX + 1)
             {
-                break;
+                leftBestX = (leftBestX + rightBestX + 1) / 2;
+                foreach (FPSEGPT point in nextLayer)
+                {
+                    if (point.position() == leftBestX)
+                    {
+                        bestEnd = point;
+                        break;
+                    }
+                }
             }
+            lattice.Add(nextLayer);
+            regionIndex++;
         }
-        if (bestEnd == null)
-        {
-            return 0.0;
-        }
+        while (minX < rightEdge);
+
         for (FPSEGPT? point = bestEnd; point != null; point = point.previous())
         {
             seg_list.Add(point);
         }
         seg_list.Reverse();
-        occupation_count = (short)Math.Max(0, seg_list.Count - 1);
-        double mean = seg_list[^1].sum();
-        return seg_list[^1].squares() - mean * mean / Math.Max(1, seg_list.Count - 1);
+        short bestCount = bestRegionIndex;
+        double meanSum = seg_list[^1].sum();
+        meanSum = meanSum * meanSum / bestCount;
+        return seg_list[^1].squares() - meanSum;
+    }
+
+    // pitsync1.cpp: make_illegal_segment.
+    internal static List<FPSEGPT> make_illegal_segment(IReadOnlyList<FPSEGPT> previous,
+        TBOX blob_box, short region_index, short pitch, short pitch_error, double joined_edge)
+    {
+        _ = joined_edge;
+        double bestCost = float.MaxValue;
+        int minX = 0;
+        int maxX = 0;
+        foreach (FPSEGPT point in previous)
+        {
+            if (point.cost_function() < bestCost)
+            {
+                bestCost = point.cost_function();
+                minX = point.position();
+                maxX = minX;
+            }
+            else if (point.cost_function() == bestCost)
+            {
+                maxX = point.position();
+            }
+        }
+        minX += pitch - pitch_error;
+        maxX += pitch + pitch_error;
+        List<FPSEGPT> result = new List<FPSEGPT>();
+        for (int x = minX; x <= maxX; x++)
+        {
+            int offset = x - blob_box.left();
+            if (blob_box.right() - x < offset)
+            {
+                offset = blob_box.right() - x;
+            }
+            FPSEGPT point = new FPSEGPT(x, false, (short)offset, region_index, pitch,
+                pitch_error, previous);
+            if (point.previous() != null)
+            {
+                point.faked = true;
+                point.fake_count++;
+                result.Add(point);
+            }
+        }
+        return result;
     }
 }

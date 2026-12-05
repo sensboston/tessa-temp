@@ -38,6 +38,7 @@ internal sealed class TopPitch
     private readonly DoubleParam textord_max_pitch_iqr;
     private readonly DoubleParam textord_words_default_fixed_limit;
     private readonly DoubleParam textord_words_default_fixed_space;
+    private readonly DoubleParam pitsync_joined_edge;
     private readonly DoubleParam textord_words_initial_lower;
     private readonly DoubleParam textord_words_initial_upper;
     private readonly DoubleParam textord_wordstats_smooth_factor;
@@ -65,6 +66,7 @@ internal sealed class TopPitch
         textord_max_pitch_iqr = ParamsLookup.FindDouble(globalParams, "textord_max_pitch_iqr");
         textord_words_default_fixed_limit = ParamsLookup.FindDouble(globalParams, "words_default_fixed_limit");
         textord_words_default_fixed_space = ParamsLookup.FindDouble(globalParams, "words_default_fixed_space");
+        pitsync_joined_edge = ParamsLookup.FindDouble(globalParams, "pitsync_joined_edge");
         textord_words_initial_lower = ParamsLookup.FindDouble(globalParams, "words_initial_lower");
         textord_words_initial_upper = ParamsLookup.FindDouble(globalParams, "words_initial_upper");
         textord_wordstats_smooth_factor = ParamsLookup.FindDouble(globalParams, "textord_wordstats_smooth_factor");
@@ -445,7 +447,7 @@ internal sealed class TopPitch
     {
         PithSync.check_pitch_sync3(projectionLeft, projectionRight, 0,
             (short)initialPitch, 2, projection, row.xheight * (float)textord_projection_scale.Value,
-            textord_balance_factor.Value, textord_fast_pitch_test.Value, start, end,
+            textord_balance_factor.Value, textord_fast_pitch_test.Value, pitsync_joined_edge.Value, start, end,
             out short occupation, new List<FPSEGPT>());
         spSd = 0.0f;
         midCuts = 0;

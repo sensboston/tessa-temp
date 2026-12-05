@@ -263,9 +263,15 @@ internal static class PithSync
     // pithsync.cpp: check_pitch_sync2. Candidate cuts are restricted to blob-edge windows.
     internal static double check_pitch_sync2(int projection_left, int projection_right, short pitch,
         short pitch_error, STATS projection, float projection_scale, short zero_count,
-        double balance_factor, bool fast_pitch_test, short start, short end,
-        out short occupation_count, List<FPSEGPT> seg_list)
+        double balance_factor, bool fast_pitch_test, double joined_edge, int linear_version,
+        short start, short end, out short occupation_count, List<FPSEGPT> seg_list)
     {
+        if (linear_version >= 4)
+        {
+            return check_pitch_sync3(projection_left, projection_right, zero_count, pitch,
+                pitch_error, projection, projection_scale, balance_factor, fast_pitch_test,
+                joined_edge, start, end, out occupation_count, seg_list);
+        }
         return CheckPitchSync(projection_left, projection_right, pitch, pitch_error, projection,
             projection_scale, zero_count, balance_factor, fast_pitch_test, start, end,
             out occupation_count, seg_list, true);
@@ -274,12 +280,178 @@ internal static class PithSync
     // pithsync.cpp: check_pitch_sync3. Candidate cuts are selected from projection minima.
     internal static double check_pitch_sync3(int projection_left, int projection_right, short zero_count,
         short pitch, short pitch_error, STATS projection, float projection_scale,
-        double balance_factor, bool fast_pitch_test, short start, short end,
+        double balance_factor, bool fast_pitch_test, double joined_edge, short start, short end,
         out short occupation_count, List<FPSEGPT> seg_list)
     {
-        return CheckPitchSync(projection_left, projection_right, pitch, pitch_error, projection,
-            projection_scale, zero_count, balance_factor, fast_pitch_test, start, end,
-            out occupation_count, seg_list, false);
+        seg_list.Clear();
+        end = (short)((end - start) % pitch);
+        if (pitch < 3)
+        {
+            pitch = 3;
+        }
+        if ((pitch - 3) / 2 < pitch_error)
+        {
+            pitch_error = (short)((pitch - 3) / 2);
+        }
+        short zeroOffset = (short)(pitch * joined_edge);
+        int leftEdge = projection_left;
+        while (projection.pile_count(leftEdge) == 0 && leftEdge < projection_right)
+        {
+            leftEdge++;
+        }
+        int rightEdge = projection_right;
+        while (projection.pile_count(rightEdge) == 0 && rightEdge > leftEdge)
+        {
+            rightEdge--;
+        }
+        int arrayOrigin = leftEdge - pitch;
+        FPCUTPT[] cuts = new FPCUTPT[rightEdge - leftEdge + pitch * 2 + 1];
+        for (int i = 0; i < cuts.Length; i++)
+        {
+            cuts[i] = new FPCUTPT();
+        }
+        bool[] mins = new bool[pitch_error * 2 + 1];
+        int x = arrayOrigin;
+        for (; x < leftEdge; x++)
+        {
+            cuts[x - arrayOrigin].setup(cuts, arrayOrigin, projection, zero_count, pitch, x, 0);
+        }
+        int prevZero = leftEdge - 1;
+        for (short offset = 0; offset <= pitch_error; offset++, x++)
+        {
+            cuts[x - arrayOrigin].setup(cuts, arrayOrigin, projection, zero_count, pitch, x, offset);
+        }
+        int minIndex = 0;
+        for (short offset = (short)-pitch_error; offset < pitch_error; offset++, minIndex++)
+        {
+            mins[minIndex] = projection.local_min(x + offset);
+        }
+        int nextZero = x + zeroOffset + 1;
+        for (int offset = nextZero - 1; offset >= x; offset--)
+        {
+            if (projection.pile_count(offset) <= zero_count)
+            {
+                nextZero = offset;
+                break;
+            }
+        }
+        while (x < rightEdge - pitch_error)
+        {
+            mins[minIndex] = projection.local_min(x + pitch_error);
+            minIndex++;
+            if (minIndex > pitch_error * 2)
+            {
+                minIndex = 0;
+            }
+            bool faking = false;
+            bool midCut = false;
+            int offset = 0;
+            if (projection.pile_count(x) <= zero_count)
+            {
+                prevZero = x;
+            }
+            else
+            {
+                for (offset = 1; offset <= pitch_error; offset++)
+                {
+                    if (projection.pile_count(x + offset) <= zero_count ||
+                        projection.pile_count(x - offset) <= zero_count)
+                    {
+                        break;
+                    }
+                }
+            }
+            if (offset > pitch_error)
+            {
+                if (x - prevZero > zeroOffset && nextZero - x > zeroOffset)
+                {
+                    for (offset = 0; offset <= pitch_error; offset++)
+                    {
+                        int testIndex = minIndex + pitch_error + offset;
+                        if (testIndex > pitch_error * 2) testIndex -= pitch_error * 2 + 1;
+                        if (mins[testIndex]) break;
+                        testIndex = minIndex + pitch_error - offset;
+                        if (testIndex > pitch_error * 2) testIndex -= pitch_error * 2 + 1;
+                        if (mins[testIndex]) break;
+                    }
+                }
+                if (offset > pitch_error)
+                {
+                    offset = projection.pile_count(x);
+                    faking = true;
+                }
+                else
+                {
+                    short projectionOffset = (short)(projection.pile_count(x) / projection_scale);
+                    if (projectionOffset > offset) offset = projectionOffset;
+                    midCut = true;
+                }
+            }
+            if ((start == 0 && end == 0) || !fast_pitch_test || (x - projection_left - start) % pitch <= end)
+            {
+                cuts[x - arrayOrigin].assign(cuts, arrayOrigin, x, faking, midCut,
+                    (short)offset, projection, projection_scale, zero_count, pitch, pitch_error,
+                    balance_factor, fast_pitch_test);
+            }
+            else
+            {
+                cuts[x - arrayOrigin].assign_cheap(cuts, arrayOrigin, x, faking, midCut,
+                    (short)offset, projection, projection_scale, zero_count, pitch,
+                    balance_factor, fast_pitch_test);
+            }
+            x++;
+            if (nextZero < x || nextZero == x + zeroOffset) nextZero = x + zeroOffset + 1;
+            if (projection.pile_count(x + zeroOffset) <= zero_count) nextZero = x + zeroOffset;
+        }
+        short bestFake = short.MaxValue;
+        double bestCost = int.MaxValue;
+        short bestCount = short.MaxValue;
+        int bestLeft = 0;
+        int bestRight = 0;
+        while (x < rightEdge + pitch)
+        {
+            int offset = x < rightEdge ? rightEdge - x : 0;
+            cuts[x - arrayOrigin].assign(cuts, arrayOrigin, x, false, false, (short)offset,
+                projection, projection_scale, zero_count, pitch, pitch_error, balance_factor,
+                fast_pitch_test);
+            cuts[x - arrayOrigin].terminal = true;
+            FPCUTPT candidate = cuts[x - arrayOrigin];
+            if (candidate.index() + candidate.fake_count <= bestCount + bestFake)
+            {
+                if (candidate.fake_count < bestFake ||
+                    candidate.fake_count == bestFake && candidate.cost_function() < bestCost)
+                {
+                    bestFake = candidate.fake_count;
+                    bestCost = candidate.cost_function();
+                    bestLeft = x;
+                    bestRight = x;
+                    bestCount = candidate.index();
+                }
+                else if (candidate.fake_count == bestFake && x == bestRight + 1 &&
+                         candidate.cost_function() == bestCost)
+                {
+                    bestRight = x;
+                }
+            }
+            x++;
+        }
+        FPCUTPT bestEnd = cuts[(bestLeft + bestRight) / 2 - arrayOrigin];
+        occupation_count = -1;
+        FPCUTPT? current = bestEnd;
+        while (current != null)
+        {
+            for (x = current.position() - pitch + pitch_error;
+                 x < current.position() - pitch_error && projection.pile_count(x) == 0; x++)
+            {
+            }
+            if (x < current.position() - pitch_error) occupation_count++;
+            seg_list.Add(new FPSEGPT(current));
+            current = current.previous();
+        }
+        seg_list.Reverse();
+        double meanSum = seg_list[^1].sum();
+        meanSum = meanSum * meanSum / bestCount;
+        return seg_list[^1].squares() - meanSum;
     }
 
     // pithsync.cpp: shared dynamic-programming path extraction for the two check_pitch_sync variants.

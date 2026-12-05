@@ -121,11 +121,14 @@ public sealed class TopPitchDifferentialTests
             List<FPSEGPT> sync2 = new List<FPSEGPT>();
             double score2 = PithSync.check_pitch_sync2(row.projection_left, row.projection_right,
                 12, 2, row.projection, (float)projectionScale, 0, balanceFactor, fastPitchTest,
+                ParamsLookup.FindDouble(parameters.GlobalParams, "pitsync_joined_edge").Value,
+                ParamsLookup.FindInt(parameters.GlobalParams, "pitsync_linear_version").Value,
                 0, 0, out short occupation2, sync2);
             AppendSync(lines, "SYNC2", score2, occupation2, sync2);
             List<FPSEGPT> sync3 = new List<FPSEGPT>();
             double score3 = PithSync.check_pitch_sync3(row.projection_left, row.projection_right,
                 0, 12, 2, row.projection, (float)projectionScale, balanceFactor, fastPitchTest,
+                ParamsLookup.FindDouble(parameters.GlobalParams, "pitsync_joined_edge").Value,
                 0, 0, out short occupation3, sync3);
             AppendSync(lines, "SYNC3", score3, occupation3, sync3);
             lines.Add("ENDCASE");
