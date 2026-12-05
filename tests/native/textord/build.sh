@@ -10,7 +10,7 @@ upstream="$RUNNER_TEMP/tesseract"
 test "$(git -C "$upstream" rev-parse HEAD)" = 4292f6890aa86ef64eba32090358f40f69dd6d28
 src="$upstream/src"
 
-g++ -DNDEBUG -DGRAPHICS_DISABLED -DDISABLED_LEGACY_ENGINE -O2 -ffp-contract=off \
+g++ -DNDEBUG -DGRAPHICS_DISABLED -DDISABLED_LEGACY_ENGINE -O2 -g -rdynamic -ffp-contract=off \
     -ffunction-sections -fdata-sections -fno-access-control -std=c++17 \
     -I "$RUNNER_TEMP/tess-generated" -I "$TESS_ORACLE_DIR/include/leptonica" \
     -I "$src/ccutil" -I "$src/ccstruct" -I "$src/textord" -I "$src/viewer" \

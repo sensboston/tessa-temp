@@ -31,6 +31,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <csignal>
+#include <execinfo.h>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -311,6 +313,14 @@ void run_sortflts(std::ostream &out) {
 
 #include "fpchop-cases.inc"
 
+void trace_segv(int signal_number) {
+  void *frames[48];
+  const int frame_count = backtrace(frames, 48);
+  std::cerr << "textord harness trapped SIGSEGV (" << signal_number << ")\n";
+  backtrace_symbols_fd(frames, frame_count, 2);
+  std::_Exit(128 + signal_number);
+}
+
 void run_image(std::ostream &blkocc, std::ostream &underlin, const std::string &key, Pix *pix) {
   const int width = pixGetWidth(pix);
   const int height = pixGetHeight(pix);
@@ -381,6 +391,7 @@ void run_image(std::ostream &blkocc, std::ostream &underlin, const std::string &
 } // namespace
 
 int main(int argc, char **argv) {
+  std::signal(SIGSEGV, trace_segv);
   if (argc != 3) {
     std::cerr << "usage: harness BINARIZE_DIR OUT_DIR\n";
     return 1;
