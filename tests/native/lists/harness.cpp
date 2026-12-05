@@ -74,14 +74,18 @@ static void run_scenario(std::ostream &out, int scenario) {
   std::unordered_map<Link *, int> ids;
   std::vector<Item *> detached;
   std::vector<Item *> cons_items;
+  bool need_reset = false;
   std::uint64_t state = static_cast<std::uint64_t>(scenario) + 1;
   int operations = 50 + static_cast<int>(random_next(state) % 151);
   {
     List list;
     Iterator it(&list);
     for (int step = 0; step < operations; ++step) {
-      auto choice = random_next(state) % 18;
-      if (list.empty()) {
+      auto choice = random_next(state) % 20;
+      if (need_reset) {
+        choice = 20;
+        need_reset = false;
+      } else if (list.empty()) {
         it.set_to_list(&list);
         choice %= 4;
       } else if (it.current_extracted()) {
@@ -94,6 +98,19 @@ static void run_scenario(std::ostream &out, int scenario) {
         if (choice == 14) {
           choice = 4;
         }
+      }
+      if (choice == 18 || choice == 19) {
+        Link *link = list.last->next;
+        while (link != list.last) {
+          if (Trait::id(link) % 5 > Trait::id(link->next) % 5) {
+            choice = 4;
+            break;
+          }
+          link = link->next;
+        }
+      }
+      if (choice == 19 && !std::is_same_v<Item, ForwardItem>) {
+        choice = 18;
       }
       int result = -1;
       if (choice < 4) {
@@ -137,8 +154,39 @@ static void run_scenario(std::ostream &out, int scenario) {
       } else if (choice == 16) {
         Iterator copy(it);
         it = copy;
+      } else if (choice == 17) {
+        if constexpr (Trait::cons) {
+          list.shallow_clear();
+        } else {
+          list.clear();
+        }
+      } else if (choice == 18 || choice == 19) {
+        auto *item = new Item(step + 1);
+        bool unique = (step % 2) == 0;
+        if constexpr (Trait::cons) {
+          cons_items.push_back(item);
+          result = list.add_sorted(compare_item<Item>, unique, item) ? 1 : 0;
+        } else if constexpr (std::is_same_v<Item, ForwardItem>) {
+          if (choice == 19) {
+            Item *found = list.add_sorted_and_find(compare_item<Item>, unique, item);
+            result = found->id;
+            if (found != item) {
+              delete item;
+            }
+          } else {
+            bool added = list.add_sorted(compare_item<Item>, unique, item);
+            result = added ? 1 : 0;
+            if (!added) {
+              delete item;
+            }
+          }
+        } else {
+          list.add_sorted(compare_item<Item>, item);
+          result = 1;
+        }
+        need_reset = true;
       } else {
-        it.cycled_list();
+        it.set_to_list(&list);
       }
       out << scenario << ' ' << step << ' ' << choice << ' ';
       if (list.last != nullptr) {

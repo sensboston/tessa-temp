@@ -46,6 +46,9 @@ public sealed class ListDifferentialTests
         void Backward();
         void AddToEnd(int id);
         void CloneIterator();
+        void Clear();
+        bool IsSorted();
+        int AddSorted(int id, bool unique, bool find);
         void Forward();
         void Extract();
         void MoveToFirst();
@@ -72,6 +75,30 @@ public sealed class ListDifferentialTests
         public void Sort() => it.Sort((a, b) => (a.Id % 5).CompareTo(b.Id % 5));
         public void AddToEnd(int id) => it.AddToEnd(new ForwardItem(id));
         public void CloneIterator() => it = it.Clone();
+        public void Clear() => list.Clear();
+        public bool IsSorted()
+        {
+            ForwardItem link = list.last!.next!;
+            while (link != list.last)
+            {
+                if (link.Id % 5 > link.next!.Id % 5)
+                {
+                    return false;
+                }
+                link = link.next!;
+            }
+            return true;
+        }
+
+        public int AddSorted(int id, bool unique, bool find)
+        {
+            ForwardItem item = new ForwardItem(id);
+            if (find)
+            {
+                return list.AddSortedAndFind((a, b) => (a.Id % 5).CompareTo(b.Id % 5), unique, item).Id;
+            }
+            return list.AddSorted((a, b) => (a.Id % 5).CompareTo(b.Id % 5), unique, item) ? 1 : 0;
+        }
         public void Backward() => throw new InvalidOperationException();
         public void Forward() => it.Forward();
         public void Extract() => it.Extract();
@@ -151,6 +178,27 @@ public sealed class ListDifferentialTests
         public void Sort() => it.Sort((a, b) => (a.Id % 5).CompareTo(b.Id % 5));
         public void AddToEnd(int id) => it.AddToEnd(new DoublyItem(id));
         public void CloneIterator() => it = it.Clone();
+        public void Clear() => list.Clear();
+        public bool IsSorted()
+        {
+            DoublyItem link = list.last!.next!;
+            while (link != list.last)
+            {
+                if (link.Id % 5 > link.next!.Id % 5)
+                {
+                    return false;
+                }
+                link = link.next!;
+            }
+            return true;
+        }
+
+        public int AddSorted(int id, bool unique, bool find)
+        {
+            DoublyItem item = new DoublyItem(id);
+            list.AddSorted((a, b) => (a.Id % 5).CompareTo(b.Id % 5), item);
+            return 1;
+        }
         public void Backward() => it.Backward();
         public void Forward() => it.Forward();
         public void Extract() => it.Extract();
@@ -230,6 +278,26 @@ public sealed class ListDifferentialTests
         public void Sort() => it.Sort((a, b) => (a.Id % 5).CompareTo(b.Id % 5));
         public void AddToEnd(int id) => it.AddToEnd(new ConsItem(id));
         public void CloneIterator() => it = it.Clone();
+        public void Clear() => list.ShallowClear();
+        public bool IsSorted()
+        {
+            ConsList<ConsItem>.Link link = list.last!.next!;
+            while (link != list.last)
+            {
+                if (link.data!.Id % 5 > link.next!.data!.Id % 5)
+                {
+                    return false;
+                }
+                link = link.next!;
+            }
+            return true;
+        }
+
+        public int AddSorted(int id, bool unique, bool find)
+        {
+            ConsItem item = new ConsItem(id);
+            return list.AddSorted((a, b) => (a.Id % 5).CompareTo(b.Id % 5), unique, item) ? 1 : 0;
+        }
         public void Backward() => throw new InvalidOperationException();
         public void Forward() => it.Forward();
         public void Extract() => it.Extract();
@@ -318,12 +386,18 @@ public sealed class ListDifferentialTests
                 1 => new DoublyScenario(),
                 _ => new ConsScenario(),
             };
+            bool need_reset = false;
             ulong state = (ulong)scenario + 1;
             int operations = 50 + (int)(Next(ref state) % 151);
             for (int step = 0; step < operations; step++)
             {
-                int choice = (int)(Next(ref state) % 18);
-                if (world.Empty())
+                int choice = (int)(Next(ref state) % 20);
+                if (need_reset)
+                {
+                    choice = 20;
+                    need_reset = false;
+                }
+                else if (world.Empty())
                 {
                     world.Reset();
                     choice %= 4;
@@ -339,6 +413,14 @@ public sealed class ListDifferentialTests
                 if (choice == 14 && scenario % 3 != 1)
                 {
                     choice = 4;
+                }
+                if ((choice == 18 || choice == 19) && !world.IsSorted())
+                {
+                    choice = 4;
+                }
+                if (choice == 19 && scenario % 3 != 0)
+                {
+                    choice = 18;
                 }
                 int result = -1;
                 if (choice < 4)
@@ -381,6 +463,17 @@ public sealed class ListDifferentialTests
                             break;
                         case 16:
                             world.CloneIterator();
+                            break;
+                        case 17:
+                            world.Clear();
+                            break;
+                        case 18:
+                        case 19:
+                            result = world.AddSorted(step + 1, step % 2 == 0, choice == 19);
+                            need_reset = true;
+                            break;
+                        default:
+                            world.Reset();
                             break;
                     }
                 }
