@@ -20,6 +20,22 @@ internal sealed class StaticShape
     internal int depth;
     internal LossType loss_type;
 
+    // static_shape.h: StaticShape(): all members zero, loss_type LT_NONE.
+    internal StaticShape()
+    {
+    }
+
+    // static_shape.h: the implicit copy constructor. Upstream passes and returns shapes by
+    // value; the port copies explicitly where upstream copies.
+    internal StaticShape(StaticShape other)
+    {
+        batch = other.batch;
+        height = other.height;
+        width = other.width;
+        depth = other.depth;
+        loss_type = other.loss_type;
+    }
+
     // static_shape.h: StaticShape::SetShape.
     internal void SetShape(int batch, int height, int width, int depth)
     {
