@@ -333,7 +333,7 @@ internal sealed class ShiroRekhaSplitter
     // devanagari_processing.cpp: ShiroRekhaSplitter::GetXheightForCC. This method resolves the cc bbox to a particular
     // row and returns the row's xheight. This uses segmentation_block_list_ if available, else just returns the
     // global_xheight_ estimate currently set in the object.
-    private int GetXheightForCC(Box cc_bbox)
+    internal int GetXheightForCC(Box cc_bbox)
     {
         if (segmentation_block_list_ == null)
         {
@@ -397,7 +397,7 @@ internal sealed class ShiroRekhaSplitter
     // A horizontal projection histogram is computed for a sub-image of the input image, which extends from just
     // below the shiro-rekha down to a certain leeway. The leeway depends on the input xheight, if provided, else a
     // conservative multiplier on approximate stroke width is used (which may lead to over-splitting).
-    private void SplitWordShiroRekha(SplitStrategy split_strategy, Image pix, int xheight, int word_left, int word_top,
+    internal void SplitWordShiroRekha(SplitStrategy split_strategy, Image pix, int xheight, int word_left, int word_top,
                                      Boxa regions_to_clear)
     {
         if (split_strategy == SplitStrategy.NO_SPLIT)
