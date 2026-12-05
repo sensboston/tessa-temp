@@ -701,7 +701,7 @@ void run_traces(std::ostream &out, const std::string &key, const std::vector<BLO
       ++count;
     }
     lines.push_back("outline " + N(gs) + " " + N(count) + " " + hex64(ho));
-    BLOCK block("", false, 0, 0, 0, 0, static_cast<TDimension>(w), static_cast<TDimension>(h));
+    tesseract::BLOCK block("", false, 0, 0, 0, 0, static_cast<TDimension>(w), static_cast<TDimension>(h));
     int left = 0;
     int bottom = 0;
     Image trace = tesseract::TraceBlockOnReducedPix(&block, gs, ICOORD(0, 0), &left, &bottom);
