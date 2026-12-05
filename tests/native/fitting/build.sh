@@ -15,7 +15,7 @@ g++ -DNDEBUG -DGRAPHICS_DISABLED -DDISABLED_LEGACY_ENGINE -O2 -ffp-contract=off 
     -I "$TESS_ORACLE_DIR/include/leptonica" -I "$upstream/include" \
     tests/native/fitting/harness.cpp \
     "$src/ccstruct/linlsq.cpp" "$src/ccstruct/quadlsq.cpp" "$src/ccstruct/quspline.cpp" \
-    "$src/ccstruct/detlinefit.cpp" "$src/ccstruct/dppoint.cpp" \
+    "$src/ccstruct/detlinefit.cpp" "$src/ccstruct/dppoint.cpp" "$src/ccstruct/points.cpp" \
     "$src/textord/sortflts.cpp" \
     "$src/ccutil/params.cpp" "$src/ccutil/tprintf.cpp" "$src/ccutil/serialis.cpp" \
     "$src/ccutil/errcode.cpp" \
