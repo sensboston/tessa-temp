@@ -428,7 +428,9 @@ public sealed class CoreMathTests
             double x = Uniform(Rnd(99, i, 0), -100.0, 100.0);
             Assert.True(Ulps(CoreMath.Sin(x), Math.Sin(x)) <= 1, "sin " + x.ToString("R", CultureInfo.InvariantCulture));
             Assert.True(Ulps(CoreMath.Cos(x), Math.Cos(x)) <= 1, "cos " + x.ToString("R", CultureInfo.InvariantCulture));
-            Assert.True(Ulps(CoreMath.Tan(x), Math.Tan(x)) <= 1, "tan " + x.ToString("R", CultureInfo.InvariantCulture));
+            // The tan of the macOS libm is less accurate than 1 ulp (it is not the reference here: the bit
+            // for bit comparison with CORE-MATH is TanMatchesCoreMath); a gross error is far above 4 ulps.
+            Assert.True(Ulps(CoreMath.Tan(x), Math.Tan(x)) <= 4, "tan " +x.ToString("R", CultureInfo.InvariantCulture));
             double y = Uniform(Rnd(99, i, 1), -1000.0, 1000.0);
             double z = Uniform(Rnd(99, i, 2), -1000.0, 1000.0);
             Assert.True(Ulps(CoreMath.Atan2(y, z), Math.Atan2(y, z)) <= 1,
