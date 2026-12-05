@@ -1,9 +1,7 @@
 // Port of Tesseract 5.5.5 src/ccstruct/quspline.h and quspline.cpp: the quadratic spline (QSPLINE)
 // that ROW uses for its baseline.
 //
-// Not ported (belongs to the line fitting task M3.5, which needs QLSQ):
-// - QSPLINE::QSPLINE(int xstarts[], int segcount, int xpts[], int ypts[], int pointcount, int
-//   degree), the least squares fit constructor.
+// Added for M3.5: the least-squares fitting constructor uses QLSQ to fit each segment.
 // Not ported (never part of the recognition path):
 // - Both QSPLINE::plot overloads: ScrollView and Pix drawing.
 // - The destructor: the managed arrays are collected.
@@ -55,6 +53,68 @@ internal sealed class QSPLINE
         }
         // right edge
         xcoords[index] = xstarts[index];
+    }
+
+    // quspline.cpp: QSPLINE::QSPLINE(int xstarts[], int segcount, int xpts[], int ypts[],
+    //                                  int pointcount, int degree).
+    // Fit one quadratic per spline segment, interpolating samples at segment boundaries.
+    internal QSPLINE(int[] xstarts, int segment_count, int[] xpoints, int[] ypoints,
+                     int point_count, int degree)
+    {
+        segments = segment_count;
+        xcoords = new int[segment_count + 1];
+        int[] point_counts = new int[segment_count + 1];
+        quadratics = new QUAD_COEFFS[segment_count];
+        Array.Copy(xstarts, xcoords, segment_count + 1);
+        point_counts[0] = 0;
+        int segment = 0;
+        int point_index = 0;
+        for (; point_index < point_count; point_index++)
+        {
+            while (segment < segment_count && xpoints[point_index] >= xstarts[segment])
+            {
+                segment++;
+                point_counts[segment] = point_counts[segment - 1];
+            }
+            point_counts[segment]++;
+        }
+        while (segment < segment_count)
+        {
+            segment++;
+            point_counts[segment] = point_counts[segment - 1];
+        }
+
+        QLSQ qlsq = new QLSQ();
+        for (segment = 0; segment < segment_count; segment++)
+        {
+            qlsq.clear();
+            point_index = point_counts[segment];
+            if (point_index > 0 && xpoints[point_index] != xpoints[point_index - 1] &&
+                xpoints[point_index] != xstarts[segment])
+            {
+                int y = InterpolateY(xpoints[point_index - 1], ypoints[point_index - 1],
+                                     xpoints[point_index], ypoints[point_index], xstarts[segment]);
+                qlsq.add(xstarts[segment], y);
+            }
+            for (; point_index < point_counts[segment + 1]; point_index++)
+            {
+                qlsq.add(xpoints[point_index], ypoints[point_index]);
+            }
+            if (point_index > 0 && point_index < point_count && xpoints[point_index] != xstarts[segment + 1])
+            {
+                int y = InterpolateY(xpoints[point_index - 1], ypoints[point_index - 1],
+                                     xpoints[point_index], ypoints[point_index], xstarts[segment + 1]);
+                qlsq.add(xstarts[segment + 1], y);
+            }
+            qlsq.fit(degree);
+            quadratics[segment] = new QUAD_COEFFS(qlsq.get_a(), (float)qlsq.get_b(), (float)qlsq.get_c());
+        }
+    }
+
+    // quspline.cpp: QSPLINE approximation constructor's interpolated boundary point.
+    private static int InterpolateY(int x1, int y1, int x2, int y2, int x)
+    {
+        return unchecked(y1 + (y2 - y1) * (x - x1) / (x2 - x1));
     }
 
     // quspline.cpp: QSPLINE::QSPLINE(const QSPLINE &src), constructor to build a QSPLINE from another.

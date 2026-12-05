@@ -22,6 +22,8 @@
 //   null Pix, which Leptonica reports and ignores).
 // - SortByXMiddle returns the difference of two ints exactly as upstream.
 
+using System;
+using System.Collections.Generic;
 using Leptonica;
 using Tesseract.CCUtil;
 using C_BLOB_IT = Tesseract.CCUtil.IntrusiveForwardList<Tesseract.CCStruct.C_BLOB>.Iterator;
@@ -57,6 +59,26 @@ internal sealed class C_BLOB : IntrusiveForwardList<C_BLOB>.Link
             position_outline(outline, outlines);
         }
         CheckInverseFlagAndDirection();
+    }
+
+    // M3.5 adapter for callers that have outline fragments in a managed List. The native intrusive
+    // list constructor remains the canonical implementation of nesting and orientation handling.
+    internal C_BLOB(List<C_OUTLINE> outline_list)
+        : this(ToOutlineList(outline_list))
+    {
+    }
+
+    private static C_OUTLINE_LIST ToOutlineList(List<C_OUTLINE> outline_list)
+    {
+        ArgumentNullException.ThrowIfNull(outline_list);
+        C_OUTLINE_LIST outlines = new C_OUTLINE_LIST();
+        C_OUTLINE_IT it = new C_OUTLINE_IT(outlines);
+        foreach (C_OUTLINE outline in outline_list)
+        {
+            it.AddToEnd(outline);
+        }
+        outline_list.Clear();
+        return outlines;
     }
 
     // stepblob.cpp: C_BLOB::C_BLOB(C_OUTLINE *outline).

@@ -20,6 +20,7 @@
 //   as in C++; coordinates are the 16 bit ICOORD components.
 
 using System;
+using System.Collections.Generic;
 using Leptonica;
 using Tesseract.CCUtil;
 using C_OUTLINE_IT = Tesseract.CCUtil.IntrusiveForwardList<Tesseract.CCStruct.C_OUTLINE>.Iterator;
@@ -160,6 +161,59 @@ internal sealed class C_OUTLINE : IntrusiveForwardList<C_OUTLINE>.Link
         while (stepindex > 1 && (dirdiff == 64 || dirdiff == -64));
         stepcount = stepindex;
         AssertHost(stepcount >= 4, "stepcount >= 4");
+    }
+
+    // M3.5 convenience constructor for fixed-chop fragments described as four-connected vectors.
+    // The main chain-code constructor remains the canonical implementation for path validation,
+    // compact storage, bounding boxes, and cancellation of immediate opposing steps.
+    internal C_OUTLINE(ICOORD startpt, IReadOnlyList<ICOORD> edge_steps)
+        : this(startpt, ToDirections(edge_steps), checked((short)edge_steps.Count))
+    {
+    }
+
+    private static DIR128[] ToDirections(IReadOnlyList<ICOORD> edge_steps)
+    {
+        ArgumentNullException.ThrowIfNull(edge_steps);
+        if (edge_steps.Count < 4 || edge_steps.Count > kMaxOutlineLength)
+        {
+            throw new ArgumentOutOfRangeException(nameof(edge_steps),
+                "C_OUTLINE path length must be between four and the upstream maximum.");
+        }
+
+        DIR128[] directions = new DIR128[edge_steps.Count];
+        ICOORD displacement = default;
+        for (int index = 0; index < edge_steps.Count; index++)
+        {
+            ICOORD step = edge_steps[index];
+            int chain_code;
+            if (step.x() == -1 && step.y() == 0)
+            {
+                chain_code = 0;
+            }
+            else if (step.x() == 0 && step.y() == -1)
+            {
+                chain_code = 1;
+            }
+            else if (step.x() == 1 && step.y() == 0)
+            {
+                chain_code = 2;
+            }
+            else if (step.x() == 0 && step.y() == 1)
+            {
+                chain_code = 3;
+            }
+            else
+            {
+                throw new ArgumentException("C_OUTLINE steps must be four-connected unit edges.", nameof(edge_steps));
+            }
+            directions[index] = new DIR128((short)(chain_code << (7 - 2)));
+            displacement += step;
+        }
+        if (displacement != default)
+        {
+            throw new ArgumentException("C_OUTLINE path must return to its starting coordinate.", nameof(edge_steps));
+        }
+        return directions;
     }
 
     // coutln.cpp: C_OUTLINE::C_OUTLINE(C_OUTLINE *srcline, FCOORD rotation).

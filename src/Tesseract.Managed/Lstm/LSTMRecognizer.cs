@@ -1,21 +1,32 @@
 // Port of Tesseract 5.5.5 src/lstm/lstmrecognizer.h and src/lstm/lstmrecognizer.cpp
 // (M1.5: the loading part. The recognizer loads the network graph, the unicharset and the
-// recoder from a traineddata file; recognition is M1.8).
+// recoder from a traineddata file. M1.8: recognition down to the network outputs and the
+// decoding of labels to text).
 //
 // Ported: TrainingFlags, the default constructor, NumOutputs, NumInputs,
 // training_iteration, sample_iteration, learning_rate, OutputLossType, SimpleTextOutput,
 // IsIntMode, IntInput (with FirstWeightsAreFullyConnected), IsRecoding, IsTensorFlow,
 // EnumerateLayers, GetLayer, GetLayerLearningRate, GetNetwork (the network string),
 // GetAdamBeta, GetMomentum, GetUnicharset, GetRecoder, null_char, Load (without the
-// dictionary), DeSerialize, LoadCharsets, LoadRecoder.
+// dictionary), DeSerialize, LoadCharsets, LoadRecoder; M1.8: SetRandomSeed, scratch_space_,
+// OutputStats, RecognizeLine (the overload that returns the inputs and the outputs, with the
+// invert logic and the re-invert pass), RecognizeLine (the overload that returns words, up to
+// the outputs), LabelsFromOutputs, LabelsViaSimpleText, DecodeLabels, DecodeLabel,
+// DecodeSingleLabel.
 //
 // Not ported:
 // - LoadDictionary, GetDict and the dict_ member: the dictionary is M2.2. Load with a
 //   non-empty language is rejected until then, so that no caller silently runs without the
 //   dictionary that upstream would have loaded.
-// - RecognizeLine (both overloads), OutputStats, LabelsFromOutputs, LabelsViaReEncode,
-//   LabelsViaSimpleText, DecodeLabels, DecodeLabel, DecodeSingleLabel, SetRandomSeed,
-//   scratch_space_ and search_: M1.8 and the beam search (M2.x).
+// - search_ (RecodeBeamSearch) is M2.6. The calls of upstream that need it throw
+//   NotImplementedException: the second half of RecognizeLine(image_data, invert_threshold,
+//   debug, worst_dict_cert, line_box, words, ...) (Decode, ExtractBestPathAsWords, the
+//   lstm_choice_mode part), and LabelsViaReEncode (Decode, ExtractBestPathAsLabels).
+//   LabelsFromOutputs reaches it for every network whose output is not a simple softmax,
+//   which is every tessdata_fast and tessdata_best model of the corpus. The words parameter
+//   (PointerVector of WERD_RES) is left out of that overload because WERD_RES is not ported.
+// - The debug block at the end of RecognizeLine (LabelsFromOutputs, DisplayForward,
+//   DebugActivationPath): debug output only, GRAPHICS_DISABLED display and tprintf.
 // - Training: the constructor with a language data path prefix (ccutil_ is reduced to the
 //   unicharset), Serialize, SetIteration, ConvertToInt, ScaleLearningRate,
 //   ScaleLayerLearningRate, SetLearningRate, SetLayerLearningRate.
@@ -23,6 +34,8 @@
 //   debug_win_: GRAPHICS_DISABLED debug display.
 using System;
 using System.Collections.Generic;
+using Leptonica;
+using Tesseract.CCStruct;
 using Tesseract.CCUtil;
 
 namespace Tesseract.Lstm;
@@ -81,6 +94,14 @@ internal sealed class LSTMRecognizer
     // === NOT SERIALIZED.
     // lstmrecognizer.h: randomizer_.
     private readonly TRand randomizer_ = new TRand();
+
+    // lstmrecognizer.h: scratch_space_. Reusable scratch space for the forward pass.
+    private readonly NetworkScratch scratch_space_ = new NetworkScratch();
+
+    // lstmrecognizer.cpp: kDictRatio and kCertOffset, the arguments of the beam search of the
+    // first RecognizeLine overload (M2.6).
+    internal const double kDictRatio = 2.25;
+    internal const double kCertOffset = -0.085;
 
     // lstmrecognizer.cpp: LSTMRecognizer::LSTMRecognizer().
     internal LSTMRecognizer()
@@ -420,5 +441,301 @@ internal sealed class LSTMRecognizer
             training_flags_ |= (int)TrainingFlags.TF_COMPRESS_UNICHARSET;
         }
         return true;
+    }
+
+    // lstmrecognizer.h: SetRandomSeed. Sets the random seed from the sample_iteration_.
+    private void SetRandomSeed()
+    {
+        long seed = (long)sample_iteration_ * 0x10000001L;
+        randomizer_.set_seed(unchecked((ulong)seed));
+        randomizer_.IntRand();
+    }
+
+    // lstmrecognizer.cpp: RecognizeLine, first overload. Recognizes the line image, contained
+    // within image_data, returning the ratings matrix and matching box_word for each WERD_RES
+    // in the output. The part that needs RecodeBeamSearch (M2.6) and WERD_RES is not ported:
+    // the method runs the network and then throws.
+    internal void RecognizeLine(ImageData image_data, float invert_threshold, bool debug, double worst_dict_cert,
+                                TBOX line_box, int lstm_choice_mode, int lstm_choice_amount)
+    {
+        NetworkIO outputs = new NetworkIO();
+        NetworkIO inputs = new NetworkIO();
+        if (!RecognizeLine(image_data, invert_threshold, debug, false, false, out float scale_factor, inputs, outputs))
+        {
+            return;
+        }
+        // TODO(M2.6): create search_ (RecodeBeamSearch(recoder_, null_char_, SimpleTextOutput(), dict_)) when
+        // null, search_->excludedUnichars.clear(), search_->Decode(outputs, kDictRatio, kCertOffset,
+        // worst_dict_cert, &GetUnicharset(), lstm_choice_mode), search_->ExtractBestPathAsWords(line_box,
+        // scale_factor, debug, &GetUnicharset(), words) and the lstm_choice_mode part.
+        throw new NotImplementedException("RecodeBeamSearch is ported in M2.6; RecognizeLine stops at the outputs.");
+    }
+
+    // lstmrecognizer.cpp: LSTMRecognizer::OutputStats. Helper computes min and mean best
+    // results in the output.
+    internal void OutputStats(NetworkIO outputs, out float min_output, out float mean_output, out float sd)
+    {
+        const int kOutputScale = sbyte.MaxValue;
+        STATS stats = new STATS(0, kOutputScale);
+        for (int t = 0; t < outputs.Width(); ++t)
+        {
+            int best_label = outputs.BestLabel(t, out _);
+            if (best_label != null_char_)
+            {
+                float best_output = outputs.f(t)[best_label];
+                stats.add((int)(kOutputScale * best_output), 1);
+            }
+        }
+        // If the output is all nulls it could be that the photometric interpretation is wrong,
+        // so make it look bad, so the other way can win, even if not great.
+        if (stats.get_total() == 0)
+        {
+            min_output = 0.0f;
+            mean_output = 0.0f;
+            sd = 1.0f;
+        }
+        else
+        {
+            min_output = (float)stats.min_bucket() / kOutputScale;
+            mean_output = (float)(stats.mean() / kOutputScale);
+            sd = (float)(stats.sd() / kOutputScale);
+        }
+    }
+
+    // lstmrecognizer.cpp: RecognizeLine, second overload. Recognizes the image_data, returning
+    // the inputs and the outputs of the network and the scale factor from image to coords.
+    internal bool RecognizeLine(ImageData image_data, float invert_threshold, bool debug, bool re_invert,
+                                bool upside_down, out float scale_factor, NetworkIO inputs, NetworkIO outputs)
+    {
+        Network network = GetNetworkObject();
+        // This ensures consistent recognition results.
+        SetRandomSeed();
+        int min_width = network.XScaleFactor();
+        Pix? pix = Input.PrepareLSTMInputs(image_data, network, min_width, out scale_factor);
+        if (pix == null)
+        {
+            TessLog.TPrintf("Line cannot be recognized!!\n");
+            return false;
+        }
+        // Maximum width of image to train on.
+        int kMaxImageWidth = 128 * pix.Height;
+        if (network.IsTraining() && pix.Width > kMaxImageWidth)
+        {
+            TessLog.TPrintf("Image too large to learn!! Size = " + Network.I(pix.Width) + "x" +
+                            Network.I(pix.Height) + "\n");
+            return false;
+        }
+        if (upside_down)
+        {
+            Pix.Rotate180(pix, pix);
+        }
+        // Reduction factor from image to coords.
+        scale_factor = min_width / scale_factor;
+        inputs.int_mode = IntInput();
+        SetRandomSeed();
+        Input.PreparePixInput(network.InputShape(), pix, randomizer_, inputs);
+        network.Forward(debug, inputs, null, scratch_space_, outputs);
+        // Check for auto inversion.
+        if (invert_threshold > 0.0f)
+        {
+            OutputStats(outputs, out float pos_min, out float pos_mean, out float pos_sd);
+            if (pos_mean < invert_threshold)
+            {
+                // Run again inverted and see if it is any better.
+                NetworkIO inv_inputs = new NetworkIO();
+                NetworkIO inv_outputs = new NetworkIO();
+                inv_inputs.int_mode = IntInput();
+                SetRandomSeed();
+                Pix.Invert(pix, pix);
+                Input.PreparePixInput(network.InputShape(), pix, randomizer_, inv_inputs);
+                network.Forward(debug, inv_inputs, null, scratch_space_, inv_outputs);
+                OutputStats(inv_outputs, out float inv_min, out float inv_mean, out float inv_sd);
+                if (inv_mean > pos_mean)
+                {
+                    // Inverted did better. Use inverted data.
+                    if (debug)
+                    {
+                        TessLog.TPrintf("Inverting image: old min=" + pos_min + ", mean=" + pos_mean + ", sd=" + pos_sd +
+                                        ", inv " + inv_min + "," + inv_mean + "," + inv_sd + "\n");
+                    }
+                    outputs.Assign(inv_outputs);
+                    inputs.Assign(inv_inputs);
+                }
+                else if (re_invert)
+                {
+                    // Inverting was not an improvement, so undo and run again, so the outputs
+                    // match the best forward result.
+                    SetRandomSeed();
+                    network.Forward(debug, inputs, null, scratch_space_, outputs);
+                }
+            }
+        }
+        return true;
+    }
+
+    // lstmrecognizer.cpp: LSTMRecognizer::DecodeLabels. Converts an array of labels to utf-8,
+    // whether or not the labels are augmented with character boundaries. The result is the
+    // byte string of upstream (std::string).
+    internal byte[] DecodeLabels(List<int> labels)
+    {
+        List<byte> result = new List<byte>();
+        int end = 1;
+        for (int start = 0; start < labels.Count; start = end)
+        {
+            if (labels[start] == null_char_)
+            {
+                end = start + 1;
+            }
+            else
+            {
+                result.AddRange(DecodeLabel(labels, start, out end, null));
+            }
+        }
+        return result.ToArray();
+    }
+
+    // lstmrecognizer.cpp: LSTMRecognizer::LabelsFromOutputs. Converts the network output to a
+    // sequence of labels. Outputs labels and start xcoords of each char, and each null_char_,
+    // with an additional final xcoord for the end of the output. The conversion method is
+    // determined by internal state.
+    internal void LabelsFromOutputs(NetworkIO outputs, List<int> labels, List<int> xcoords)
+    {
+        if (SimpleTextOutput())
+        {
+            LabelsViaSimpleText(outputs, labels, xcoords);
+        }
+        else
+        {
+            LabelsViaReEncode(outputs, labels, xcoords);
+        }
+    }
+
+    // lstmrecognizer.cpp: LSTMRecognizer::LabelsViaReEncode. As LabelsViaCTC except that this
+    // function constructs the best path that contains only legal sequences of subcodes for
+    // CJK. The beam search is M2.6, so this throws.
+    internal void LabelsViaReEncode(NetworkIO output, List<int> labels, List<int> xcoords)
+    {
+        // TODO(M2.6): create search_ (RecodeBeamSearch(recoder_, null_char_, SimpleTextOutput(), dict_)) when
+        // null, search_->Decode(output, 1.0, 0.0, RecodeBeamSearch::kMinCertainty, nullptr) and
+        // search_->ExtractBestPathAsLabels(labels, xcoords).
+        throw new NotImplementedException("RecodeBeamSearch is ported in M2.6; LabelsViaReEncode needs it.");
+    }
+
+    // lstmrecognizer.cpp: LSTMRecognizer::LabelsViaSimpleText. Converts the network output to
+    // a sequence of labels, with scores, using the simple character model (each position is a
+    // char, and the null_char_ is mainly intended for tail padding.)
+    internal void LabelsViaSimpleText(NetworkIO output, List<int> labels, List<int> xcoords)
+    {
+        labels.Clear();
+        xcoords.Clear();
+        int width = output.Width();
+        for (int t = 0; t < width; ++t)
+        {
+            int label = output.BestLabel(t, out _);
+            if (label != null_char_)
+            {
+                labels.Add(label);
+                xcoords.Add(t);
+            }
+        }
+        xcoords.Add(width);
+    }
+
+    private static readonly byte[] kNullBytes = System.Text.Encoding.ASCII.GetBytes("<null>");
+    private static readonly byte[] kUndecodableBytes = System.Text.Encoding.ASCII.GetBytes("<Undecodable>");
+    private static readonly byte[] kSpaceBytes = System.Text.Encoding.ASCII.GetBytes(" ");
+    private static readonly byte[] kPartBytes = System.Text.Encoding.ASCII.GetBytes("..");
+
+    // lstmrecognizer.cpp: LSTMRecognizer::DecodeLabel. Returns a string (UTF-8 bytes)
+    // corresponding to the label starting at start. Sets end to the next start and, if
+    // decoded is not null, decoded[0] to the unichar id.
+    internal byte[] DecodeLabel(List<int> labels, int start, out int end, int[]? decoded)
+    {
+        end = start + 1;
+        if (IsRecoding())
+        {
+            // Decode labels via recoder_.
+            RecodedCharID code = new RecodedCharID();
+            if (labels[start] == null_char_)
+            {
+                if (decoded != null)
+                {
+                    code.Set(0, null_char_);
+                    decoded[0] = recoder_.DecodeUnichar(code);
+                }
+                return kNullBytes;
+            }
+            int index = start;
+            while (index < labels.Count && code.length() < RecodedCharID.kMaxCodeLen)
+            {
+                code.Set(code.length(), labels[index++]);
+                while (index < labels.Count && labels[index] == null_char_)
+                {
+                    ++index;
+                }
+                int uni_id = recoder_.DecodeUnichar(code);
+                // If the next label isn't a valid first code, then we need to continue
+                // extending even if we have a valid uni_id from this prefix.
+                if (uni_id != UNICHAR.INVALID_UNICHAR_ID &&
+                    (index == labels.Count || code.length() == RecodedCharID.kMaxCodeLen ||
+                     recoder_.IsValidFirstCode(labels[index])))
+                {
+                    end = index;
+                    if (decoded != null)
+                    {
+                        decoded[0] = uni_id;
+                    }
+                    if (uni_id == (int)SpecialUnicharCodes.UNICHAR_SPACE)
+                    {
+                        return kSpaceBytes;
+                    }
+                    return GetUnicharset().get_normed_unichar(uni_id);
+                }
+            }
+            return kUndecodableBytes;
+        }
+        else
+        {
+            if (decoded != null)
+            {
+                decoded[0] = labels[start];
+            }
+            if (labels[start] == null_char_)
+            {
+                return kNullBytes;
+            }
+            if (labels[start] == (int)SpecialUnicharCodes.UNICHAR_SPACE)
+            {
+                return kSpaceBytes;
+            }
+            return GetUnicharset().get_normed_unichar(labels[start]);
+        }
+    }
+
+    // lstmrecognizer.cpp: LSTMRecognizer::DecodeSingleLabel. Returns a string corresponding to
+    // a given single label id, falling back to a default of ".." for part of a multi-label
+    // unichar-id.
+    internal byte[] DecodeSingleLabel(int label)
+    {
+        if (label == null_char_)
+        {
+            return kNullBytes;
+        }
+        if (IsRecoding())
+        {
+            // Decode label via recoder_.
+            RecodedCharID code = new RecodedCharID();
+            code.Set(0, label);
+            label = recoder_.DecodeUnichar(code);
+            if (label == UNICHAR.INVALID_UNICHAR_ID)
+            {
+                return kPartBytes; // Part of a bigger code.
+            }
+        }
+        if (label == (int)SpecialUnicharCodes.UNICHAR_SPACE)
+        {
+            return kSpaceBytes;
+        }
+        return GetUnicharset().get_normed_unichar(label);
     }
 }
