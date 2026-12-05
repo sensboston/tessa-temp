@@ -15,14 +15,19 @@
 // The stages that the port does not have yet are redirected with ld --wrap (see build.sh):
 //   make_rows, make_single_row   run the real function when g_real is set, else stop the run
 //                                (StageReached), so that the state before the stage can be dumped;
-//   BaselineDetect (constructor) always stops the run: the state after make_rows or make_single_row;
-//   Textord::make_old_baselines  runs for real (oldbasel.cpp, milestone M3.9; the wrapper passes through).
+//   BaselineDetect (constructor) runs the real one when g_real is set (the real BaselineDetect is
+//                                ported, see BaselineDetectDifferentialTests), else stops the run;
+//   Textord::make_old_baselines  runs for real (oldbasel.cpp, milestone M3.9; the wrapper passes through);
+//   compute_fixed_pitch          always stops the run (topitch.cpp, milestone M3.11), which is where the
+//                                real TextordPage goes on after BaselineDetect for the PSMs that make words.
 //
 // For every image (the synthetic pages first, then the corpus pages) the harness runs:
 //   tp_*   the real TextordPage up to make_rows / make_single_row (dump of the blocks as they are
 //          before the stage), then the real make_rows or make_single_row on those blocks (dump of the
 //          rows, blobs and block fields afterwards); several page segmentation modes and block sets;
-//   full_* the real TextordPage with make_rows passed through, up to the BaselineDetect stop;
+//   full_* the real TextordPage with make_rows, BaselineDetect (with make_old_baselines) and the rest of
+//          the stages that are ported passed through, up to the stop at compute_fixed_pitch (the PSMs
+//          that make a single word run to the end: stage "none");
 //   st_*   make_initial_textrows, compute_page_skew and the stages of cleanup_rows_making one by one
 //          (fit_parallel_rows, delete_non_dropout_rows, expand_rows, the three assign_blobs_to_rows
 //          passes), a dump after each;
@@ -119,9 +124,21 @@ float __wrap__ZN9tesseract15make_single_rowEbPNS_8TO_BLOCKEPNS_13TO_BLOCK_LISTE(
   }
   throw StageReached{"make_single_row"};
 }
+void __real__ZN9tesseract14BaselineDetectC1EiRKNS_6FCOORDEPNS_13TO_BLOCK_LISTE(
+    void *, int, const tesseract::FCOORD *, tesseract::TO_BLOCK_LIST *);
+
 void __wrap__ZN9tesseract14BaselineDetectC1EiRKNS_6FCOORDEPNS_13TO_BLOCK_LISTE(
-    void *, int, const tesseract::FCOORD *, tesseract::TO_BLOCK_LIST *) {
+    void *self, int debug, const tesseract::FCOORD *skew, tesseract::TO_BLOCK_LIST *blocks) {
+  if (g_real) {
+    __real__ZN9tesseract14BaselineDetectC1EiRKNS_6FCOORDEPNS_13TO_BLOCK_LISTE(self, debug, skew, blocks);
+    return;
+  }
   throw StageReached{"BaselineDetect"};
+}
+void __wrap__ZN9tesseract19compute_fixed_pitchENS_6ICOORDEPNS_13TO_BLOCK_LISTEfb(tesseract::ICOORD,
+                                                                                 tesseract::TO_BLOCK_LIST *,
+                                                                                 float, bool) {
+  throw StageReached{"compute_fixed_pitch"};
 }
 void __real__ZN9tesseract7Textord18make_old_baselinesEPNS_8TO_BLOCKEf(tesseract::Textord *,
                                                                       tesseract::TO_BLOCK *, float);
@@ -661,7 +678,7 @@ struct Prep {
 };
 
 // The real TextordPage with the stages of makerow either stopping the run (pass_real false) or
-// running (pass_real true, the run stops at BaselineDetect). A prefilled set of blocks (kind not 0
+// running (pass_real true, the run stops at compute_fixed_pitch). A prefilled set of blocks (kind not 0
 // and not 1) runs find_components first, like the auto page segmentation does before.
 Prep *prepare(const Pages &pg, int kind, PageSegMode psm, bool pass_real, bool use_grey = false,
               bool half = false) {

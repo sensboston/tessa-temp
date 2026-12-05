@@ -1,4 +1,4 @@
-/* Reference harness for CoreMath.Sin, CoreMath.Cos and CoreMath.Atan2.
+/* Reference harness for CoreMath.Sin, CoreMath.Cos, CoreMath.Atan2 and CoreMath.Tan.
  *
  * Links the real CORE-MATH C sources (tests/native/coremath/core-math, commit
  * e2e6db2d8dcbef1d586b0c7f10935822d0958d3e) and writes, for sets of inputs generated from a
@@ -13,7 +13,7 @@
  *   P <index> <bits>                      the special input values, in order
  *   H <func> <set> <block> <hash>         hash of the results for inputs [256*block, 256*block+256)
  *   N <func> <set> <count>                number of inputs of the set
- *   X <func> <in bits> <out bits>         result for each special value of sin and cos
+ *   X <func> <in bits> <out bits>         result for each special value of sin, cos and tan
  *   G <func> <set> <count> <glibc mismatches> <max ulp difference> <nan differences>
  *   F vector_fit <count> <theta double differences> <float result differences>
  *     (CORE-MATH pipeline against the system libm pipeline for LLSQ::vector_fit)
@@ -43,10 +43,12 @@ typedef uint64_t u64;
 double cr_sin(double);
 double cr_cos(double);
 double cr_atan2(double, double);
+double cr_tan(double);
 
 static double (*volatile libm_sin)(double) = sin;
 static double (*volatile libm_cos)(double) = cos;
 static double (*volatile libm_atan2)(double, double) = atan2;
+static double (*volatile libm_tan)(double) = tan;
 
 #define BLOCK 256
 #define SEED 0x5EED0C0DE2026ull
@@ -100,6 +102,11 @@ static const set_t SIN_SETS[] = {
   {"bits", 1, 2000000}, {"wide4pi", 2, 2000000}, {"halfpi", 3, 1000000}, {"expsweep", 4, 1000000},
   {"special", 5, 0},
 };
+/* tan: salts 21-26. "small" is uniform in [-0.2, 0.2], the range of skew angles. */
+static const set_t TAN_SETS[] = {
+  {"bits", 21, 2000000}, {"wide4pi", 22, 1000000}, {"halfpi", 23, 1000000}, {"small", 24, 1000000},
+  {"expsweep", 25, 1000000}, {"special", 26, 0},
+};
 static const set_t ATAN2_SETS[] = {
   {"bits", 11, 2000000}, {"coord", 12, 1000000}, {"variance", 13, 1000000},
   {"llsq", 14, 1000000}, {"ratio", 15, 500000}, {"extreme", 16, 500000},
@@ -119,6 +126,12 @@ static double gen1(const set_t *s, u64 i) {
     case 3: return uniform(r, -PI / 2.0, PI / 2.0);
     case 4: return sized(r, rnd(s->salt, i, 1), 1023 - 40, 1023 + 45);
     case 5: return from_bits(SPECIAL[i]);
+    case 21: return from_bits(r);
+    case 22: return uniform(r, -4.0 * PI, 4.0 * PI);
+    case 23: return uniform(r, -PI / 2.0, PI / 2.0);
+    case 24: return uniform(r, -0.2, 0.2);
+    case 25: return sized(r, rnd(s->salt, i, 1), 1023 - 40, 1023 + 45);
+    case 26: return from_bits(SPECIAL[i]);
   }
   abort();
 }
@@ -263,14 +276,14 @@ static void gcount(gstat_t *g, double a, double b) {
   }
 }
 
-static double call1(int fn, double x) { return fn == 0 ? cr_sin(x) : cr_cos(x); }
-static double libm1(int fn, double x) { return fn == 0 ? libm_sin(x) : libm_cos(x); }
+static double call1(int fn, double x) { return fn == 0 ? cr_sin(x) : fn == 1 ? cr_cos(x) : cr_tan(x); }
+static double libm1(int fn, double x) { return fn == 0 ? libm_sin(x) : fn == 1 ? libm_cos(x) : libm_tan(x); }
 
-static u64 set_count1(const set_t *s) { return s->salt == 5 ? NSPECIAL : s->count; }
+static u64 set_count1(const set_t *s) { return (s->salt == 5 || s->salt == 26) ? NSPECIAL : s->count; }
 static u64 set_count2(const set_t *s) { return s->salt == 17 ? NSPECIAL * NSPECIAL : s->count; }
 
 static void run_set1(FILE *f, int fn, const set_t *s) {
-  const char *name = fn == 0 ? "sin" : "cos";
+  const char *name = fn == 0 ? "sin" : fn == 1 ? "cos" : "tan";
   u64 count = set_count1(s);
   gstat_t g = {0, 0, 0, 0};
   u64 h = 0;
@@ -280,7 +293,7 @@ static void run_set1(FILE *f, int fn, const set_t *s) {
     double r = call1(fn, x);
     h = fnv(h, canon(r));
     gcount(&g, r, libm1(fn, x));
-    if (s->salt == 5) fprintf(f, "X %s %016" PRIx64 " %016" PRIx64 "\n", name, to_bits(x), canon(r));
+    if (s->salt == 5 || s->salt == 26) fprintf(f, "X %s %016" PRIx64 " %016" PRIx64 "\n", name, to_bits(x), canon(r));
     if (i % BLOCK == BLOCK - 1 || i == count - 1)
       fprintf(f, "H %s %s %" PRIu64 " %016" PRIx64 "\n", name, s->name, i / BLOCK, h);
   }
@@ -342,9 +355,11 @@ static int dump(const char *fn, const char *set, u64 block) {
       return 0;
     }
   } else {
-    int f = strcmp(fn, "sin") == 0 ? 0 : 1;
-    for (size_t k = 0; k < sizeof(SIN_SETS) / sizeof(SIN_SETS[0]); ++k) {
-      const set_t *s = &SIN_SETS[k];
+    int f = strcmp(fn, "sin") == 0 ? 0 : strcmp(fn, "cos") == 0 ? 1 : 2;
+    const set_t *sets = f == 2 ? TAN_SETS : SIN_SETS;
+    size_t nsets = f == 2 ? sizeof(TAN_SETS) / sizeof(TAN_SETS[0]) : sizeof(SIN_SETS) / sizeof(SIN_SETS[0]);
+    for (size_t k = 0; k < nsets; ++k) {
+      const set_t *s = &sets[k];
       if (strcmp(s->name, set)) continue;
       u64 count = set_count1(s);
       for (u64 i = block * BLOCK; i < (block + 1) * BLOCK && i < count; ++i) {
@@ -379,6 +394,7 @@ int main(int argc, char **argv) {
   for (u64 i = 0; i < NSPECIAL; ++i) fprintf(f, "P %" PRIu64 " %016" PRIx64 "\n", i, SPECIAL[i]);
   for (int fn = 0; fn < 2; ++fn)
     for (size_t k = 0; k < sizeof(SIN_SETS) / sizeof(SIN_SETS[0]); ++k) run_set1(f, fn, &SIN_SETS[k]);
+  for (size_t k = 0; k < sizeof(TAN_SETS) / sizeof(TAN_SETS[0]); ++k) run_set1(f, 2, &TAN_SETS[k]);
   for (size_t k = 0; k < sizeof(ATAN2_SETS) / sizeof(ATAN2_SETS[0]); ++k) run_set2(f, &ATAN2_SETS[k]);
   run_vector_fit(f);
   fclose(f);

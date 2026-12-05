@@ -23,7 +23,7 @@
 //    the rows. It is skipped with a message while SegmentPage throws NotImplementedException (RealPageLayoutFact) and
 //    starts by itself when those stages land.
 //
-// The Devanagari split strategies are set to NO_SPLIT on both sides (the splitter is M3.14).
+// The Devanagari split strategies are the ones of the language config on both sides.
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -328,8 +328,6 @@ public sealed class BaseApiReferenceTests
         var variables = new List<KeyValuePair<string, string>>
         {
             new KeyValuePair<string, string>("dotproduct", "generic"),
-            new KeyValuePair<string, string>("ocr_devanagari_split_strategy", "0"),
-            new KeyValuePair<string, string>("pageseg_devanagari_split_strategy", "0"),
         };
         using var api = new TessBaseApi();
         List<string> currentRows = new List<string>();
