@@ -49,9 +49,9 @@ namespace Tesseract.Tests.Textord;
 
 public sealed class MakerowDifferentialTests
 {
-    private const ulong kBasis = 14695981039346656037UL;
+    internal const ulong kBasis = 14695981039346656037UL;
 
-    private readonly ITestOutputHelper output;
+    internal readonly ITestOutputHelper output;
 
     public MakerowDifferentialTests(ITestOutputHelper output)
     {
@@ -60,9 +60,9 @@ public sealed class MakerowDifferentialTests
 
     // ---- helpers mirrored from the harness ------------------------------------------------------
 
-    private static bool full;
+    internal static bool full;
 
-    private struct Rng
+    internal struct Rng
     {
         public ulong state;
 
@@ -80,7 +80,7 @@ public sealed class MakerowDifferentialTests
         public int Range(int lo, int hi) => lo + Ri(hi - lo + 1);
     }
 
-    private static void Mix(ref ulong h, long v)
+    internal static void Mix(ref ulong h, long v)
     {
         unchecked
         {
@@ -89,20 +89,20 @@ public sealed class MakerowDifferentialTests
         }
     }
 
-    private static string Hex64(ulong v) => v.ToString("x16", CultureInfo.InvariantCulture);
+    internal static string Hex64(ulong v) => v.ToString("x16", CultureInfo.InvariantCulture);
 
-    private static string Hex32(uint v) => v.ToString("x8", CultureInfo.InvariantCulture);
+    internal static string Hex32(uint v) => v.ToString("x8", CultureInfo.InvariantCulture);
 
-    private static string N(long v) => v.ToString(CultureInfo.InvariantCulture);
+    internal static string N(long v) => v.ToString(CultureInfo.InvariantCulture);
 
-    private static string B(bool v) => v ? "1" : "0";
+    internal static string B(bool v) => v ? "1" : "0";
 
     // A float as the hex of its bits; the bits of a NaN depend on the platform, so it is just "nan".
-    private static string F(float f) => float.IsNaN(f) ? "nan" : Hex32(BitConverter.SingleToUInt32Bits(f));
+    internal static string F(float f) => float.IsNaN(f) ? "nan" : Hex32(BitConverter.SingleToUInt32Bits(f));
 
-    private static string D(double d) => double.IsNaN(d) ? "nan" : Hex64(BitConverter.DoubleToUInt64Bits(d));
+    internal static string D(double d) => double.IsNaN(d) ? "nan" : Hex64(BitConverter.DoubleToUInt64Bits(d));
 
-    private static ulong HashLines(List<string> lines)
+    internal static ulong HashLines(List<string> lines)
     {
         ulong h = kBasis;
         foreach (string s in lines)
@@ -117,7 +117,7 @@ public sealed class MakerowDifferentialTests
     }
 
     // A section: header with the count and the hash, then the lines (all, or the first 12 and last 4).
-    private static void Emit(List<string> output, string name, List<string> lines)
+    internal static void Emit(List<string> output, string name, List<string> lines)
     {
         output.Add("S " + name + " " + N(lines.Count) + " " + Hex64(HashLines(lines)));
         if (full || lines.Count <= 40)
@@ -137,24 +137,24 @@ public sealed class MakerowDifferentialTests
         }
     }
 
-    private static void Emit(List<string> output, string name, string line)
+    internal static void Emit(List<string> output, string name, string line)
     {
         Emit(output, name, new List<string> { line });
     }
 
-    private static string BoxText(TBOX b)
+    internal static string BoxText(TBOX b)
     {
         return N(b.left()) + "," + N(b.bottom()) + "," + N(b.right()) + "," + N(b.top());
     }
 
-    private static TBOX MkBox(int l, int b, int r, int t)
+    internal static TBOX MkBox(int l, int b, int r, int t)
     {
         return new TBOX((short)l, (short)b, (short)r, (short)t);
     }
 
     // ---- blobs ----------------------------------------------------------------------------------
 
-    private static void OutlineTreeHash(C_OUTLINE o, ref ulong h)
+    internal static void OutlineTreeHash(C_OUTLINE o, ref ulong h)
     {
         Mix(ref h, o.pathlength());
         Mix(ref h, o.start_pos().x());
@@ -182,7 +182,7 @@ public sealed class MakerowDifferentialTests
         }
     }
 
-    private static ulong BlobHash(C_BLOB blob)
+    internal static ulong BlobHash(C_BLOB blob)
     {
         ulong h = kBasis;
         C_OUTLINE_IT it = new C_OUTLINE_IT(blob.out_list());
@@ -194,14 +194,14 @@ public sealed class MakerowDifferentialTests
     }
 
     // The signature of a blob in a row: the box and the flags that makerow changes.
-    private static string BlobSig(BLOBNBOX b)
+    internal static string BlobSig(BLOBNBOX b)
     {
         return BoxText(b.bounding_box()) + " " + B(b.joined_to_prev()) + " " + N(b.repeated_set()) + " " +
                N((int)b.flow()) + " " + B(b.owns_cblob_) + " " +
                (b.cblob() != null ? Hex64(BlobHash(b.cblob()!)) : "-");
     }
 
-    private static List<BLOBNBOX> ListToVector(BLOBNBOX_LIST list)
+    internal static List<BLOBNBOX> ListToVector(BLOBNBOX_LIST list)
     {
         List<BLOBNBOX> v = new List<BLOBNBOX>();
         BLOBNBOX_IT it = new BLOBNBOX_IT(list);
@@ -212,7 +212,7 @@ public sealed class MakerowDifferentialTests
         return v;
     }
 
-    private static string BlobsText(BLOBNBOX_LIST list)
+    internal static string BlobsText(BLOBNBOX_LIST list)
     {
         List<string> l = new List<string>();
         foreach (BLOBNBOX b in ListToVector(list))
@@ -222,7 +222,7 @@ public sealed class MakerowDifferentialTests
         return N(l.Count) + ":" + Hex64(HashLines(l));
     }
 
-    private static string SplineText(QSPLINE q)
+    internal static string SplineText(QSPLINE q)
     {
         StringBuilder s = new StringBuilder();
         s.Append(N(q.segments));
@@ -238,7 +238,7 @@ public sealed class MakerowDifferentialTests
         return s.ToString();
     }
 
-    private static string StatsText(STATS s, int lo, int hi)
+    internal static string StatsText(STATS s, int lo, int hi)
     {
         ulong h = kBasis;
         for (int v = lo; v <= hi; ++v)
@@ -250,7 +250,7 @@ public sealed class MakerowDifferentialTests
 
     // ---- dumps of rows and blocks -----------------------------------------------------------------
 
-    private static string RowLine(TO_ROW r)
+    internal static string RowLine(TO_ROW r)
     {
         StringBuilder s = new StringBuilder();
         List<BLOBNBOX> v = ListToVector(r.blob_list());
@@ -276,7 +276,7 @@ public sealed class MakerowDifferentialTests
     }
 
     // The block: its fields, the sizes and hashes of its lists, then every row.
-    private static List<string> BlockLines(TO_BLOCK t)
+    internal static List<string> BlockLines(TO_BLOCK t)
     {
         List<string> l = new List<string>();
         int key = -1;
@@ -311,12 +311,12 @@ public sealed class MakerowDifferentialTests
         return l;
     }
 
-    private static void EmitBlock(List<string> output, string name, TO_BLOCK t)
+    internal static void EmitBlock(List<string> output, string name, TO_BLOCK t)
     {
         Emit(output, name, BlockLines(t));
     }
 
-    private static void EmitState(List<string> output, string name, TO_BLOCK_LIST tbs)
+    internal static void EmitState(List<string> output, string name, TO_BLOCK_LIST tbs)
     {
         int idx = 0;
         TO_BLOCK_IT it = new TO_BLOCK_IT(tbs);
@@ -329,7 +329,7 @@ public sealed class MakerowDifferentialTests
     // ---- grey and threshold images ------------------------------------------------------------------
 
     // A grey image of the same size as the page: 30 for black, 220 for white, plus a position pattern.
-    private static Pix MakeGrey(Pix bin)
+    internal static Pix MakeGrey(Pix bin)
     {
         int w = bin.Width;
         int h = bin.Height;
@@ -348,7 +348,7 @@ public sealed class MakerowDifferentialTests
     }
 
     // Threshold image: half the size of the page (rounded up) when scale is 2, else the same size.
-    private static Pix MakeThresholds(int w, int h, int scale)
+    internal static Pix MakeThresholds(int w, int h, int scale)
     {
         int tw = (w + scale - 1) / scale;
         int th = (h + scale - 1) / scale;
@@ -364,7 +364,7 @@ public sealed class MakerowDifferentialTests
     }
 
     // The edge strengths, directions and sub-pixel positions that ComputeEdgeOffsets stored in the outlines.
-    private static void OffsetsHash(IntrusiveForwardList<C_OUTLINE> list, ref ulong h)
+    internal static void OffsetsHash(IntrusiveForwardList<C_OUTLINE> list, ref ulong h)
     {
         C_OUTLINE_IT it = new C_OUTLINE_IT(list);
         for (it.MarkCyclePt(); !it.CycledList(); it.Forward())
@@ -384,7 +384,7 @@ public sealed class MakerowDifferentialTests
         }
     }
 
-    private static void OffsetsOfList(BLOBNBOX_LIST list, ref ulong h)
+    internal static void OffsetsOfList(BLOBNBOX_LIST list, ref ulong h)
     {
         foreach (BLOBNBOX b in ListToVector(list))
         {
@@ -397,28 +397,28 @@ public sealed class MakerowDifferentialTests
 
     // ---- parameters -------------------------------------------------------------------------------
 
-    private static readonly (string, string)[] kNoSettings = Array.Empty<(string, string)>();
+    internal static readonly (string, string)[] kNoSettings = Array.Empty<(string, string)>();
 
-    private static readonly (string, string)[] kNoOldBaselines = { ("textord_old_baselines", "0") };
+    internal static readonly (string, string)[] kNoOldBaselines = { ("textord_old_baselines", "0") };
 
-    private static readonly (string, string)[] kVar1 =
+    internal static readonly (string, string)[] kVar1 =
     {
         ("textord_old_baselines", "0"), ("textord_straight_baselines", "1"), ("textord_lms_line_trials", "3"),
     };
 
-    private static readonly (string, string)[] kVar2 =
+    internal static readonly (string, string)[] kVar2 =
     {
         ("textord_old_baselines", "0"), ("textord_parallel_baselines", "0"), ("textord_spline_medianwin", "4"),
         ("textord_spline_minblobs", "4"), ("textord_spline_shift_fraction", "0.004"),
     };
 
-    private static readonly (string, string)[] kVar3 =
+    internal static readonly (string, string)[] kVar3 =
     {
         ("textord_old_baselines", "0"), ("textord_fix_xheight_bug", "0"), ("textord_new_initial_xheight", "0"),
         ("textord_biased_skewcalc", "0"), ("textord_interpolating_skew", "0"), ("textord_single_height_mode", "1"),
     };
 
-    private static readonly (string, string)[] kVar4 =
+    internal static readonly (string, string)[] kVar4 =
     {
         ("textord_old_baselines", "0"), ("textord_min_xheight", "6"), ("textord_minxh", "0.2"),
         ("textord_xheight_mode_fraction", "0.3"), ("textord_ascheight_mode_fraction", "0.05"),
@@ -431,7 +431,7 @@ public sealed class MakerowDifferentialTests
 
     // A fresh engine of the port (upstream: CCStruct, Textord and ParamUtils::SetParam; the parameters
     // are per instance here, so nothing has to be restored).
-    private sealed class Engine
+    internal sealed class Engine
     {
         internal readonly LstmParams Params = new LstmParams();
         internal readonly CCStructBase Cc;
@@ -456,7 +456,7 @@ public sealed class MakerowDifferentialTests
 
     // ---- the image of a scenario ------------------------------------------------------------------
 
-    private sealed class Pages
+    internal sealed class Pages
     {
         internal Pix bin = null!;
         internal Image img = null!;
@@ -467,14 +467,14 @@ public sealed class MakerowDifferentialTests
         internal Pix thr_same = null!;
     }
 
-    private static BLOCK FullBlock(int w, int h)
+    internal static BLOCK FullBlock(int w, int h)
     {
         return new BLOCK("", true, 0, 0, 0, 0, (short)w, (short)h);
     }
 
     // The kind of block set: 0 one block over the page, 3 two blocks side by side, 5 a text block, an
     // image block and a block without a polygon.
-    private static void FillBlocks(BLOCK_LIST blocks, int kind, int w, int h)
+    internal static void FillBlocks(BLOCK_LIST blocks, int kind, int w, int h)
     {
         BLOCK_IT it = new BLOCK_IT(blocks);
         if (kind == 3)
@@ -499,7 +499,7 @@ public sealed class MakerowDifferentialTests
     }
 
     // The engine of a scenario and the blocks up to the first stage of makerow.
-    private sealed class Prep
+    internal sealed class Prep
     {
         internal readonly Engine E = new Engine();
         internal readonly BLOCK_LIST blocks = new BLOCK_LIST();
@@ -515,7 +515,7 @@ public sealed class MakerowDifferentialTests
     // (passReal false) or running (passReal true, the run stops at BaselineDetect). Without passReal the
     // port does by hand what TextordPage does before the stage: find_components and the edge offsets of
     // the blocks, or filter_blobs for blocks that were prefilled (kind not 0).
-    private static Prep Prepare(Pages pg, int kind, PageSegMode psm, bool passReal, bool useGrey = false,
+    internal static Prep Prepare(Pages pg, int kind, PageSegMode psm, bool passReal, bool useGrey = false,
                                 bool half = false)
     {
         Prep p = new Prep();
@@ -572,12 +572,12 @@ public sealed class MakerowDifferentialTests
         return p;
     }
 
-    private static ICOORD PageTr(Prep p)
+    internal static ICOORD PageTr(Prep p)
     {
         return new ICOORD((short)p.w, (short)p.h);
     }
 
-    private static void EmitPrep(List<string> output, string name, Prep p)
+    internal static void EmitPrep(List<string> output, string name, Prep p)
     {
         Emit(output, name, "stage " + p.stage + " " + F(p.gradient));
         EmitState(output, name, p.tbs);
@@ -586,7 +586,7 @@ public sealed class MakerowDifferentialTests
     // ---- scenarios on a page --------------------------------------------------------------------------
 
     // The state before make_rows / make_single_row, then the stage.
-    private static void RunTp(List<string> output, string name, Pages pg, int kind, PageSegMode psm,
+    internal static void RunTp(List<string> output, string name, Pages pg, int kind, PageSegMode psm,
                               (string, string)[] settings)
     {
         Prep p = Prepare(pg, kind, psm, false);
@@ -608,7 +608,7 @@ public sealed class MakerowDifferentialTests
 
     // The real TextordPage with the stages of makerow passed through; with grey and threshold images the
     // edge offsets of all the blobs are compared too.
-    private static void RunFull(List<string> output, string name, Pages pg, int kind, PageSegMode psm,
+    internal static void RunFull(List<string> output, string name, Pages pg, int kind, PageSegMode psm,
                                 bool useGrey = false, bool half = false)
     {
         Prep p = Prepare(pg, kind, psm, true, useGrey, half);
@@ -636,7 +636,7 @@ public sealed class MakerowDifferentialTests
     }
 
     // make_initial_textrows, compute_page_skew and the stages of cleanup_rows_making one by one.
-    private static void RunStaged(List<string> output, string name, Pages pg, int kind)
+    internal static void RunStaged(List<string> output, string name, Pages pg, int kind)
     {
         Prep p = Prepare(pg, kind, kind == 0 ? PageSegMode.PSM_SINGLE_BLOCK : PageSegMode.PSM_AUTO, false);
         Makerow mr = p.E.Tx.makerow;
@@ -683,7 +683,7 @@ public sealed class MakerowDifferentialTests
     }
 
     // The stages that expand_rows runs before its loop.
-    private static void RunExpandStages(List<string> output, string name, Pages pg)
+    internal static void RunExpandStages(List<string> output, string name, Pages pg)
     {
         Prep p = Prepare(pg, 0, PageSegMode.PSM_SINGLE_BLOCK, false);
         Makerow mr = p.E.Tx.makerow;
@@ -721,7 +721,7 @@ public sealed class MakerowDifferentialTests
     }
 
     // vigorous_noise_removal on the rows that make_rows made.
-    private static void RunNoise(List<string> output, string name, Pages pg)
+    internal static void RunNoise(List<string> output, string name, Pages pg)
     {
         Prep p = Prepare(pg, 0, PageSegMode.PSM_SINGLE_BLOCK, false);
         p.E.Tx.makerow.make_rows(PageTr(p), p.tbs);
@@ -737,7 +737,7 @@ public sealed class MakerowDifferentialTests
     // What BaselineDetect does to the rows of a block after make_rows. mode 0: the splines
     // (textord_old_baselines is set by the caller), mode 1: fake splines from the row lines, mode 2:
     // make_spline_rows that stops at make_old_baselines.
-    private static void RunBaseline(List<string> output, string name, Pages pg, int kind, int mode, bool heavy,
+    internal static void RunBaseline(List<string> output, string name, Pages pg, int kind, int mode, bool heavy,
                                     (string, string)[] settings)
     {
         Prep p = Prepare(pg, kind, kind == 0 ? PageSegMode.PSM_SINGLE_BLOCK : PageSegMode.PSM_AUTO, false);
@@ -802,7 +802,7 @@ public sealed class MakerowDifferentialTests
         }
     }
 
-    private static List<string> RunImage(string key, Pix bin)
+    internal static List<string> RunImage(string key, Pix bin)
     {
         List<string> output = new List<string>();
         Pages pg = new Pages();
@@ -847,7 +847,7 @@ public sealed class MakerowDifferentialTests
 
     // ---- random synthetic configurations -----------------------------------------------------------
 
-    private static BLOBNBOX MkBlob(int l, int b, int r, int t)
+    internal static BLOBNBOX MkBlob(int l, int b, int r, int t)
     {
         BLOBNBOX bb = new BLOBNBOX();
         bb.set_bounding_box(MkBox(l, b, r, t));
@@ -856,7 +856,7 @@ public sealed class MakerowDifferentialTests
 
     // A row of n blobs along a line (integer slope in thousandths), with the sizes of the blobs of a
     // text line (x-height blobs, ascenders, descenders, small and big ones, noise in y).
-    private static TO_ROW GenRow(ref Rng g, int n, int bas, int sl, int xh, int line_size, bool allow_joined, int x0)
+    internal static TO_ROW GenRow(ref Rng g, int n, int bas, int sl, int xh, int line_size, bool allow_joined, int x0)
     {
         TO_ROW? row = null;
         int x = x0;
@@ -917,7 +917,7 @@ public sealed class MakerowDifferentialTests
     }
 
     // The line of a generated row, like fit_lms_line would set it (but with chosen values).
-    private static void SetRowLine(ref Rng g, TO_ROW row, int bas, int sl)
+    internal static void SetRowLine(ref Rng g, TO_ROW row, int bas, int sl)
     {
         float m = (float)sl / 1000.0f;
         float c = (float)bas;
@@ -926,7 +926,7 @@ public sealed class MakerowDifferentialTests
         row.set_parallel_line(m, c, err);
     }
 
-    private static void SuiteHeightModes(List<string> output)
+    internal static void SuiteHeightModes(List<string> output)
     {
         Rng g = new Rng { state = 0x1001UL };
         List<string> l = new List<string>();
@@ -959,7 +959,7 @@ public sealed class MakerowDifferentialTests
         Emit(output, "hmodes", l);
     }
 
-    private static void SuiteXheightModes(List<string> output, string name, (string, string)[] settings, ulong seed)
+    internal static void SuiteXheightModes(List<string> output, string name, (string, string)[] settings, ulong seed)
     {
         Engine e = new Engine();
         e.Set(settings);
@@ -1011,7 +1011,7 @@ public sealed class MakerowDifferentialTests
     }
 
     // Row-level functions on generated rows, for several settings of the spline parameters.
-    private static void SuiteRows(List<string> output, string name, (string, string)[] settings, ulong seed,
+    internal static void SuiteRows(List<string> output, string name, (string, string)[] settings, ulong seed,
                                   bool medianwin_ok)
     {
         Engine e = new Engine();
@@ -1096,7 +1096,7 @@ public sealed class MakerowDifferentialTests
     }
 
     // correct_row_xheight and get_row_category on rows with chosen values.
-    private static void SuiteCorrect(List<string> output)
+    internal static void SuiteCorrect(List<string> output)
     {
         Engine e = new Engine();
         Makerow mr = e.Tx.makerow;
@@ -1125,7 +1125,7 @@ public sealed class MakerowDifferentialTests
     }
 
     // compute_occupation_threshold and compute_dropout_distances on random projections.
-    private static void SuiteArrays(List<string> output)
+    internal static void SuiteArrays(List<string> output)
     {
         Engine e = new Engine();
         Makerow mr = e.Tx.makerow;
@@ -1172,7 +1172,7 @@ public sealed class MakerowDifferentialTests
     }
 
     // find_best_dropout_row: rows with chosen intercepts and believability.
-    private static void SuiteDropout(List<string> output)
+    internal static void SuiteDropout(List<string> output)
     {
         Rng g = new Rng { state = 0x4004UL };
         List<string> l = new List<string>();
@@ -1211,7 +1211,7 @@ public sealed class MakerowDifferentialTests
     }
 
     // most_overlapping_row on lists of rows.
-    private static void SuiteOverlap(List<string> output)
+    internal static void SuiteOverlap(List<string> output)
     {
         Engine e = new Engine();
         Makerow mr = e.Tx.makerow;
@@ -1286,7 +1286,7 @@ public sealed class MakerowDifferentialTests
 
     // mark_repeated_chars, then compute_row_xheight (which skips the repeated sets) on rows of blobs of
     // a page with leader flags.
-    private static void SuiteRepeated(List<string> output, List<C_BLOB> pool)
+    internal static void SuiteRepeated(List<string> output, List<C_BLOB> pool)
     {
         Engine e = new Engine();
         Rng g = new Rng { state = 0x6006UL };
@@ -1353,7 +1353,7 @@ public sealed class MakerowDifferentialTests
     }
 
     // A block of generated rows (with the leftovers of the other lists).
-    private static TO_BLOCK GenBlock(ref Rng g, int nrows, int left, bool with_spacing)
+    internal static TO_BLOCK GenBlock(ref Rng g, int nrows, int left, bool with_spacing)
     {
         int right = left + 700;
         TO_BLOCK tb = new TO_BLOCK(new BLOCK("", true, 0, 0, (short)left, 0, (short)right, 500));
@@ -1420,7 +1420,7 @@ public sealed class MakerowDifferentialTests
         return tb;
     }
 
-    private static void SuiteBlocks(List<string> output)
+    internal static void SuiteBlocks(List<string> output)
     {
         Engine e = new Engine();
         e.Set(kNoOldBaselines);
@@ -1482,7 +1482,7 @@ public sealed class MakerowDifferentialTests
     }
 
     // compute_page_skew on several blocks, some of them not text.
-    private static void SuiteSkew(List<string> output)
+    internal static void SuiteSkew(List<string> output)
     {
         Rng g = new Rng { state = 0x8008UL };
         List<string> l = new List<string>();
@@ -1527,7 +1527,7 @@ public sealed class MakerowDifferentialTests
         Emit(output, "skew", l);
     }
 
-    private static List<string> RunStandalone(List<C_BLOB> pool)
+    internal static List<string> RunStandalone(List<C_BLOB> pool)
     {
         List<string> output = new List<string>();
         SuiteHeightModes(output);
@@ -1577,18 +1577,18 @@ public sealed class MakerowDifferentialTests
 
     // ---- driver -------------------------------------------------------------------------------------------
 
-    private static string? Env(string name)
+    internal static string? Env(string name)
     {
         string? value = Environment.GetEnvironmentVariable(name);
         return string.IsNullOrEmpty(value) ? null : value;
     }
 
-    private static bool IsCi()
+    internal static bool IsCi()
     {
         return string.Equals(Environment.GetEnvironmentVariable("CI"), "true", StringComparison.OrdinalIgnoreCase);
     }
 
-    private static void Compare(List<string> actual, string[] expected, ref int pos, string what)
+    internal static void Compare(List<string> actual, string[] expected, ref int pos, string what)
     {
         for (int i = 0; i < actual.Count; i++)
         {
