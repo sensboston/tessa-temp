@@ -103,7 +103,7 @@ internal static class StdAlgorithms
     private static void MedianToFirst<T, TLess>(Span<T> items, int result, int a, int b, int c, TLess less)
         where TLess : ILessThan<T>
     {
-        if (less.Invoke(items[b], items[a]))
+        if (less.Invoke(items[a], items[b]))
         {
             if (less.Invoke(items[b], items[c]))
             {
