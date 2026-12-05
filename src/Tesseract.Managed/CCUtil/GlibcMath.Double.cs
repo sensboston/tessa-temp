@@ -19,8 +19,16 @@ internal static partial class GlibcMath
     // glibc 2.39 dbl-64/s_sin.c: __cos.
     internal static double Cos(double value) => Math.Cos(value);
 
-    // glibc 2.39 sysdeps/ieee754/dbl-64/e_sqrt.c: sqrt.
-    internal static double Sqrt(double value) => Math.Sqrt(value);
+    // glibc 2.39 sysdeps/ieee754/dbl-64/e_sqrt.c: sqrt. On negative inputs, glibc's x87
+    // invalid-operation result is a negative quiet NaN; Math.Sqrt canonicalizes it to positive.
+    internal static double Sqrt(double value)
+    {
+        if (value < 0.0)
+        {
+            return BitConverter.Int64BitsToDouble(unchecked((long)0xfff8000000000000UL));
+        }
+        return Math.Sqrt(value);
+    }
 
     // glibc 2.39 sysdeps/ieee754/flt-32/e_sqrtf.c: sqrtf.
     internal static float Sqrtf(float value) => MathF.Sqrt(value);
