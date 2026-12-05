@@ -413,6 +413,35 @@ jobs:
           path: ${{ runner.temp }}/params-expected.txt
           if-no-files-found: error
           retention-days: 1
+      - name: Build thresholding image references
+        shell: bash
+        env:
+          TESS_ORACLE_DIR: ${{ github.workspace }}/artifacts/oracle
+          TESS_CORPUS_DIR: ${{ github.workspace }}/artifacts/corpus
+        run: |
+          set -euo pipefail
+          reference="$RUNNER_TEMP/binarize-reference"
+          mkdir -p "$reference"
+          for set in pages blocks; do
+            while IFS= read -r image; do
+              stem="$(basename "${image%.*}")"
+              for method in 0 1 2; do
+                output="$reference/${set}__${stem}__${method}.pnm"
+                echo "Native binarize: $set/$stem method=$method"
+                "$TESS_ORACLE_DIR/bin/tessdump" binarize \
+                  "$TESS_CORPUS_DIR/models/tessdata_fast" eng "$image" "$output" \
+                  --psm 3 -c "thresholding_method=$method"
+              done
+            done < <(find "$TESS_CORPUS_DIR/$set" -maxdepth 1 -type f | sort)
+          done
+          test "$(find "$reference" -type f -name '*.pnm' | wc -l)" -eq 45
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: binarize-reference
+          path: ${{ runner.temp }}/binarize-reference
+          if-no-files-found: error
+          retention-days: 1
       - uses: actions/upload-artifact@v4
         with:
           name: params-oracle-reference
@@ -506,6 +535,11 @@ jobs:
           name: params-oracle-reference
           path: params-oracle-reference
 
+      - uses: actions/download-artifact@v4
+        with:
+          name: binarize-reference
+          path: binarize-reference
+
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: |
@@ -529,6 +563,7 @@ jobs:
           TESS_UNICHARSET_REFERENCE: ${{ github.workspace }}/unicharset-reference
           TESS_PARAMS_EXPECTED: ${{ github.workspace }}/params-reference/params-expected.txt
           TESS_PARAMS_ORACLE_REFERENCE: ${{ github.workspace }}/params-oracle-reference
+          TESS_BINARIZE_REFERENCE: ${{ github.workspace }}/binarize-reference
           TESS_TESSDATA_REFERENCE: ${{ github.workspace }}/tessdata-reference
           TESS_ORACLE_DIR: ${{ github.workspace }}/artifacts/oracle
           TESS_CORPUS_DIR: ${{ github.workspace }}/artifacts/corpus
