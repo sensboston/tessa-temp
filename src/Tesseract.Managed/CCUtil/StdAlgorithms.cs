@@ -72,13 +72,13 @@ internal static class StdAlgorithms
         ArgumentNullException.ThrowIfNull(compare);
         // elementSize is retained for signature compatibility and does not affect ordering.
         _ = elementSize;
-        StableMergeSort(items, new ComparisonLess<T>(compare));
+        StableQSort(items, compare);
     }
 
     private static void IntroLoop<T, TLess>(Span<T> items, int first, int last, int depth, TLess less)
         where TLess : ILessThan<T>
     {
-        while (last - first > 15)
+        while (last - first > 16)
         {
             if (depth == 0)
             {
@@ -376,6 +376,52 @@ internal static class StdAlgorithms
         }
     }
 
+    private static void StableQSort<T>(Span<T> items, Comparison<T> compare)
+    {
+        if (items.Length < 2)
+        {
+            return;
+        }
+        T[] scratch = new T[items.Length];
+        QSortMergeSort(items, scratch, 0, items.Length, compare);
+    }
+
+    private static void QSortMergeSort<T>(Span<T> items, T[] scratch, int first, int last, Comparison<T> compare)
+    {
+        if (last - first <= 1)
+        {
+            return;
+        }
+        int middle = first + (last - first) / 2;
+        QSortMergeSort(items, scratch, first, middle, compare);
+        QSortMergeSort(items, scratch, middle, last, compare);
+        int left = first;
+        int right = middle;
+        int leftRemaining = middle - first;
+        int rightRemaining = last - middle;
+        int output = 0;
+        while (leftRemaining > 0 && rightRemaining > 0)
+        {
+            if (compare(items[left], items[right]) <= 0)
+            {
+                scratch[output++] = items[left++];
+                leftRemaining--;
+            }
+            else
+            {
+                scratch[output++] = items[right++];
+                rightRemaining--;
+            }
+        }
+        while (leftRemaining > 0)
+        {
+            scratch[output++] = items[left++];
+            leftRemaining--;
+        }
+        int copyCount = last - first - rightRemaining;
+        scratch.AsSpan(0, copyCount).CopyTo(items.Slice(first, copyCount));
+    }
+
     private static void Swap<T>(Span<T> items, int first, int second)
     {
         T value = items[first];
@@ -406,21 +452,6 @@ internal static class StdAlgorithms
         public bool Invoke(T first, T second)
         {
             return less(first, second);
-        }
-    }
-
-    private readonly struct ComparisonLess<T> : ILessThan<T>
-    {
-        private readonly Comparison<T> compare;
-
-        public ComparisonLess(Comparison<T> compare)
-        {
-            this.compare = compare;
-        }
-
-        public bool Invoke(T first, T second)
-        {
-            return compare(first, second) < 0;
         }
     }
 

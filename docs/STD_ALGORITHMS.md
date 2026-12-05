@@ -88,11 +88,17 @@ element `i` in increasing order, if `items[i]` precedes the heap root, call
 neither value strictly precedes the other retain their input order. Any correct stable
 algorithm has the same observable result; a merge sort using one temporary buffer is suitable.
 
-For the reference libc, `QSort(items, elementSize, compare)` produces the stable ordering
-induced by `compare(a, b) < 0`. Its allocation-failure-only fallback is outside the managed
-contract. Implement this as a stable merge sort with one temporary buffer. Keep
-`elementSize` in the public signature for compatibility; it does not affect the result and
-is intentionally unused.
+For the reference libc, `QSort(items, elementSize, compare)` uses a stable top-down merge
+sort with one shared scratch buffer. Split each range at `first + (last - first) / 2`, sort
+the left half and then the right half, and merge them. At each merge step compare the left
+head with the right head exactly once: when `compare(left, right) <= 0`, write the left head
+to scratch; otherwise write the right head. Continue until one half is empty, then append any
+remaining left items to scratch. Copy the produced prefix back to the range; any unconsumed
+right suffix is already in place. Do not use small-run insertion sorting, pre-checks, or other
+comparison shortcuts. This fixed merge order also defines behavior for comparison routines
+that do not form a strict weak ordering. The allocation-failure-only libc fallback is outside
+the managed contract. Keep `elementSize` in the public signature for compatibility; it does
+not affect the result and is intentionally unused.
 
 ## Call-site review: possible equal keys
 
