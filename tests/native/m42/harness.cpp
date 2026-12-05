@@ -496,7 +496,8 @@ void run_int_grids(std::ostream &out, const std::string &key, BLOBNBOX_LIST *lis
       lines.push_back("rect " + box_text(rect) + " zero " + B(counts->AnyZeroInRect(rect)) +
                       " over " + N(t1) + " " + B(counts->RectMostlyOverThreshold(rect, t1)));
     }
-    static const float kAngles[2][2] = {{0.8f, 0.6f}, {0.6f, -0.8f}};
+    // IntGrid::Rotate needs a multiple of 90 degrees: +90 and -90.
+    static const float kAngles[2][2] = {{0.0f, 1.0f}, {0.0f, -1.0f}};
     for (int a = 0; a < 2; ++a) {
       IntGrid rot(gs, ICOORD(0, 0), ICOORD(static_cast<TDimension>(w), static_cast<TDimension>(h)));
       for (int y = 0; y < gh; ++y) {

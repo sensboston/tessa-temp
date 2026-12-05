@@ -486,7 +486,8 @@ public sealed class BBGridBlobGridAlignedBlobTests
                 lines.Add("rect " + BoxText(rect) + " zero " + B(counts.AnyZeroInRect(rect)) +
                           " over " + N(t1) + " " + B(counts.RectMostlyOverThreshold(rect, t1)));
             }
-            float[,] angles = { { 0.8f, 0.6f }, { 0.6f, -0.8f } };
+            // IntGrid::Rotate needs a multiple of 90 degrees: +90 and -90.
+            float[,] angles = { { 0.0f, 1.0f }, { 0.0f, -1.0f } };
             for (int a = 0; a < 2; a++)
             {
                 IntGrid rot = new IntGrid(gs, new ICOORD(0, 0), new ICOORD((short)w, (short)h));
