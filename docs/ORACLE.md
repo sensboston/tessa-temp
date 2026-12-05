@@ -13,7 +13,7 @@ pinned upstream commits. Tests use it as the reference for the managed port
 | Release tag | `oracle-5.5.5-r1` |
 | Archive | `oracle-linux-x64.tar.gz` with `bin/`, `lib/`, `include/` |
 
-Binaries: `tesseract`, `combine_tessdata`, `dawg2wordlist`.
+Binaries: `tesseract`, `combine_tessdata`, `dawg2wordlist`, `wordlist2dawg`. `wordlist2dawg` is built because the upstream install rules include it whenever training tools are enabled.
 Libraries: `libtesseract`, `libleptonica` (and `libcommon_training` for the
 training tools). Headers: `include/tesseract/`, `include/leptonica/`.
 Versions and commits are pinned in `oracle/versions.env`.

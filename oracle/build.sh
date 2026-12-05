@@ -172,8 +172,9 @@ ls "$PREFIX"/lib/libtesseract.so* >/dev/null 2>&1 || die "libtesseract.so missin
 log "Packing $ARCHIVE"
 rm -f "$ARCHIVE"
 tar -czf "$ARCHIVE" -C "$PREFIX" bin lib include
-log "Archive contents:"
-tar -tzf "$ARCHIVE" | head -50
+log "Archive contents (first 50 entries):"
+tar -tzf "$ARCHIVE" > "$WORK_DIR/archive-contents.txt"
+head -50 "$WORK_DIR/archive-contents.txt"
 SIZE="$(stat -c %s "$ARCHIVE" 2>/dev/null || stat -f %z "$ARCHIVE")"
 SHA="$(sha256sum "$ARCHIVE" 2>/dev/null | cut -d ' ' -f 1 || shasum -a 256 "$ARCHIVE" | cut -d ' ' -f 1)"
 log "Archive size: $SIZE bytes"
