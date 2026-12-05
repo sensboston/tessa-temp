@@ -217,8 +217,10 @@ This section decides what "same result as native" means.
   substitute: it is `expf` from the Microsoft CRT on Windows, from Apple libm on macOS and
   from the local glibc on Linux, and the three disagree in the last bit (for example one
   softmax step gives `0x3d5b89e7` on Linux and `0x3d5b89e6` on Windows).
-  `CCUtil/GlibcMath.Expf` is therefore a line-by-line port of glibc 2.39
-  `sysdeps/ieee754/flt-32/e_expf.c` and `e_exp2f_data.c`: the 32-entry `exp2f` table,
+  `CCUtil/GlibcMath.Expf` is therefore a line-by-line port of Arm optimized-routines
+  `math/scalar/ha/expf.c` and `exp2f_data.c` (commit `414526d7a129`, MIT), which is the code of
+  glibc 2.39 `e_expf.c` (checked: identical over all 2^32 floats, see `docs/GLIBC_MATH.md`):
+  the 32-entry `exp2f` table,
   `invln2_scaled`, the three `poly_scaled` coefficients and the `shift = 0x1.8p+52` rounding
   trick, all in `double`, with `Math.FusedMultiplyAdd` at the five places where the
   `-mfma -mavx2` build of glibc fuses. Only bit-level integer and `double` operations are
@@ -233,6 +235,14 @@ This section decides what "same result as native" means.
   The port follows the FMA build, which is what ubuntu-24.04 CI and every AVX2 x64 machine
   uses. A CPU without AVX2 that runs the native reference build would differ on those two
   floats, and only there.
+- **Double `sin`, `cos` and `atan2` are CORE-MATH, not glibc.** `LLSQ::vector_fit` (and later the
+  baseline detection and the PDF renderer) call them. glibc 2.39 is not correctly rounded
+  (1 ulp errors on about 0.1% of the inputs) and its source is LGPL, so it is not ported.
+  `CCUtil/CoreMath.Sin`, `Cos` and `Atan2` are ports of the CORE-MATH functions (MIT,
+  correctly rounded, commit `e2e6db2d8dcb`), using only exact operations, so the result is
+  the same on every OS and CPU. They differ from glibc by 1 ulp on rare inputs; the float
+  results of `vector_fit` are compared with the glibc build in the fitting oracle. Details,
+  licenses and numbers: `docs/GLIBC_MATH.md`.
 - `double` vs `float` in non-LSTM code (layout, statistics) follows upstream types exactly.
   C# evaluates float expressions in float (no x87 extended precision), same as the native
   x64 build.

@@ -123,7 +123,7 @@ internal sealed class LLSQ
                            constant * (total_weight * constant - 2 * sigy);
             if (error >= 0.0)
             {
-                return GlibcMath.Sqrt(error / total_weight);
+                return IeeeMath.Sqrt(error / total_weight);
             }
             return 0.0;
         }
@@ -140,7 +140,7 @@ internal sealed class LLSQ
             double var_product = x_variance() * y_variance();
             if (var_product > 0.0)
             {
-                r = covar / GlibcMath.Sqrt(var_product);
+                r = covar / IeeeMath.Sqrt(var_product);
             }
         }
         return r;
@@ -161,7 +161,7 @@ internal sealed class LLSQ
     {
         FCOORD perpendicular = !direction;
         perpendicular.normalise();
-        return GlibcMath.Sqrt(x_variance() * perpendicular.x() * perpendicular.x() +
+        return IeeeMath.Sqrt(x_variance() * perpendicular.x() * perpendicular.x() +
                               2 * covariance() * perpendicular.x() * perpendicular.y() +
                               y_variance() * perpendicular.y() * perpendicular.y());
     }
@@ -172,8 +172,8 @@ internal sealed class LLSQ
         double x_var = x_variance();
         double y_var = y_variance();
         double covar = covariance();
-        double theta = 0.5 * GlibcMath.Atan2(2.0 * covar, x_var - y_var);
-        return new FCOORD((float)GlibcMath.Cos(theta), (float)GlibcMath.Sin(theta));
+        double theta = 0.5 * CoreMath.Atan2(2.0 * covar, x_var - y_var);
+        return new FCOORD((float)CoreMath.Cos(theta), (float)CoreMath.Sin(theta));
     }
 
     // linlsq.h: LLSQ::covariance.
