@@ -524,11 +524,23 @@ internal static class PithSync
                     for (offset = 0; offset <= pitch_error; offset++)
                     {
                         int testIndex = minIndex + pitch_error + offset;
-                        if (testIndex > pitch_error * 2) testIndex -= pitch_error * 2 + 1;
-                        if (mins[testIndex]) break;
+                        if (testIndex > pitch_error * 2)
+                        {
+                            testIndex -= pitch_error * 2 + 1;
+                        }
+                        if (mins[testIndex])
+                        {
+                            break;
+                        }
                         testIndex = minIndex + pitch_error - offset;
-                        if (testIndex > pitch_error * 2) testIndex -= pitch_error * 2 + 1;
-                        if (mins[testIndex]) break;
+                        if (testIndex > pitch_error * 2)
+                        {
+                            testIndex -= pitch_error * 2 + 1;
+                        }
+                        if (mins[testIndex])
+                        {
+                            break;
+                        }
                     }
                 }
                 if (offset > pitch_error)
@@ -539,7 +551,10 @@ internal static class PithSync
                 else
                 {
                     short projectionOffset = (short)(projection.pile_count(x) / projection_scale);
-                    if (projectionOffset > offset) offset = projectionOffset;
+                    if (projectionOffset > offset)
+                    {
+                        offset = projectionOffset;
+                    }
                     midCut = true;
                 }
             }
@@ -556,8 +571,14 @@ internal static class PithSync
                     balance_factor, fast_pitch_test);
             }
             x++;
-            if (nextZero < x || nextZero == x + zeroOffset) nextZero = x + zeroOffset + 1;
-            if (projection.pile_count(x + zeroOffset) <= zero_count) nextZero = x + zeroOffset;
+            if (nextZero < x || nextZero == x + zeroOffset)
+            {
+                nextZero = x + zeroOffset + 1;
+            }
+            if (projection.pile_count(x + zeroOffset) <= zero_count)
+            {
+                nextZero = x + zeroOffset;
+            }
         }
         short bestFake = short.MaxValue;
         double bestCost = int.MaxValue;
@@ -600,7 +621,10 @@ internal static class PithSync
                  x < current.position() - pitch_error && projection.pile_count(x) == 0; x++)
             {
             }
-            if (x < current.position() - pitch_error) occupation_count++;
+            if (x < current.position() - pitch_error)
+            {
+                occupation_count++;
+            }
             seg_list.Add(new FPSEGPT(current));
             current = current.previous();
         }

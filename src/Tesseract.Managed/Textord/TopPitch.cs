@@ -794,7 +794,10 @@ internal sealed class TopPitch
     {
         List<BLOBNBOX> result = new List<BLOBNBOX>();
         BLOBNBOX_IT it = new BLOBNBOX_IT(row.blob_list());
-        for (it.MarkCyclePt(); !it.CycledList(); it.Forward()) result.Add(it.Data());
+        for (it.MarkCyclePt(); !it.CycledList(); it.Forward())
+        {
+            result.Add(it.Data());
+        }
         return result;
     }
 }
