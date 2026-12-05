@@ -450,7 +450,8 @@ internal sealed class TopPitch
         short midCuts = 0;
         float spaceSd = 0.0f;
         float pitchSd;
-        if (textord_all_prop.Value)
+        POLY_BLOCK? polyBlock = block?.pdblk.poly_block();
+        if (textord_all_prop.Value || (polyBlock != null && !polyBlock.IsText()))
         {
             pitchSd = (float)textord_words_def_prop.Value * row.fixed_pitch;
             row.pitch_decision = PITCH_TYPE.PITCH_DEF_PROP;
