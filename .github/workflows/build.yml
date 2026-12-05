@@ -2,7 +2,7 @@ name: build
 
 # Two levels:
 # - pull requests: ubuntu, net8.0 and net10.0 (fast feedback on every commit);
-# - main and manual runs: ubuntu x net8.0, net10.0.
+# - main and manual runs: ubuntu, windows, macos x net8.0, net10.0.
 # A failed pull request job posts the errors and the failed tests as a PR comment.
 
 on:
@@ -20,26 +20,41 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  test:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04]
-        tfm: [net8.0, net10.0]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-
       - name: Build native reference
-        if: matrix.os == 'ubuntu-24.04'
         shell: bash
         run: |
           g++ --version
           ldd --version
           g++ -std=c++17 -O2 tests/native/stdalgo/harness.cpp -o /tmp/stdalgo-harness
           /tmp/stdalgo-harness "$RUNNER_TEMP/stdalgo-expected.txt"
-          echo "TESS_STDALGO_EXPECTED=$RUNNER_TEMP/stdalgo-expected.txt" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stdalgo-reference
+          path: ${{ runner.temp }}/stdalgo-expected.txt
+          if-no-files-found: error
+          retention-days: 1
+
+  test:
+    needs: reference
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ github.event_name == 'pull_request' && fromJSON('["ubuntu-24.04"]') || fromJSON('["ubuntu-24.04","windows-latest","macos-latest"]') }}
+        tfm: [net8.0, net10.0]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: stdalgo-reference
+          path: stdalgo-reference
 
       - uses: actions/setup-dotnet@v4
         with:
@@ -56,6 +71,8 @@ jobs:
 
       - name: Test (${{ matrix.tfm }})
         shell: bash
+        env:
+          TESS_STDALGO_EXPECTED: ${{ github.workspace }}/stdalgo-reference/stdalgo-expected.txt
         run: |
           set -o pipefail
           mkdir -p ci-logs
