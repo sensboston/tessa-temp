@@ -237,6 +237,17 @@ public sealed class TFileTests
         Assert.False(shortScalar.DeSerialize(out long value));
         Assert.Equal(0, value);
 
+        var empty = new TFile();
+        var emptyPath = System.IO.Path.GetTempFileName();
+        try
+        {
+            Assert.False(empty.Open(emptyPath));
+        }
+        finally
+        {
+            System.IO.File.Delete(emptyPath);
+        }
+
         var skip = new TFile();
         Assert.True(skip.Open(hugeLength));
         Assert.False(skip.DeSerializeSkip(sizeof(long)));
