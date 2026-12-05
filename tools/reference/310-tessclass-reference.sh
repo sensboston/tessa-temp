@@ -72,7 +72,7 @@ mkdir -p ci-logs
   test "$(wc -l < "$build/legacy.txt")" -gt 50
   test "$(wc -l < "$build/sources.txt")" -gt 100
 
-  flags="-DNDEBUG -O2 -ffp-contract=off -std=c++17 -DFAST_FLOAT -DGRAPHICS_DISABLED -DDISABLED_LEGACY_ENGINE -fno-access-control -ffunction-sections -fdata-sections"
+  flags="-DNDEBUG -O1 -ffp-contract=off -std=c++17 -DFAST_FLOAT -DGRAPHICS_DISABLED -DDISABLED_LEGACY_ENGINE -fno-access-control -ffunction-sections -fdata-sections"
   includes="-I $generated \
       -I $upstream/src/ccutil -I $upstream/src/ccstruct -I $upstream/src/lstm \
       -I $upstream/src/arch -I $upstream/src/viewer -I $upstream/src/dict \

@@ -24,6 +24,10 @@
 //   PV <quality> <lang> <name> <value>          one row per parameter, in the print order
 //   PVEND <quality> <lang> <count>
 //   RUN <case> <init rc> <recognize rc> <words>
+//   ROW <case> <k> <x_height,ascenders,descenders,body_size,kern,space,lmargin,rmargin,words> <baseline spline>
+//       the rows of the page (the first six numbers and the spline are what BaselineDetect and make_single_row,
+//       M3.7-M3.10, gave the row: the managed test takes them as input because they decide how PAGE_RES makes the
+//       words and how the sub-languages find the line box; the margins and the number of words come out)
 //   WORD <case> <k> <fields>
 //   DONE <cases>
 #include <algorithm>
@@ -48,6 +52,8 @@
 #include "ocrblock.h"
 #include "ocrrow.h"
 #include "pageres.h"
+#include "quadratc.h"
+#include "quspline.h"
 #include "params.h"
 #include "ratngs.h"
 #include "rejctmap.h"
@@ -114,6 +120,31 @@ static std::string Hash16(const Fnv &f) {
     char text[32];
     std::snprintf(text, sizeof(text), "%016llx", static_cast<unsigned long long>(f.hash));
     return text;
+}
+
+static std::string Bits64(double value) {
+    std::uint64_t bits;
+    std::memcpy(&bits, &value, sizeof(bits));
+    char text[32];
+    std::snprintf(text, sizeof(text), "%016llx", static_cast<unsigned long long>(bits));
+    return text;
+}
+
+// The baseline spline of a row: <segments>/<xcoords>/<a:b:c of every segment> (a is a double, b and c are floats).
+static std::string SplineText(const ROW *row) {
+    const QSPLINE &bl = row->baseline;
+    if (bl.segments == 0) {
+        return "0/-/-";
+    }
+    std::string s = N(bl.segments) + "/";
+    for (int i = 0; i <= bl.segments; ++i) {
+        s += (i ? "," : "") + N(bl.xcoords[i]);
+    }
+    s += "/";
+    for (int i = 0; i < bl.segments; ++i) {
+        s += (i ? "," : "") + Bits64(bl.quadratics[i].a) + ":" + Bits(bl.quadratics[i].b) + ":" + Bits(bl.quadratics[i].c);
+    }
+    return s;
 }
 
 static std::string BoxText(const tesseract::TBOX &b) {
@@ -396,7 +427,7 @@ int main(int argc, char **argv) {
                     r << "ROW\t" << c.id << '\t' << row_index++ << '\t' << Bits(row->x_height()) << ','
                       << Bits(row->ascenders()) << ',' << Bits(row->descenders()) << ',' << Bits(row->body_size())
                       << ',' << row->kern() << ',' << row->space() << ',' << row->lmargin() << ',' << row->rmargin()
-                      << ',' << row->word_list()->length() << '\n';
+                      << ',' << row->word_list()->length() << '\t' << SplineText(row) << '\n';
                     row_lines.push_back(r.str());
                 }
             }

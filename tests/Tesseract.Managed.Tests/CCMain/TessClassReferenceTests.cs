@@ -32,6 +32,7 @@ using Leptonica;
 using Tesseract.CCMain;
 using Tesseract.CCStruct;
 using Tesseract.CCUtil;
+using Tesseract.Textord;
 using Xunit.Abstractions;
 using C_BLOB_IT = Tesseract.CCUtil.IntrusiveForwardList<Tesseract.CCStruct.C_BLOB>.Iterator;
 using C_BLOB_LIST = Tesseract.CCUtil.IntrusiveForwardList<Tesseract.CCStruct.C_BLOB>;
@@ -259,9 +260,12 @@ public sealed class TessClassReferenceTests
                 float body_size = 0.0f;
                 short kern = 0;
                 short space = 0;
+                string spline = "0/-/-";
                 if (row_index < ExpectedRows.Count)
                 {
-                    string[] v = ExpectedRows[row_index].Split(',');
+                    string[] rowFields = ExpectedRows[row_index].Split('\t');
+                    string[] v = rowFields[3].Split(',');
+                    spline = rowFields[4];
                     x_height = HexFloat(v[0]);
                     ascenders = HexFloat(v[1]);
                     descenders = HexFloat(v[2]);
@@ -272,6 +276,8 @@ public sealed class TessClassReferenceTests
                 ++row_index;
                 var cblobs = new C_BLOB_LIST();
                 var cblob_it = new C_BLOB_IT(cblobs);
+                // BaselineBlock::BaselineBlock sorts the blobs of every row once more (baselinedetect.cpp).
+                row.blob_list().Sort(Makerow.blob_x_order);
                 var box_it = new BLOBNBOX_IT(row.blob_list());
                 for (; !box_it.Empty(); box_it.Forward())
                 {
@@ -295,8 +301,18 @@ public sealed class TessClassReferenceTests
                         }
                     }
                 }
-                ROW real_row = new ROW(1, new[] { 0, width }, new[] { 0.0, 0.0, 0.0 }, x_height, ascenders,
-                                       descenders, kern, space);
+                string[] sp = spline.Split('/');
+                int segments = int.Parse(sp[0], CultureInfo.InvariantCulture);
+                int[] xstarts = segments == 0 ? new int[1] : sp[1].Split(',').Select(v => int.Parse(v, CultureInfo.InvariantCulture)).ToArray();
+                double[] coeffs = new double[3 * segments];
+                for (int q = 0; q < segments; ++q)
+                {
+                    string[] abc = sp[2].Split(',')[q].Split(':');
+                    coeffs[3 * q] = BitConverter.Int64BitsToDouble(long.Parse(abc[0], NumberStyles.HexNumber, CultureInfo.InvariantCulture));
+                    coeffs[3 * q + 1] = HexFloat(abc[1]);
+                    coeffs[3 * q + 2] = HexFloat(abc[2]);
+                }
+                ROW real_row = new ROW(segments, xstarts, coeffs, x_height, ascenders, descenders, kern, space);
                 real_row.set_body_size(body_size);
                 var word_it = new WERD_IT(real_row.word_list());
                 var word = new WERD(cblobs, 0, null);
@@ -778,7 +794,7 @@ public sealed class TessClassReferenceTests
         bool realSegmentation = false;
         foreach (CaseRow c in cases)
         {
-            if (!filter(c))
+            if (!filter(c) || (Environment.GetEnvironmentVariable("TESS_TESSCLASS_ONLY") is { Length: > 0 } only && c.Id != only))
             {
                 continue;
             }
@@ -810,7 +826,7 @@ public sealed class TessClassReferenceTests
                 string imagePath = Path.Combine(reference, "images", c.Image);
                 Assert.True(File.Exists(imagePath), "Missing image " + imagePath);
                 api.SetImage(Pix.Read(imagePath));
-                api.ExpectedRows = expected.Rows[c.Id].Select(r => r.Split('\t')[3]).ToList();
+                api.ExpectedRows = expected.Rows[c.Id];
                 recognizeRc = api.Recognize();
                 realSegmentation |= api.RealSegmentation;
                 actualRows = DumpRows(c.Id, api.PageRes);
@@ -836,7 +852,7 @@ public sealed class TessClassReferenceTests
             }
             totals.Words += actualLines.Count;
             totals.Lines += actualLines.Count + 1;
-            if (!devanagariSplit && !expected.Rows[c.Id].SequenceEqual(actualRows))
+            if (!devanagariSplit && !expected.Rows[c.Id].Select(r => string.Join("\t", r.Split('\t').Take(4))).SequenceEqual(actualRows))
             {
                 totals.Failures.Add(label + ": rows differ: expected " + string.Join(" | ", expected.Rows[c.Id]) +
                                     " but got " + string.Join(" | ", actualRows));
