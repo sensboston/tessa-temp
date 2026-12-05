@@ -138,7 +138,7 @@ upstream. Series asserts `stack_size > 1` as upstream does, and `Parallel` runs 
 
 ### M1.6 verification
 
-- `tests/native/network/forward.cpp` (built by `tools/reference/190-network-forward-reference.sh`,
+- `tests/native/network/forward.cpp` (built by `tools/reference/200-network-forward-reference.sh`,
   published as `network-forward-reference`, `TESS_NETWORK_FORWARD_REFERENCE`) builds 67 networks
   without LSTM layers with the upstream constructors: Input, Convolve, Maxpool, Reconfig, Dropout,
   FullyConnected with all eight activations in float and int8 weights, Series of two to five
