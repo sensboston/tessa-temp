@@ -70,7 +70,7 @@ because "faster than native" means something only with the same output.
 
 Old code is removed by evidence, not by impression:
 
-- **Coverage map (M0.11).** Native Tesseract built with coverage runs the whole corpus in
+- **Coverage map (M0.12).** Native Tesseract built with coverage runs the whole corpus in
   every supported page segmentation mode. Functions and branches that never run in the
   LSTM path are not ported: the contract has a stub that throws, with a note. If real input
   reaches a stub later, it is ported then, with a test from that input.
@@ -349,4 +349,7 @@ containers without native libraries.
    upstream table as a resource? Generation must give the same bits; to be checked.
 3. Model packages on NuGet: which languages, and fast vs best.
 4. PDF renderer: upstream embeds a glyphless font (`pdf_ttf.h`); port as is (later milestone).
-5. Exact list of `std::sort` calls with possible ties in textord and ccstruct (M0 inventory).
+5. Sorting: `std::sort`, `std::nth_element` and `qsort` are not stable, so the order of equal
+   elements depends on the C++ library. The oracle is built on ubuntu-24.04 (GCC 13, glibc 2.39);
+   the port reproduces exactly these algorithms (M0.5). Native Tesseract built with another
+   library (MSVC, libc++) may itself differ on ties.
