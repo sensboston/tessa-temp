@@ -374,6 +374,7 @@ public sealed class ListDifferentialTests
         void Mark(int index);
         bool Cycled(int index);
         void Exchange(int first, int second);
+        void CopyIterator(int source, int destination);
         void AddBefore(int index, int source);
         void AddAfter(int index, int source);
         void Sublist();
@@ -406,10 +407,11 @@ public sealed class ListDifferentialTests
         public void Mark(int index) => its[index].MarkCyclePt();
         public bool Cycled(int index) => its[index].CycledList();
         public void Exchange(int first, int second) => its[first].Exchange(its[second]);
+        public void CopyIterator(int source, int destination) => its[destination] = its[source].Clone();
         public void AddBefore(int index, int source) => its[index].AddListBefore(lists[source]);
         public void AddAfter(int index, int source) => its[index].AddListAfter(lists[source]);
         public void Sublist() => lists[1].AssignToSublist(its[0], its[1]);
-        public void DeepCopy() => lists[0].DeepCopy(lists[1], item => new ForwardItem(item.Id));
+        public void DeepCopy() => lists[0].DeepCopy(lists[1], item => new ForwardItem(item.Id + 10000));
         public void SortSource() => throw new InvalidOperationException();
         public void Subtract() => throw new InvalidOperationException();
         public void ShallowCopy() => lists[2].ShallowCopy(lists[1]);
@@ -474,10 +476,11 @@ public sealed class ListDifferentialTests
         public void Mark(int index) => its[index].MarkCyclePt();
         public bool Cycled(int index) => its[index].CycledList();
         public void Exchange(int first, int second) => its[first].Exchange(its[second]);
+        public void CopyIterator(int source, int destination) => its[destination] = its[source].Clone();
         public void AddBefore(int index, int source) => its[index].AddListBefore(lists[source]);
         public void AddAfter(int index, int source) => its[index].AddListAfter(lists[source]);
         public void Sublist() => throw new InvalidOperationException();
-        public void DeepCopy() => lists[1].DeepCopy(lists[0], item => new DoublyItem(item.Id));
+        public void DeepCopy() => lists[1].DeepCopy(lists[0], item => new DoublyItem(item.Id + 10000));
         public void SortSource() => throw new InvalidOperationException();
         public void Subtract() => throw new InvalidOperationException();
         public void ShallowCopy() => lists[2].ShallowCopy(lists[1]);
@@ -542,6 +545,7 @@ public sealed class ListDifferentialTests
         public void Mark(int index) => its[index].MarkCyclePt();
         public bool Cycled(int index) => its[index].CycledList();
         public void Exchange(int first, int second) => its[first].Exchange(its[second]);
+        public void CopyIterator(int source, int destination) => its[destination] = its[source].Clone();
         public void AddBefore(int index, int source) => its[index].AddListBefore(lists[source]);
         public void AddAfter(int index, int source) => its[index].AddListAfter(lists[source]);
         public void Sublist() => lists[1].AssignToSublist(its[0], its[1]);
@@ -714,8 +718,8 @@ public sealed class ListDifferentialTests
         Check("after1");
         world.Reset(0, 0);
         Check("reset0");
-        world.Reset(1, 0);
-        Check("reset1");
+        world.CopyIterator(0, 1);
+        Check("copy0to1");
         world.Forward(1);
         Check("forward1");
         world.Forward(1);

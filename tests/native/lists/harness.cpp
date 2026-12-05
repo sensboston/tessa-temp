@@ -255,7 +255,7 @@ static void run_scenario(std::ostream &out, int scenario) {
 
 template<typename Item>
 static Item *copy_item(const Item *item) {
-  return new Item(item->id);
+  return new Item(item->id + 10000);
 }
 
 // Directed multi-list scenarios. Each step is followed by a snapshot of all lists and iterators.
@@ -382,8 +382,8 @@ static void run_multi(std::ostream &out, int scenario) {
     snapshot("after1");
     first.set_to_list(&lists[0]);
     snapshot("reset0");
-    second.set_to_list(&lists[0]);
-    snapshot("reset1");
+    second = first;
+    snapshot("copy0to1");
     second.forward();
     snapshot("forward1");
     second.forward();
