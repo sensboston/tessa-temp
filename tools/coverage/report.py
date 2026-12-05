@@ -142,7 +142,7 @@ def main():
     emit(f'| **Total** | **{ft}** | **{fh}** | **{ft-fh}** | **{lt}** | **{lh}** | **{lt-lh}** |')
     summary_start = out.index('| Directory | Functions total | Hit | Unhit | Lines total | Hit | Unhit |')
     summary_table = '\n'.join(out[summary_start:])
-    emit('\nFunction counts use GCC mangled names and source ranges, merging the same instantiation across objects. Line counts are gcovr executable lines, merged per source file. GCC function line ownership supplies the partial-function ratio; lines without function attribution do not enter that ratio. Function ranges are GCC source start and end lines, inclusive. Compiler-generated and template functions may share ranges. Branch data are retained in `gcovr.json`.')
+    emit('\nFunction counts use GCC mangled names and source ranges, merging the same instantiation across objects. Line counts are gcovr executable lines, merged per source file. GCC function line ownership supplies the partial-function ratio; lines without function attribution do not enter that ratio. Function ranges are GCC source start and end lines, inclusive. Compiler-generated and template functions may share ranges. Unexecuted branch counts per source line are listed below; these include compiler-generated branches. Full branch data are retained in `gcovr.json`.')
     missing = sorted(allowed - set(files))
     emit('\n### Listed but not instrumented in this build\n')
     emit('These files have no gcovr record; they are not counted as zero coverage (for example non-x64 kernels and unused headers).\n')
@@ -168,7 +168,11 @@ def main():
     for path, file in sorted(files.items()):
         lines = file['lines']; hit = sum(line['count'] > 0 for line in lines)
         emit(f'### `{safe(path)}`\n')
-        emit(f'Lines: {hit}/{len(lines)} ({100*hit/len(lines) if lines else 0:.1f}%). Unexecuted functions:')
+        emit(f'Lines: {hit}/{len(lines)} ({100*hit/len(lines) if lines else 0:.1f}%).')
+        branches = [(line['line_number'], sum(b['count'] == 0 for b in line.get('branches', [])), len(line.get('branches', []))) for line in lines]
+        missing_branches = [(n, misses, total) for n, misses, total in branches if misses]
+        emit('\nUnexecuted branches (line: unhit/total): ' + (', '.join(f'{n}: {misses}/{total}' for n, misses, total in missing_branches) or 'None.') + '\n')
+        emit('Unexecuted functions:')
         misses = sorted((f for f in byfile[path] if not f[3]), key=lambda f: (f[0], f[1], f[2]))
         if not misses: emit('\nNone.\n'); continue
         emit('\n| Lines | Function |\n|---:|---|')

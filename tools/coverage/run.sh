@@ -71,8 +71,13 @@ for format in txt tsv hocr alto page pdf lstmbox wordstrbox; do
   run pages/phototest.tif fast eng 3 "renderer-$format" "$CONFIG/$format"
 done
 EXPECTED=(txt tsv hocr xml page.xml pdf box)
-for psm in 3 4 6 7 8 10 11 13; do
-  for image in "${images[@]}"; do
+psms=(3 4 6 7 8 10 11 13)
+# Rotate PSMs across images in each round. An exhausted budget then leaves
+# a broader sample than running the whole corpus for one PSM at a time.
+for round in "${!psms[@]}"; do
+  for index in "${!images[@]}"; do
+    image="${images[$index]}"
+    psm="${psms[$(((round + index) % ${#psms[@]}))]}"
     case "$image" in
       */arabic.tif) langs=(eng ara) ;;
       */devatest.png|*/raaj.tif) langs=(eng hin) ;;
@@ -92,3 +97,7 @@ done
  echo "attempted: $attempts"; echo "successful: $ok"; echo "failed or timed out: $failed"
  echo "skipped due to time budget: $skipped"; echo "elapsed seconds: $((SECONDS-start))"
 } | tee "$OUT/summary.txt"
+if (( ok == 0 )); then
+  echo "ERROR: no OCR run completed successfully" >&2
+  exit 1
+fi
