@@ -121,7 +121,7 @@ internal enum BlobTextFlowType
 }
 
 /// <summary>A blob and its box, the unit of textord (blobbox.h: BLOBNBOX).</summary>
-internal sealed class BLOBNBOX : IntrusiveForwardList<BLOBNBOX>.Link
+internal sealed class BLOBNBOX : IntrusiveForwardList<BLOBNBOX>.Link, IBBox
 {
     // blobbox.cpp: kCosSmallAngle. Up to 30 degrees is allowed for rotations of diacritic blobs.
     private const double kCosSmallAngle = 0.866;
@@ -615,8 +615,8 @@ internal sealed class BLOBNBOX : IntrusiveForwardList<BLOBNBOX>.Link
         baseline_y_ = cblob_ptr.EstimateBaselinePosition();
     }
 
-    // blobbox.h: BLOBNBOX::bounding_box. Simple accessors.
-    internal TBOX bounding_box()
+    // blobbox.h: BLOBNBOX::bounding_box. Simple accessors. Public for IBBox (BBGrid).
+    public TBOX bounding_box()
     {
         return box;
     }
