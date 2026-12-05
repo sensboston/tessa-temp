@@ -41,6 +41,11 @@ public sealed class ListDifferentialTests
         bool CurrentExtracted();
         void Reset();
         void Add(int choice, int id);
+        bool HasCyclePt();
+        void Sort();
+        void Backward();
+        void AddToEnd(int id);
+        void CloneIterator();
         void Forward();
         void Extract();
         void MoveToFirst();
@@ -53,7 +58,7 @@ public sealed class ListDifferentialTests
     private sealed class ForwardScenario : IScenario
     {
         private readonly IntrusiveForwardList<ForwardItem> list = new IntrusiveForwardList<ForwardItem>();
-        private readonly IntrusiveForwardList<ForwardItem>.Iterator it;
+        private IntrusiveForwardList<ForwardItem>.Iterator it;
 
         public ForwardScenario()
         {
@@ -63,6 +68,11 @@ public sealed class ListDifferentialTests
         public bool Empty() => list.Empty();
         public bool CurrentExtracted() => it.CurrentExtracted();
         public void Reset() => it.SetToList(list);
+        public bool HasCyclePt() => it.cycle_pt != null;
+        public void Sort() => it.Sort((a, b) => (a.Id % 5).CompareTo(b.Id % 5));
+        public void AddToEnd(int id) => it.AddToEnd(new ForwardItem(id));
+        public void CloneIterator() => it = it.Clone();
+        public void Backward() => throw new InvalidOperationException();
         public void Forward() => it.Forward();
         public void Extract() => it.Extract();
         public void MoveToFirst() => it.MoveToFirst();
@@ -127,7 +137,7 @@ public sealed class ListDifferentialTests
     private sealed class DoublyScenario : IScenario
     {
         private readonly IntrusiveList<DoublyItem> list = new IntrusiveList<DoublyItem>();
-        private readonly IntrusiveList<DoublyItem>.Iterator it;
+        private IntrusiveList<DoublyItem>.Iterator it;
 
         public DoublyScenario()
         {
@@ -137,6 +147,11 @@ public sealed class ListDifferentialTests
         public bool Empty() => list.Empty();
         public bool CurrentExtracted() => it.CurrentExtracted();
         public void Reset() => it.SetToList(list);
+        public bool HasCyclePt() => it.cycle_pt != null;
+        public void Sort() => it.Sort((a, b) => (a.Id % 5).CompareTo(b.Id % 5));
+        public void AddToEnd(int id) => it.AddToEnd(new DoublyItem(id));
+        public void CloneIterator() => it = it.Clone();
+        public void Backward() => it.Backward();
         public void Forward() => it.Forward();
         public void Extract() => it.Extract();
         public void MoveToFirst() => it.MoveToFirst();
@@ -201,7 +216,7 @@ public sealed class ListDifferentialTests
     private sealed class ConsScenario : IScenario
     {
         private readonly ConsList<ConsItem> list = new ConsList<ConsItem>();
-        private readonly ConsList<ConsItem>.Iterator it;
+        private ConsList<ConsItem>.Iterator it;
 
         public ConsScenario()
         {
@@ -211,6 +226,11 @@ public sealed class ListDifferentialTests
         public bool Empty() => list.Empty();
         public bool CurrentExtracted() => it.CurrentExtracted();
         public void Reset() => it.SetToList(list);
+        public bool HasCyclePt() => it.cycle_pt != null;
+        public void Sort() => it.Sort((a, b) => (a.Id % 5).CompareTo(b.Id % 5));
+        public void AddToEnd(int id) => it.AddToEnd(new ConsItem(id));
+        public void CloneIterator() => it = it.Clone();
+        public void Backward() => throw new InvalidOperationException();
         public void Forward() => it.Forward();
         public void Extract() => it.Extract();
         public void MoveToFirst() => it.MoveToFirst();
@@ -302,13 +322,21 @@ public sealed class ListDifferentialTests
             int operations = 50 + (int)(Next(ref state) % 151);
             for (int step = 0; step < operations; step++)
             {
-                int choice = (int)(Next(ref state) % 11);
+                int choice = (int)(Next(ref state) % 18);
                 if (world.Empty())
                 {
                     world.Reset();
                     choice %= 4;
                 }
                 else if (world.CurrentExtracted())
+                {
+                    choice = 4;
+                }
+                if (choice == 13 && world.HasCyclePt())
+                {
+                    choice = 4;
+                }
+                if (choice == 14 && scenario % 3 != 1)
                 {
                     choice = 4;
                 }
@@ -337,10 +365,22 @@ public sealed class ListDifferentialTests
                             world.MarkCyclePt();
                             break;
                         case 9:
-                            result = world.DataRelative(-1);
+                        case 10:
+                        case 11:
+                        case 12:
+                            result = world.DataRelative(choice - 10);
                             break;
-                        default:
-                            result = world.DataRelative(2);
+                        case 13:
+                            world.Sort();
+                            break;
+                        case 14:
+                            world.Backward();
+                            break;
+                        case 15:
+                            world.AddToEnd(step + 1);
+                            break;
+                        case 16:
+                            world.CloneIterator();
                             break;
                     }
                 }

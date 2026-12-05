@@ -8,6 +8,7 @@
 #include <fstream>
 #include <iostream>
 #include <unordered_map>
+#include <type_traits>
 #include <vector>
 
 // Expose fields for snapshots without changing the upstream list algorithms.
@@ -58,6 +59,13 @@ template<> struct Traits<ConsItem> {
 };
 
 template<typename Item>
+static int compare_item(const Item *a, const Item *b) {
+  int left = a->id % 5;
+  int right = b->id % 5;
+  return (left > right) - (left < right);
+}
+
+template<typename Item>
 static void run_scenario(std::ostream &out, int scenario) {
   using Trait = Traits<Item>;
   using List = typename Trait::List;
@@ -72,12 +80,20 @@ static void run_scenario(std::ostream &out, int scenario) {
     List list;
     Iterator it(&list);
     for (int step = 0; step < operations; ++step) {
-      auto choice = random_next(state) % 11;
+      auto choice = random_next(state) % 18;
       if (list.empty()) {
         it.set_to_list(&list);
         choice %= 4;
       } else if (it.current_extracted()) {
         choice = 4;
+      }
+      if (choice == 13 && it.cycle_pt != nullptr) {
+        choice = 4;
+      }
+      if constexpr (!std::is_same_v<Item, DoublyItem>) {
+        if (choice == 14) {
+          choice = 4;
+        }
       }
       int result = -1;
       if (choice < 4) {
@@ -104,10 +120,25 @@ static void run_scenario(std::ostream &out, int scenario) {
         it.move_to_last();
       } else if (choice == 8) {
         it.mark_cycle_pt();
-      } else if (choice == 9) {
-        result = it.data_relative(-1)->id;
+      } else if (choice >= 9 && choice <= 12) {
+        result = it.data_relative(static_cast<int>(choice) - 10)->id;
+      } else if (choice == 13) {
+        it.sort(compare_item<Item>);
+      } else if (choice == 14) {
+        if constexpr (std::is_same_v<Item, DoublyItem>) {
+          it.backward();
+        }
+      } else if (choice == 15) {
+        auto *item = new Item(step + 1);
+        if constexpr (Trait::cons) {
+          cons_items.push_back(item);
+        }
+        it.add_to_end(item);
+      } else if (choice == 16) {
+        Iterator copy(it);
+        it = copy;
       } else {
-        result = it.data_relative(2)->id;
+        it.cycled_list();
       }
       out << scenario << ' ' << step << ' ' << choice << ' ';
       if (list.last != nullptr) {
