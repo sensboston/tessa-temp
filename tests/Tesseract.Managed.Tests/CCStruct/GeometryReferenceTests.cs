@@ -15,6 +15,8 @@ public sealed class GeometryReferenceTests
         string? path = Environment.GetEnvironmentVariable("TESS_GEOMETRY_EXPECTED");
         if (string.IsNullOrEmpty(path))
         {
+            Assert.False(string.Equals(Environment.GetEnvironmentVariable("CI"), "true", StringComparison.OrdinalIgnoreCase),
+                "TESS_GEOMETRY_EXPECTED must be set in CI.");
             return;
         }
         string[] lines = File.ReadAllLines(path);

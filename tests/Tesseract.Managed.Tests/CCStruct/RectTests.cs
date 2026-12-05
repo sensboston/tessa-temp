@@ -50,4 +50,20 @@ public sealed class RectTests
         Assert.Equal(0.0, Fraction(zero, small));
         Assert.Equal(0.0, Fraction(small, zero));
     }
+    // rect.h: TBOX::major_overlap with a zero box and a wrapped TDimension height.
+    // geometry/harness.cpp: scenario 31, before any floating point operations.
+    [Fact]
+    public void MajorOverlapWithWrappedHeight()
+    {
+        TBOX point = new(-19784, -7621, -19784, -7621);
+        TBOX wideHeight = new(new ICOORD(-14850, 12444), new ICOORD(-29382, -26174));
+        Assert.True(point.null_box());
+        Assert.False(wideHeight.null_box());
+        Assert.Equal(14532, wideHeight.width());
+        Assert.Equal(-26918, wideHeight.height());
+        Assert.Equal(0, point.x_gap(wideHeight));
+        Assert.Equal(0, point.y_gap(wideHeight));
+        Assert.True(point.major_overlap(wideHeight));
+        Assert.True(wideHeight.major_overlap(point));
+    }
 }

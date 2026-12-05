@@ -160,9 +160,28 @@ internal struct TBOX : IEquatable<TBOX>
     // TBOX::major_overlap, rect.h.
     internal readonly bool major_overlap(TBOX box)
     {
-        int x = (Math.Min(right(), box.right()) - Math.Max(left(), box.left())) * 2;
-        int y = (Math.Min(top(), box.top()) - Math.Max(bottom(), box.bottom())) * 2;
-        return x >= Math.Min(width(), box.width()) && y >= Math.Min(height(), box.height());
+        // rect.h: coordinates and TDimension sizes promote to signed int here.
+        int right_edge = Math.Min((int)box.right(), (int)right());
+        int left_edge = Math.Max((int)box.left(), (int)left());
+        int overlap = right_edge - left_edge;
+        overlap += overlap;
+        int box_width = box.width();
+        int this_width = width();
+        if (overlap < Math.Min(box_width, this_width))
+        {
+            return false;
+        }
+        int top_edge = Math.Min((int)box.top(), (int)top());
+        int bottom_edge = Math.Max((int)box.bottom(), (int)bottom());
+        overlap = top_edge - bottom_edge;
+        overlap += overlap;
+        int box_height = box.height();
+        int this_height = height();
+        if (overlap < Math.Min(box_height, this_height))
+        {
+            return false;
+        }
+        return true;
     }
     // TBOX::major_x_overlap, rect.h.
     internal readonly bool major_x_overlap(TBOX box)

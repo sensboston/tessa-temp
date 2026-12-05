@@ -14,6 +14,8 @@ public sealed partial class GlibcMathTests
         string? geometry = Environment.GetEnvironmentVariable("TESS_GEOMETRY_EXPECTED");
         if (string.IsNullOrEmpty(geometry))
         {
+            Assert.False(string.Equals(Environment.GetEnvironmentVariable("CI"), "true", StringComparison.OrdinalIgnoreCase),
+                "TESS_GEOMETRY_EXPECTED must be set in CI.");
             return;
         }
         string path = Path.Combine(Path.GetDirectoryName(geometry)!, "geometry-atan2f-expected.txt");
