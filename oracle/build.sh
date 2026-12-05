@@ -159,7 +159,7 @@ cmake -S "$TESS_SRC" -B "$TESS_BUILD" -G "$GENERATOR" \
   -DCMAKE_DISABLE_FIND_PACKAGE_ICU=ON
 
 log "Building Tesseract (tesseract, combine_tessdata, dawg2wordlist)"
-cmake --build "$TESS_BUILD" --target tesseract combine_tessdata dawg2wordlist --parallel
+cmake --build "$TESS_BUILD" --target tesseract combine_tessdata dawg2wordlist wordlist2dawg --parallel
 log "Installing Tesseract to $PREFIX"
 cmake --install "$TESS_BUILD"
 
