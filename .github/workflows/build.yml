@@ -382,6 +382,11 @@ jobs:
             echo "Tessdata manager parity: 12 models and $(wc -l < "$RUNNER_TEMP/tessdata-reference/components.sha256.tsv") components checked (Directory output and SHA-256)."
             echo "Unicharset parity: $(find "$RUNNER_TEMP/unicharset-reference/dumps" -name '*.unicharset.txt' | wc -l) native dumps and $(find "$RUNNER_TEMP/unicharset-reference/encode" -name '*.txt' | wc -l) encode reports collected for the managed comparison."
             echo "Recoder parity: $(find "$RUNNER_TEMP/unicharset-reference/recoder" -name '*.recoder.txt' | wc -l) native recoder dumps collected for byte comparison, including decoder prefix tables."
+            echo
+            echo "Exhaustive logf reference (real glibc FMA and SSE2):"
+            echo '```'
+            grep -E '^First FMA/SSE2|^Compared actual' ci-logs/logf-reference.log
+            echo '```'
           } > ci-logs/reference-success.md
           gh pr comment ${{ github.event.pull_request.number }} --repo ${{ github.repository }} --body-file ci-logs/reference-success.md
 
