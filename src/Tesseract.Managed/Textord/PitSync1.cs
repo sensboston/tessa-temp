@@ -168,6 +168,7 @@ internal static class PitSync1
             currentBox = blobs[i].bounding_box();
         }
         int rightEdge = currentBox.right();
+        currentBox = blobs[0].bounding_box();
         int maxX = leftEdge;
         int minX = maxX - pitch + pitch_error * 2 + 1;
         int rightMax = rightEdge + pitch - pitch_error - 1;
