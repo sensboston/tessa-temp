@@ -41,6 +41,17 @@ internal sealed class RecodedCharID : IEquatable<RecodedCharID>
         }
     }
 
+    /// <summary>
+    /// Resets to the state of a new RecodedCharID (unicharcompress.h: RecodedCharID::RecodedCharID):
+    /// length 0 and all codes 0. Added so that the beam search can reuse two objects instead of
+    /// making them on every call of ContinueContext.
+    /// </summary>
+    internal void Clear()
+    {
+        length_ = 0;
+        Array.Clear(code);
+    }
+
     /// <summary>Set3 from unicharcompress.h: RecodedCharID::Set3.</summary>
     internal void Set3(int code0, int code1, int code2)
     {

@@ -14,10 +14,9 @@
 // the prepared input tensor (Input::PrepareLSTMInputs, PreparePixInput, NetworkIO::FromPix),
 // the final outputs, OutputStats, the scale factor, the greedy labels of LabelsViaSimpleText
 // and the text built from them (DecodeLabels, DecodeLabel, DecodeSingleLabel for every label
-// of every model). The labels of LabelsFromOutputs of a CTC model need the beam search
-// (M2.6): the managed method throws NotImplementedException there, and the test decodes the
-// labels recorded from the native beam search with DecodeLabels instead, so the text
-// building is compared on real beam search labels too.
+// of every model). The labels of LabelsFromOutputs of a CTC model run the managed beam search
+// (M2.6, RecodeBeamSearch) and are compared with the native ones, and the text built from
+// them is compared too.
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -355,24 +354,14 @@ public sealed class RecognizeReferenceTests
             recognizer.OutputStats(outputs, out float min, out float mean, out float sd);
             totals.Check(label + " OutputStats", One(rows, "STATS", label), Bits(min) + "\t" + Bits(mean) + "\t" + Bits(sd));
 
-            // LabelsFromOutputs: the managed beam search is M2.6, so a CTC model throws and the
-            // native labels are decoded to text instead.
+            // LabelsFromOutputs: for a CTC model it runs the managed RecodeBeamSearch (M2.6, LabelsViaReEncode).
             string[] lab = rows["LAB"][0];
-            List<int> nativeLabels = ParseList(lab[0]);
-            if (recognizer.SimpleTextOutput())
-            {
-                var labels = new List<int>();
-                var xcoords = new List<int>();
-                recognizer.LabelsFromOutputs(outputs, labels, xcoords);
-                totals.Check(label + " LabelsFromOutputs", lab[0] + "\t" + lab[1], IntList(labels) + "\t" + IntList(xcoords));
-            }
-            else
-            {
-                Assert.Throws<NotImplementedException>(
-                    () => recognizer.LabelsFromOutputs(outputs, new List<int>(), new List<int>()));
-            }
-            totals.Check(label + " DecodeLabels of the native labels", One(rows, "TXT", label),
-                         Hex(recognizer.DecodeLabels(nativeLabels)));
+            var labels = new List<int>();
+            var xcoords = new List<int>();
+            recognizer.LabelsFromOutputs(outputs, labels, xcoords);
+            totals.Check(label + " LabelsFromOutputs", lab[0] + "\t" + lab[1], IntList(labels) + "\t" + IntList(xcoords));
+            totals.Check(label + " DecodeLabels of the beam search labels", One(rows, "TXT", label),
+                         Hex(recognizer.DecodeLabels(labels)));
             ++totals.Labels;
 
             var simple = new List<int>();
