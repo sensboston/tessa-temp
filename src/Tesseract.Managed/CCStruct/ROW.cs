@@ -5,10 +5,7 @@
 // - ROW::plot (both overloads) and ROW::plot_baseline: ScrollView drawing, compiled out with
 //   GRAPHICS_DISABLED.
 // - The private deleted copy constructor and the destructor.
-// Stub:
-// - ROW::ROW(TO_ROW *row, int16_t kern, int16_t space) needs TO_ROW from blobbox (M3.4); it throws
-//   NotImplementedException. The parameter is typed object until TO_ROW exists.
-// Everything else is ported.
+// Everything else is ported, including ROW::ROW(TO_ROW *row, int16_t kern, int16_t space).
 //
 // Notes on fidelity:
 // - ROW_LIST is an ELIST (singly linked) upstream: IntrusiveForwardList here; the word list is an
@@ -79,10 +76,21 @@ internal sealed class ROW : IntrusiveForwardList<ROW>.Link
 
     // ocrrow.cpp: ROW::ROW(TO_ROW *to_row, int16_t kern, int16_t space).
     // Constructor to build a ROW. Only the stats stuff are given here. The words are added directly.
-    internal ROW(object to_row, short kern, short space)
+    internal ROW(TO_ROW to_row, // source row
+                 short kern,    // char gap
+                 short space)   // word gap
     {
-        // needs blobbox (M3.4)
-        throw new System.NotImplementedException("needs blobbox (M3.4)");
+        para_ = null;
+        kerning = kern; // just store stuff
+        spacing = space;
+        xheight = to_row.xheight;
+        bodysize = to_row.body_size;
+        ascrise = to_row.ascrise;
+        descdrop = to_row.descdrop;
+        baseline.operator_assign(to_row.baseline);
+        has_drop_cap_ = false;
+        lmargin_ = 0;
+        rmargin_ = 0;
     }
 
     // ocrrow.h: ROW::word_list. Get words.
