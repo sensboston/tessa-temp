@@ -1,10 +1,12 @@
 name: build
 
-# Two levels:
-# - pull requests: ubuntu, net8.0 and net10.0 (fast feedback on every commit), plus the
-#   kernels job on ubuntu, windows and macos;
-# - main and manual runs: ubuntu, windows, macos x net8.0, net10.0.
-# A failed pull request job posts the errors and the failed tests as a PR comment.
+# One reference job builds every native reference (tools/reference/[0-9]*.sh, in name order)
+# into one artifact. The test job runs ALL tests on ubuntu, windows and macos x net8.0, net10.0
+# against those references, so float results are checked on every platform
+# (ARCHITECTURE.md section 6). A task adds tools/reference/NN-name.sh and calls
+# publish NAME PATH there; it does not edit this file. Test paths come from
+# tools/reference/export-refs.sh: TESS_<NAME>_REFERENCE and TESS_<NAME>_EXPECTED.
+# A failed pull request job posts its logs as a PR comment.
 
 on:
   push:
@@ -23,7 +25,7 @@ concurrency:
 jobs:
   reference:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
 
@@ -57,433 +59,12 @@ jobs:
             TESS_CORPUS_DIR="$(tools/corpus/fetch.sh)"
             echo "TESS_ORACLE_DIR=$GITHUB_WORKSPACE/artifacts/oracle" >> "$GITHUB_ENV"
             echo "TESS_CORPUS_DIR=$TESS_CORPUS_DIR" >> "$GITHUB_ENV"
-            echo "TESS_ORACLE_DIR=$GITHUB_WORKSPACE/artifacts/oracle"
-            echo "TESS_CORPUS_DIR=$TESS_CORPUS_DIR"
+            echo "REF_OUT=$RUNNER_TEMP/refs" >> "$GITHUB_ENV"
           } 2>&1 | tee ci-logs/fetch-data.log
 
-      - name: Build native reference
+      - name: Build native references
         shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p ci-logs
-          {
-            g++ --version
-            ldd --version
-            g++ -std=c++17 -O2 tests/native/stdalgo/harness.cpp -o /tmp/stdalgo-harness
-            /tmp/stdalgo-harness "$RUNNER_TEMP/stdalgo-expected.txt"
-          } 2>&1 | tee ci-logs/native-reference.log
-
-      - name: Build native tessdata reference
-        shell: bash
-        env:
-          TESS_ORACLE_DIR: ${{ github.workspace }}/artifacts/oracle
-          TESS_CORPUS_DIR: ${{ github.workspace }}/artifacts/corpus
-        run: |
-          set -euo pipefail
-          mkdir -p ci-logs
-          {
-            reference="$RUNNER_TEMP/tessdata-reference"
-            extraction="$RUNNER_TEMP/tessdata-extraction"
-            mkdir -p "$reference/directories" "$extraction"
-            : > "$reference/components.sha256.tsv"
-            while IFS= read -r model; do
-              relative="${model#"$TESS_CORPUS_DIR/"}"
-              mkdir -p "$reference/directories/$(dirname "$relative")"
-              "$TESS_ORACLE_DIR/bin/combine_tessdata" -d "$model" \
-                > "$reference/directories/$relative.directory"
-              prefix="$extraction/$(basename "${model%.traineddata}")."
-              "$TESS_ORACLE_DIR/bin/combine_tessdata" -u "$model" "$prefix" \
-                > "$RUNNER_TEMP/combine-extract.log"
-              while IFS= read -r suffix; do
-                component="$prefix$suffix"
-                if [ -f "$component" ]; then
-                  hash="$(sha256sum "$component" | awk '{print $1}')"
-                  printf '%s\t%s\t%s\n' "$relative" "$suffix" "$hash" \
-                    >> "$reference/components.sha256.tsv"
-                fi
-              done < <(awk -F: '/^[0-9]+:/ { print $2 }' \
-                "$reference/directories/$relative.directory")
-            done < <(find "$TESS_CORPUS_DIR/models" -type f -name '*.traineddata' | sort)
-            test "$(find "$reference/directories" -name '*.directory' | wc -l)" -eq 12
-            test "$(wc -l < "$reference/components.sha256.tsv")" -gt 12
-            echo "Native manager reference covers 12 models and $(wc -l < "$reference/components.sha256.tsv") components."
-          } 2>&1 | tee ci-logs/tessdata-reference.log
-
-      - name: Check native OCR with eng fast
-        shell: bash
-        env:
-          TESS_ORACLE_DIR: ${{ github.workspace }}/artifacts/oracle
-          TESS_CORPUS_DIR: ${{ github.workspace }}/artifacts/corpus
-        run: |
-          set -euo pipefail
-          mkdir -p ci-logs
-          output="$RUNNER_TEMP/oracle-ocr.txt"
-          if ! "$TESS_ORACLE_DIR/bin/tesseract" \
-              "$TESS_CORPUS_DIR/pages/phototest.tif" stdout \
-              --tessdata-dir "$TESS_CORPUS_DIR/models/tessdata_fast" \
-              -l eng --oem 1 --psm 6 > "$output" 2> ci-logs/native-ocr-stderr.log; then
-            cat ci-logs/native-ocr-stderr.log >&2
-            exit 1
-          fi
-          cat "$output" | tee ci-logs/native-ocr.log
-          test -s "$output" || { echo "FAIL: native OCR output is empty" >&2; exit 1; }
-          grep -Fqi "quick" "$output" || { echo "FAIL: expected word 'quick' was not recognized" >&2; exit 1; }
-          echo "PASS: native OCR recognized 'quick' on pages/phototest.tif"
-
-      - name: Build list reference
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p ci-logs
-          {
-            git clone --depth 1 --branch 5.5.5 https://github.com/tesseract-ocr/tesseract "$RUNNER_TEMP/tesseract"
-            test "$(git -C "$RUNNER_TEMP/tesseract" rev-parse HEAD)" = 4292f6890aa86ef64eba32090358f40f69dd6d28
-            mkdir -p "$RUNNER_TEMP/tess-generated/tesseract"
-            sed -e 's/@GENERIC_MAJOR_VERSION@/5/g' -e 's/@GENERIC_MINOR_VERSION@/5/g' \
-                -e 's/@GENERIC_MICRO_VERSION@/5/g' -e 's/@PACKAGE_VERSION@/5.5.5/g' \
-                "$RUNNER_TEMP/tesseract/include/tesseract/version.h.in" > "$RUNNER_TEMP/tess-generated/tesseract/version.h"
-            g++ -DNDEBUG -O2 -std=c++17 -I "$RUNNER_TEMP/tess-generated" \
-                -I "$RUNNER_TEMP/tesseract/src/ccutil" -I "$RUNNER_TEMP/tesseract/include" \
-                tests/native/lists/harness.cpp "$RUNNER_TEMP/tesseract/src/ccutil/errcode.cpp" \
-                -o "$RUNNER_TEMP/lists-harness"
-            "$RUNNER_TEMP/lists-harness" "$RUNNER_TEMP/lists-expected.txt"
-          } 2>&1 | tee ci-logs/lists-reference.log
-
-      - name: Build geometry reference
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p ci-logs
-          tests/native/geometry/build.sh 2>&1 | tee ci-logs/geometry-reference.log
-
-      - name: Build container reference
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p ci-logs
-          {
-            g++ -DNDEBUG -O2 -std=c++17 -I "$RUNNER_TEMP/tess-generated" \
-                -I "$RUNNER_TEMP/tesseract/src/ccutil" -I "$RUNNER_TEMP/tesseract/include" \
-                tests/native/containers/harness.cpp -o "$RUNNER_TEMP/containers-harness"
-            "$RUNNER_TEMP/containers-harness" "$RUNNER_TEMP/containers-expected.txt"
-            wc -l "$RUNNER_TEMP/containers-expected.txt"
-          } 2>&1 | tee ci-logs/containers-reference.log
-
-      - name: Build functions reference
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p ci-logs
-          {
-            g++ -DNDEBUG -O2 -ffp-contract=off -std=c++17 -DFAST_FLOAT \
-                -I "$RUNNER_TEMP/tess-generated" \
-                -I "$RUNNER_TEMP/tesseract/src/ccutil" \
-                -I "$RUNNER_TEMP/tesseract/src/ccstruct" \
-                -I "$RUNNER_TEMP/tesseract/src/lstm" \
-                -I "$RUNNER_TEMP/tesseract/src/arch" \
-                -I "$RUNNER_TEMP/tesseract/include" \
-                tests/native/functions/harness.cpp \
-                "$RUNNER_TEMP/tesseract/src/lstm/functions.cpp" \
-                "$RUNNER_TEMP/tesseract/src/arch/dotproduct.cpp" \
-                "$RUNNER_TEMP/tesseract/src/arch/intsimdmatrix.cpp" \
-                "$RUNNER_TEMP/tesseract/src/arch/simddetect.cpp" \
-                "$RUNNER_TEMP/tesseract/src/ccutil/params.cpp" \
-                "$RUNNER_TEMP/tesseract/src/ccutil/tprintf.cpp" \
-                "$RUNNER_TEMP/tesseract/src/ccutil/serialis.cpp" \
-                "$RUNNER_TEMP/tesseract/src/ccutil/errcode.cpp" \
-                -o "$RUNNER_TEMP/functions-harness"
-            "$RUNNER_TEMP/functions-harness" "$RUNNER_TEMP/functions-expected.txt"
-            wc -l "$RUNNER_TEMP/functions-expected.txt"
-          } 2>&1 | tee ci-logs/functions-reference.log
-
-      - name: Build exhaustive logf reference
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p ci-logs
-          tests/native/logf/build.sh 2>&1 | tee ci-logs/logf-reference.log
-
-      - name: Build NetworkIO reference
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p ci-logs
-          tests/native/networkio/build.sh 2>&1 | tee ci-logs/networkio-reference.log
-
-      - name: Build weightmatrix reference
-        shell: bash
-        env:
-          TESS_ORACLE_DIR: ${{ github.workspace }}/artifacts/oracle
-          TESS_CORPUS_DIR: ${{ github.workspace }}/artifacts/corpus
-        run: |
-          set -euo pipefail
-          mkdir -p ci-logs
-          {
-            reference="$RUNNER_TEMP/weightmatrix-reference"
-            mkdir -p "$reference"
-            # Leptonica headers come from the oracle archive (the network headers include them).
-            flags="-DNDEBUG -O2 -ffp-contract=off -std=c++17 -DFAST_FLOAT -DGRAPHICS_DISABLED -fno-access-control"
-            includes="-I $RUNNER_TEMP/tess-generated \
-                -I $RUNNER_TEMP/tesseract/src/ccutil \
-                -I $RUNNER_TEMP/tesseract/src/ccstruct \
-                -I $RUNNER_TEMP/tesseract/src/lstm \
-                -I $RUNNER_TEMP/tesseract/src/arch \
-                -I $RUNNER_TEMP/tesseract/src/viewer \
-                -I $TESS_ORACLE_DIR/include/leptonica \
-                -I $RUNNER_TEMP/tesseract/include"
-            src="$RUNNER_TEMP/tesseract/src"
-            # (a) random matrices, real weightmatrix.cpp and the arch files.
-            g++ $flags $includes \
-                tests/native/weightmatrix/harness.cpp \
-                "$src/lstm/weightmatrix.cpp" \
-                "$src/lstm/functions.cpp" \
-                "$src/arch/dotproduct.cpp" \
-                "$src/arch/intsimdmatrix.cpp" \
-                "$src/arch/simddetect.cpp" \
-                "$src/ccstruct/statistc.cpp" \
-                "$src/ccutil/params.cpp" \
-                "$src/ccutil/tprintf.cpp" \
-                "$src/ccutil/serialis.cpp" \
-                "$src/ccutil/errcode.cpp" \
-                -o "$RUNNER_TEMP/weightmatrix-harness"
-            "$RUNNER_TEMP/weightmatrix-harness" "$reference/weightmatrix-expected.txt" 2> /dev/null
-            wc -l "$reference/weightmatrix-expected.txt"
-            # (b) the weight matrices of the 12 models, real network classes.
-            g++ $flags -ffunction-sections -fdata-sections -Wl,--gc-sections $includes \
-                tests/native/weightmatrix/models.cpp \
-                "$src/lstm/network.cpp" \
-                "$src/lstm/plumbing.cpp" \
-                "$src/lstm/series.cpp" \
-                "$src/lstm/parallel.cpp" \
-                "$src/lstm/reversed.cpp" \
-                "$src/lstm/input.cpp" \
-                "$src/lstm/dropout.cpp" \
-                "$src/lstm/reconfig.cpp" \
-                "$src/lstm/maxpool.cpp" \
-                "$src/lstm/convolve.cpp" \
-                "$src/lstm/fullyconnected.cpp" \
-                "$src/lstm/lstm.cpp" \
-                "$src/lstm/networkio.cpp" \
-                "$src/lstm/stridemap.cpp" \
-                "$src/lstm/weightmatrix.cpp" \
-                "$src/lstm/functions.cpp" \
-                "$src/arch/dotproduct.cpp" \
-                "$src/arch/intsimdmatrix.cpp" \
-                "$src/arch/simddetect.cpp" \
-                "$src/ccstruct/statistc.cpp" \
-                "$src/ccutil/params.cpp" \
-                "$src/ccutil/tprintf.cpp" \
-                "$src/ccutil/serialis.cpp" \
-                "$src/ccutil/errcode.cpp" \
-                "$src/ccutil/tessdatamanager.cpp" \
-                -o "$RUNNER_TEMP/weightmatrix-models-harness"
-            mapfile -t models < <(find "$TESS_CORPUS_DIR/models" -type f -name '*.traineddata' | sort)
-            test "${#models[@]}" -eq 12
-            "$RUNNER_TEMP/weightmatrix-models-harness" "$reference/weightmatrix-models.txt" "${models[@]}" 2> /dev/null
-            test "$(grep -c '^MODEL ' "$reference/weightmatrix-models.txt")" -eq 12
-            wc -l "$reference/weightmatrix-models.txt"
-          } 2>&1 | tee ci-logs/weightmatrix-reference.log
-
-      - name: Build unicharset reference
-        shell: bash
-        env:
-          TESS_ORACLE_DIR: ${{ github.workspace }}/artifacts/oracle
-          TESS_CORPUS_DIR: ${{ github.workspace }}/artifacts/corpus
-        run: |
-          set -euo pipefail
-          mkdir -p ci-logs
-          {
-            if [ ! -d "$RUNNER_TEMP/tesseract" ]; then
-              git clone --depth 1 --branch 5.5.5 https://github.com/tesseract-ocr/tesseract "$RUNNER_TEMP/tesseract"
-              test "$(git -C "$RUNNER_TEMP/tesseract" rev-parse HEAD)" = 4292f6890aa86ef64eba32090358f40f69dd6d28
-              mkdir -p "$RUNNER_TEMP/tess-generated/tesseract"
-              sed -e 's/@GENERIC_MAJOR_VERSION@/5/g' -e 's/@GENERIC_MINOR_VERSION@/5/g' \
-                  -e 's/@GENERIC_MICRO_VERSION@/5/g' -e 's/@PACKAGE_VERSION@/5.5.5/g' \
-                  "$RUNNER_TEMP/tesseract/include/tesseract/version.h.in" > "$RUNNER_TEMP/tess-generated/tesseract/version.h"
-            fi
-            g++ -DNDEBUG -O2 -std=c++17 -I "$RUNNER_TEMP/tess-generated" \
-                -I "$RUNNER_TEMP/tesseract/src/ccutil" -I "$RUNNER_TEMP/tesseract/src/ccstruct" \
-                -I "$RUNNER_TEMP/tesseract/src/dict" -I "$RUNNER_TEMP/tesseract/include" \
-                tests/native/unicharset/harness.cpp \
-                "$RUNNER_TEMP/tesseract/src/ccutil/unicharset.cpp" \
-                "$RUNNER_TEMP/tesseract/src/ccutil/unichar.cpp" \
-                "$RUNNER_TEMP/tesseract/src/ccutil/unicharmap.cpp" \
-                "$RUNNER_TEMP/tesseract/src/ccutil/serialis.cpp" \
-                "$RUNNER_TEMP/tesseract/src/ccutil/errcode.cpp" \
-                "$RUNNER_TEMP/tesseract/src/ccutil/tprintf.cpp" \
-                "$RUNNER_TEMP/tesseract/src/ccutil/params.cpp" \
-                -o "$RUNNER_TEMP/unicharset-harness"
-            echo "Unicharset harness built."
-            ls -l "$TESS_ORACLE_DIR/bin/tessdump" "$TESS_ORACLE_DIR/bin/combine_tessdata"
-            reference="$RUNNER_TEMP/unicharset-reference"
-            extraction="$RUNNER_TEMP/unicharset-extraction"
-            mkdir -p "$reference/dumps" "$reference/encode" "$extraction"
-            for model in $(find "$TESS_CORPUS_DIR/models" -type f -name '*.traineddata' | sort); do
-              relative="${model#"$TESS_CORPUS_DIR/"}"
-              set_name="$(basename "$(dirname "$relative")")"
-              lang="$(basename "${model%.traineddata}")"
-              echo "Model $relative"
-              mkdir -p "$reference/dumps/$set_name"
-              dump_file="$reference/dumps/$set_name/$lang.unicharset.txt"
-              "$TESS_ORACLE_DIR/bin/tessdump" unicharset "$TESS_CORPUS_DIR/models/$set_name" "$lang" \
-                > "$dump_file" || { echo "FAIL: tessdump rc=$?"; exit 1; }
-              echo "  dump ok: $(wc -l < "$dump_file") lines"
-              recoder_file="$reference/recoder/$set_name/$lang.recoder.txt"
-              mkdir -p "$(dirname "$recoder_file")"
-              "$TESS_ORACLE_DIR/bin/tessdump" recoder "$TESS_CORPUS_DIR/models/$set_name" "$lang" \
-                > "$recoder_file" || { echo "FAIL: tessdump recoder rc=$?"; exit 1; }
-              echo "  recoder ok: $(wc -l < "$recoder_file") lines"
-              prefix="$extraction/$set_name.$lang."
-              "$TESS_ORACLE_DIR/bin/combine_tessdata" -u "$model" "$prefix" \
-                || { echo "FAIL: combine_tessdata rc=$?"; exit 1; }
-              test -f "${prefix}lstm-unicharset" \
-                || { echo "FAIL: no component file; extraction contains:"; ls "$extraction"; exit 1; }
-              encode_file="$reference/encode/${set_name}_${lang}.txt"
-              "$RUNNER_TEMP/unicharset-harness" "${prefix}lstm-unicharset" \
-                > "$encode_file" || { echo "FAIL: harness rc=$?"; exit 1; }
-              echo "  encode ok: $(wc -l < "$encode_file") lines"
-            done
-            test "$(find "$reference/dumps" -name '*.unicharset.txt' | wc -l)" -eq 12
-            test "$(find "$reference/recoder" -name '*.recoder.txt' | wc -l)" -eq 12
-            test "$(find "$reference/encode" -name '*.txt' | wc -l)" -eq 12
-            head -1 "$reference/dumps/tessdata_fast/eng.unicharset.txt"
-            wc -l "$reference/encode/tessdata_fast_eng.txt"
-            mkdir -p "$reference/synthetic"
-            "$RUNNER_TEMP/unicharset-harness" --synthetic \
-              > "$reference/synthetic/encode.txt" || { echo "FAIL: synthetic harness rc=$?"; exit 1; }
-            echo "  synthetic encode ok: $(wc -l < "$reference/synthetic/encode.txt") lines"
-            "$RUNNER_TEMP/unicharset-harness" --ops "$extraction" \
-              > "$reference/synthetic/ops.txt" || { echo "FAIL: ops harness rc=$?"; exit 1; }
-            echo "  ops ok: $(grep -c '^OP ' "$reference/synthetic/ops.txt") operations"
-            test -s "$reference/synthetic/encode.txt"
-            test -s "$reference/synthetic/ops.txt"
-            test "$(grep -c '^OP ' "$reference/synthetic/ops.txt")" -eq 22
-          } 2>&1 | tee ci-logs/unicharset-reference.log
-
-      - name: Build params and scanutils reference
-        shell: bash
-        env:
-          TESS_ORACLE_DIR: ${{ github.workspace }}/artifacts/oracle
-          TESS_CORPUS_DIR: ${{ github.workspace }}/artifacts/corpus
-        run: |
-          set -euo pipefail
-          mkdir -p ci-logs
-          {
-            g++ -DNDEBUG -O2 -ffp-contract=off -std=c++17 \
-                -I "$RUNNER_TEMP/tess-generated" \
-                -I "$RUNNER_TEMP/tesseract/src/ccutil" \
-                -I "$RUNNER_TEMP/tesseract/include" \
-                tests/native/params/harness.cpp \
-                "$RUNNER_TEMP/tesseract/src/ccutil/params.cpp" \
-                "$RUNNER_TEMP/tesseract/src/ccutil/scanutils.cpp" \
-                "$RUNNER_TEMP/tesseract/src/ccutil/tprintf.cpp" \
-                "$RUNNER_TEMP/tesseract/src/ccutil/serialis.cpp" \
-                "$RUNNER_TEMP/tesseract/src/ccutil/errcode.cpp" \
-                -lm -o "$RUNNER_TEMP/params-harness"
-            "$RUNNER_TEMP/params-harness" "$RUNNER_TEMP/params-expected.txt"
-            wc -l "$RUNNER_TEMP/params-expected.txt"
-
-            # Verify tools/gen/lstm_params_data.py matches the checked-in catalog.
-            "$TESS_ORACLE_DIR/bin/tessdump" params "$TESS_CORPUS_DIR/models/tessdata_fast" eng \
-                > "$RUNNER_TEMP/params-default.txt" 2> /dev/null
-            python3 tools/gen/lstm_params_data.py \
-                "$RUNNER_TEMP/params-default.txt" \
-                "$RUNNER_TEMP/tesseract" \
-                "$RUNNER_TEMP/LstmParamsData.cs"
-            cmp -s src/Tesseract.Managed/CCUtil/LstmParamsData.cs "$RUNNER_TEMP/LstmParamsData.cs" || {
-              echo "FAIL: src/Tesseract.Managed/CCUtil/LstmParamsData.cs is out of sync with tools/gen/lstm_params_data.py" >&2
-              diff -u src/Tesseract.Managed/CCUtil/LstmParamsData.cs "$RUNNER_TEMP/LstmParamsData.cs" >&2
-              exit 1
-            }
-
-            # Generate native `tessdump params` dumps across all 6 corpus languages,
-            # all 27 upstream configs, all 6 upstream tessconfigs, and a multi-config/-c combo.
-            pref="$RUNNER_TEMP/params-oracle-reference"
-            mkdir -p "$pref/langs" "$pref/configs" "$pref/tessconfigs" "$pref/combo" "$pref/data/configs" "$pref/data/tessconfigs"
-            cp "$TESS_ORACLE_DIR/share/tessdata/configs/"* "$pref/data/configs/"
-            cp "$TESS_ORACLE_DIR/share/tessdata/tessconfigs/"* "$pref/data/tessconfigs/"
-            for lang in eng deu rus ara hin chi_sim; do
-              "$TESS_ORACLE_DIR/bin/tessdump" params "$TESS_CORPUS_DIR/models/tessdata_fast" "$lang" \
-                  > "$pref/langs/$lang.txt" 2> /dev/null
-            done
-            for cfg in "$pref/data/configs/"*; do
-              name="$(basename "$cfg")"
-              "$TESS_ORACLE_DIR/bin/tessdump" params "$TESS_CORPUS_DIR/models/tessdata_fast" eng "$cfg" \
-                  > "$pref/configs/$name.txt" 2> /dev/null
-            done
-            for cfg in "$pref/data/tessconfigs/"*; do
-              name="$(basename "$cfg")"
-              "$TESS_ORACLE_DIR/bin/tessdump" params "$TESS_CORPUS_DIR/models/tessdata_fast" eng "$cfg" \
-                  > "$pref/tessconfigs/$name.txt" 2> /dev/null
-            done
-            "$TESS_ORACLE_DIR/bin/tessdump" params "$TESS_CORPUS_DIR/models/tessdata_fast" hin \
-                "$pref/data/configs/tsv" "$pref/data/configs/digits" \
-                -c tessedit_char_blacklist=xyz -c textord_noise_hfract=0.125 \
-                > "$pref/combo/hin-tsv-digits-vars.txt" 2> /dev/null
-            test "$(ls "$pref/configs" | wc -l)" -eq 27
-            test "$(ls "$pref/tessconfigs" | wc -l)" -eq 6
-            echo "Native params oracle reference: 6 langs, 27 configs, 6 tessconfigs, 1 combo."
-          } 2>&1 | tee ci-logs/params-reference.log
-
-      - name: Build thresholding image references
-        shell: bash
-        env:
-          TESS_ORACLE_DIR: ${{ github.workspace }}/artifacts/oracle
-          TESS_CORPUS_DIR: ${{ github.workspace }}/artifacts/corpus
-        run: |
-          set -euo pipefail
-          mkdir -p ci-logs
-          {
-          reference="$RUNNER_TEMP/binarize-reference"
-          mkdir -p "$reference"
-          for set in pages blocks; do
-            while IFS= read -r image; do
-              stem="$(basename "${image%.*}")"
-              for method in 0 1 2; do
-                output="$reference/${set}__${stem}__${method}.pnm"
-                echo "Native binarize: $set/$stem method=$method"
-                "$TESS_ORACLE_DIR/bin/tessdump" binarize \
-                  "$TESS_CORPUS_DIR/models/tessdata_fast" eng "$image" "$output" \
-                  --psm 3 -c "thresholding_method=$method"
-              done
-            done < <(find "$TESS_CORPUS_DIR/$set" -maxdepth 1 -type f | sort)
-          done
-          harness="$RUNNER_TEMP/thresholding-reference"
-          g++ -O2 -std=c++17 \
-            -I"$TESS_ORACLE_DIR/include" -I"$TESS_ORACLE_DIR/include/leptonica" \
-            tests/native/thresholding/harness.cpp \
-            -L"$TESS_ORACLE_DIR/lib" -Wl,-rpath,"$TESS_ORACLE_DIR/lib" \
-            -ltesseract -lleptonica -pthread -o "$harness"
-          export LD_LIBRARY_PATH="$TESS_ORACLE_DIR/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-          for spec in "pages phototest.tif 0 144" "pages phototest.tif 1 300" \
-                      "pages phototest.tif 2 600" "blocks devatest.png 0 200" \
-                      "blocks devatest.png 1 300" "blocks devatest.png 2 600"; do
-            read -r set image method ppi <<< "$spec"
-            stem="${image%.*}"
-            "$harness" "$TESS_CORPUS_DIR/models/tessdata_fast" \
-              "$TESS_CORPUS_DIR/$set/$image" \
-              "$reference/rect__${set}__${stem}__${method}__${ppi}.pnm" "$method" "$ppi"
-          done
-          test "$(find "$reference" -type f -name '*.pnm' | wc -l)" -eq 51
-          } 2>&1 | tee ci-logs/thresholding-reference.log
-
-      - name: Build dawg reference
-        shell: bash
-        env:
-          TESS_ORACLE_DIR: ${{ github.workspace }}/artifacts/oracle
-          TESS_CORPUS_DIR: ${{ github.workspace }}/artifacts/corpus
-        run: |
-          set -euo pipefail
-          mkdir -p ci-logs
-          {
-            # Upstream 5.5.5 and the generated version.h come from the list reference step.
-            TESS_SRC="$RUNNER_TEMP/tesseract" \
-            TESS_GENERATED="$RUNNER_TEMP/tess-generated" \
-            OUT="$RUNNER_TEMP/dawg-reference" \
-            WORK="$RUNNER_TEMP/dawg-work" \
-              bash tests/native/dawg/reference.sh
-            du -sh "$RUNNER_TEMP/dawg-reference"/*
-          } 2>&1 | tee ci-logs/dawg-reference.log
+        run: bash tools/reference/run-all.sh
 
       - name: Report reference failure to PR
         if: failure() && github.event_name == 'pull_request'
@@ -494,148 +75,44 @@ jobs:
           mkdir -p ci-logs
           {
             echo "### Reference CI failure (commit ${GITHUB_SHA::8})"
-            for f in ci-logs/fetch-data.log ci-logs/native-reference.log ci-logs/tessdata-reference.log ci-logs/lists-reference.log ci-logs/containers-reference.log ci-logs/functions-reference.log ci-logs/weightmatrix-reference.log ci-logs/logf-reference.log ci-logs/networkio-reference.log ci-logs/unicharset-reference.log ci-logs/params-reference.log ci-logs/dawg-reference.log ci-logs/thresholding-reference.log ci-logs/geometry-reference.log ci-logs/native-ocr.log ci-logs/native-ocr-stderr.log; do
+            for f in ci-logs/*.log; do
               [ -f "$f" ] || continue
               echo
               echo "#### $f"
               echo '```'
-              tail -n 100 "$f"
+              tail -n 60 "$f"
               echo '```'
             done
           } > ci-logs/reference-comment.md
-          gh pr comment ${{ github.event.pull_request.number }} --repo ${{ github.repository }} --body-file ci-logs/reference-comment.md
-
-      - name: Report native OCR output to PR
-        if: success() && github.event_name == 'pull_request'
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          {
-            echo "### Native OCR passed (commit ${GITHUB_SHA::8})"
-            echo
-            echo "Output for pages/phototest.tif using tessdata_fast/eng:"
-            echo '```'
-            cat ci-logs/native-ocr.log
-            echo '```'
-            echo "Expected word: quick"
-            echo
-            echo "Tessdata manager parity: 12 models and $(wc -l < "$RUNNER_TEMP/tessdata-reference/components.sha256.tsv") components checked (Directory output and SHA-256)."
-            echo "Unicharset parity: $(find "$RUNNER_TEMP/unicharset-reference/dumps" -name '*.unicharset.txt' | wc -l) native dumps and $(find "$RUNNER_TEMP/unicharset-reference/encode" -name '*.txt' | wc -l) encode reports collected for the managed comparison."
-            echo "Recoder parity: $(find "$RUNNER_TEMP/unicharset-reference/recoder" -name '*.recoder.txt' | wc -l) native recoder dumps collected for byte comparison, including decoder prefix tables."
-            echo
-            echo "Exhaustive logf reference (real glibc FMA and SSE2):"
-            echo '```'
-            grep -E '^First FMA/SSE2|^Compared actual' ci-logs/logf-reference.log
-            echo '```'
-          } > ci-logs/reference-success.md
-          gh pr comment ${{ github.event.pull_request.number }} --repo ${{ github.repository }} --body-file ci-logs/reference-success.md
+          head -c 60000 ci-logs/reference-comment.md > ci-logs/reference-comment-cut.md
+          gh pr comment ${{ github.event.pull_request.number }} --repo ${{ github.repository }} --body-file ci-logs/reference-comment-cut.md
 
       - uses: actions/upload-artifact@v4
         with:
-          name: geometry-reference
-          path: |
-            ${{ runner.temp }}/geometry-expected.txt
-            ${{ runner.temp }}/geometry-atan2f-expected.txt
+          name: references
+          path: ${{ runner.temp }}/refs
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 3
+
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
-          name: lists-reference
-          path: ${{ runner.temp }}/lists-expected.txt
-          if-no-files-found: error
-          retention-days: 1
-      - uses: actions/upload-artifact@v4
-        with:
-          name: stdalgo-reference
-          path: ${{ runner.temp }}/stdalgo-expected.txt
-          if-no-files-found: error
-          retention-days: 1
-      - uses: actions/upload-artifact@v4
-        with:
-          name: containers-reference
-          path: ${{ runner.temp }}/containers-expected.txt
-          if-no-files-found: error
-          retention-days: 1
-      - uses: actions/upload-artifact@v4
-        with:
-          name: tessdata-reference
-          path: ${{ runner.temp }}/tessdata-reference
-          if-no-files-found: error
-          retention-days: 1
-      - uses: actions/upload-artifact@v4
-        with:
-          name: functions-reference
-          path: ${{ runner.temp }}/functions-expected.txt
-          if-no-files-found: error
-          retention-days: 1
-      - uses: actions/upload-artifact@v4
-        with:
-          name: logf-reference
-          path: ${{ runner.temp }}/logf-expected.txt
-          if-no-files-found: error
-          retention-days: 1
-      - uses: actions/upload-artifact@v4
-        with:
-          name: networkio-reference
-          path: ${{ runner.temp }}/networkio-expected.txt
-          if-no-files-found: error
-          retention-days: 1
-      - uses: actions/upload-artifact@v4
-        with:
-          name: weightmatrix-reference
-          path: ${{ runner.temp }}/weightmatrix-reference
-          if-no-files-found: error
-          retention-days: 1
-      - uses: actions/upload-artifact@v4
-        with:
-          name: unicharset-reference
-          path: ${{ runner.temp }}/unicharset-reference
-          if-no-files-found: error
-          retention-days: 1
-      - uses: actions/upload-artifact@v4
-        with:
-          name: params-reference
-          path: ${{ runner.temp }}/params-expected.txt
-          if-no-files-found: error
-          retention-days: 1
-      - uses: actions/upload-artifact@v4
-        with:
-          name: params-oracle-reference
-          path: ${{ runner.temp }}/params-oracle-reference
-          if-no-files-found: error
-          retention-days: 1
-      - uses: actions/upload-artifact@v4
-        with:
-          name: binarize-reference
-          path: ${{ runner.temp }}/binarize-reference
-          if-no-files-found: error
-          retention-days: 1
-      - uses: actions/upload-artifact@v4
-        with:
-          name: dawg-reference
-          path: ${{ runner.temp }}/dawg-reference
-          if-no-files-found: error
-          retention-days: 1
+          name: reference-logs
+          path: ci-logs
+          if-no-files-found: ignore
+          retention-days: 3
 
   test:
     needs: reference
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ github.event_name == 'pull_request' && fromJSON('["ubuntu-24.04"]') || fromJSON('["ubuntu-24.04","windows-latest","macos-latest"]') }}
+        os: [ubuntu-24.04, windows-latest, macos-latest]
         tfm: [net8.0, net10.0]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
-
-      - name: Restore native oracle cache
-        uses: actions/cache@v4
-        with:
-          path: artifacts/oracle
-          key: tesseract-oracle-r2-${{ hashFiles('oracle/versions.env') }}
-          enableCrossOsArchive: true
 
       - name: Restore OCR corpus cache
         uses: actions/cache@v4
@@ -644,95 +121,21 @@ jobs:
           key: tesseract-corpus-${{ hashFiles('corpus/manifest.tsv', 'corpus/versions.env') }}
           enableCrossOsArchive: true
 
-      - name: Ensure OCR data is present
+      - name: Ensure OCR corpus is present
         shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           mkdir -p ci-logs
-          {
-            # The native oracle is a Linux build; test jobs only read reference artifacts,
-            # so other runners skip it (tar cannot create its symlinks on Windows).
-            if [ "$RUNNER_OS" != "Linux" ]; then
-              echo "Native oracle not needed on $RUNNER_OS."
-            elif [ ! -x artifacts/oracle/bin/tesseract ]; then
-              tools/oracle/fetch.sh
-            else
-              echo "Using cached native oracle."
-            fi
-            tools/corpus/fetch.sh
-          } 2>&1 | tee ci-logs/fetch-data.log
+          tools/corpus/fetch.sh 2>&1 | tee ci-logs/fetch-data.log
 
       - uses: actions/download-artifact@v4
         with:
-          name: stdalgo-reference
-          path: stdalgo-reference
+          name: references
+          path: refs
 
-      - uses: actions/download-artifact@v4
-        with:
-          name: lists-reference
-          path: lists-reference
-
-      - uses: actions/download-artifact@v4
-        with:
-          name: containers-reference
-          path: containers-reference
-
-      - uses: actions/download-artifact@v4
-        with:
-          name: tessdata-reference
-          path: tessdata-reference
-
-      - uses: actions/download-artifact@v4
-        with:
-          name: geometry-reference
-          path: geometry-reference
-
-      - uses: actions/download-artifact@v4
-        with:
-          name: functions-reference
-          path: functions-reference
-
-      - uses: actions/download-artifact@v4
-        with:
-          name: logf-reference
-          path: logf-reference
-
-      - uses: actions/download-artifact@v4
-        with:
-          name: networkio-reference
-          path: networkio-reference
-
-      - uses: actions/download-artifact@v4
-        with:
-          name: weightmatrix-reference
-          path: weightmatrix-reference
-
-      - uses: actions/download-artifact@v4
-        with:
-          name: unicharset-reference
-          path: unicharset-reference
-
-      - uses: actions/download-artifact@v4
-        with:
-          name: params-reference
-          path: params-reference
-
-      - uses: actions/download-artifact@v4
-        with:
-          name: params-oracle-reference
-          path: params-oracle-reference
-
-      - uses: actions/download-artifact@v4
-        with:
-          name: binarize-reference
-          path: binarize-reference
-
-      - uses: actions/download-artifact@v4
-        with:
-          name: dawg-reference
-          path: dawg-reference
+      - name: Export reference paths
+        shell: bash
+        run: bash tools/reference/export-refs.sh
 
       - uses: actions/setup-dotnet@v4
         with:
@@ -749,28 +152,11 @@ jobs:
 
       - name: Test (${{ matrix.tfm }})
         shell: bash
-        env:
-          TESS_STDALGO_EXPECTED: ${{ github.workspace }}/stdalgo-reference/stdalgo-expected.txt
-          TESS_NETWORKIO_EXPECTED: ${{ github.workspace }}/networkio-reference/networkio-expected.txt
-          TESS_LISTS_EXPECTED: ${{ github.workspace }}/lists-reference/lists-expected.txt
-          TESS_CONTAINERS_EXPECTED: ${{ github.workspace }}/containers-reference/containers-expected.txt
-          TESS_GEOMETRY_EXPECTED: ${{ github.workspace }}/geometry-reference/geometry-expected.txt
-          TESS_FUNCTIONS_EXPECTED: ${{ github.workspace }}/functions-reference/functions-expected.txt
-          TESS_LOGF_EXPECTED: ${{ github.workspace }}/logf-reference/logf-expected.txt
-          TESS_WEIGHTMATRIX_REFERENCE: ${{ github.workspace }}/weightmatrix-reference
-          TESS_UNICHARSET_REFERENCE: ${{ github.workspace }}/unicharset-reference
-          TESS_PARAMS_EXPECTED: ${{ github.workspace }}/params-reference/params-expected.txt
-          TESS_PARAMS_ORACLE_REFERENCE: ${{ github.workspace }}/params-oracle-reference
-          TESS_BINARIZE_REFERENCE: ${{ github.workspace }}/binarize-reference
-          TESS_DAWG_REFERENCE: ${{ github.workspace }}/dawg-reference
-          TESS_TESSDATA_REFERENCE: ${{ github.workspace }}/tessdata-reference
-          TESS_ORACLE_DIR: ${{ github.workspace }}/artifacts/oracle
-          TESS_CORPUS_DIR: ${{ github.workspace }}/artifacts/corpus
         run: |
           set -o pipefail
           mkdir -p ci-logs
           dotnet test tests/Tesseract.Managed.Tests -c Release -f ${{ matrix.tfm }} --no-build \
-            --blame-hang-timeout 10m \
+            --blame-hang-timeout 20m \
             --logger "trx;LogFileName=results.trx" --logger "console;verbosity=normal" \
             --results-directory TestResults 2>&1 | tee ci-logs/test.log
 
@@ -804,105 +190,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: test-results-${{ matrix.os }}-${{ matrix.tfm }}
-          path: TestResults
-          if-no-files-found: ignore
-
-  # Platform-independent kernels, on every OS the library supports. The reference file comes
-  # from the ubuntu job, so these run the same bit-exact comparisons on Windows and macOS:
-  # the point is that float results must not depend on the platform CRT or libm
-  # (ARCHITECTURE.md section 6). This is the job that catches a last-bit difference such as
-  # MathF.Exp on Windows. No OCR data is needed here.
-  kernels:
-    needs: reference
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, windows-latest, macos-latest]
-        tfm: [net8.0, net10.0]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/download-artifact@v4
-        with:
-          name: weightmatrix-reference
-          path: weightmatrix-reference
-
-      - uses: actions/download-artifact@v4
-        with:
-          name: geometry-reference
-          path: geometry-reference
-
-      - uses: actions/download-artifact@v4
-        with:
-          name: functions-reference
-          path: functions-reference
-
-      - uses: actions/download-artifact@v4
-        with:
-          name: logf-reference
-          path: logf-reference
-
-      - uses: actions/download-artifact@v4
-        with:
-          name: params-reference
-          path: params-reference
-
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: |
-            8.0.x
-            10.0.x
-
-      - name: Build
-        shell: bash
-        run: |
-          set -o pipefail
-          mkdir -p ci-logs
-          dotnet build Tesseract.Managed.slnx -c Release 2>&1 | tee ci-logs/build.log
-
-      - name: Test kernels (${{ matrix.tfm }})
-        shell: bash
-        env:
-          TESS_GEOMETRY_EXPECTED: ${{ github.workspace }}/geometry-reference/geometry-expected.txt
-          TESS_FUNCTIONS_EXPECTED: ${{ github.workspace }}/functions-reference/functions-expected.txt
-          TESS_LOGF_EXPECTED: ${{ github.workspace }}/logf-reference/logf-expected.txt
-          TESS_WEIGHTMATRIX_REFERENCE: ${{ github.workspace }}/weightmatrix-reference
-          TESS_PARAMS_EXPECTED: ${{ github.workspace }}/params-reference/params-expected.txt
-        run: |
-          set -o pipefail
-          mkdir -p ci-logs
-          dotnet test tests/Tesseract.Managed.Tests -c Release -f ${{ matrix.tfm }} --no-build \
-            --filter "FullyQualifiedName~Tesseract.Tests.Lstm.WeightMatrix|FullyQualifiedName~Tesseract.Tests.CCStruct.MatrixDeserializeSizeTests|FullyQualifiedName~Tesseract.Tests.CCStruct.GeometryReferenceTests.NativeGeometry|FullyQualifiedName~Tesseract.Tests.CCUtil.GlibcMathTests.Atan2fDenseReference|FullyQualifiedName~Tesseract.Tests.CCStruct.GeometryTests|FullyQualifiedName~Tesseract.Tests.CCStruct.PointsTests|FullyQualifiedName~Tesseract.Tests.CCStruct.RectTests|FullyQualifiedName~Tesseract.Tests.CCUtil.GlibcMathTests|FullyQualifiedName~Tesseract.Tests.CCUtil.GlibcPrintfTests|FullyQualifiedName~Tesseract.Tests.CCUtil.UnicharTests|FullyQualifiedName~Tesseract.Tests.CCUtil.UnicharsetTests|FullyQualifiedName~Tesseract.Tests.CCUtil.UnicharCompressTests.RecodedCharIdSetTruncateEqualityAndHashMatchUpstream|FullyQualifiedName~Tesseract.Tests.CCUtil.UnicharCompressTests.MalformedRecoderDataReturnsFalse|FullyQualifiedName~Tesseract.Tests.Lstm.FunctionsTests|FullyQualifiedName~Tesseract.Tests.Arch.ArchTests|FullyQualifiedName~Tesseract.Tests.Lstm.StrideMapTests|FullyQualifiedName~Tesseract.Tests.Lstm.NetworkIOTests|FullyQualifiedName~Tesseract.Tests.Lstm.NetworkScratchTests|FullyQualifiedName~Tesseract.Tests.CCUtil.ScanUtilsTests|FullyQualifiedName~Tesseract.Tests.Dict.DawgTests|FullyQualifiedName~Tesseract.Tests.Dict.TrieTests|(FullyQualifiedName~Tesseract.Tests.CCUtil.ParamsTests&FullyQualifiedName!~OracleTessdumpParamsMatchesByteForByte)" \
-            --blame-hang-timeout 20m \
-            --logger "trx;LogFileName=results.trx" --logger "console;verbosity=normal" \
-            --results-directory TestResults 2>&1 | tee ci-logs/test.log
-          python tests/native/geometry/verify_results.py TestResults/results.trx 2>&1 | tee -a ci-logs/test.log
-
-      - name: Report failure to PR
-        if: failure() && github.event_name == 'pull_request'
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          {
-            echo "### Kernels CI failure: ${{ matrix.os }} / ${{ matrix.tfm }} (commit ${GITHUB_SHA::8})"
-            for f in ci-logs/build.log ci-logs/test.log; do
-              [ -f "$f" ] || continue
-              echo
-              echo "#### $f"
-              echo '```'
-              tail -n 60 "$f"
-              echo '```'
-            done
-          } > ci-logs/kernels-comment.md
-          gh pr comment ${{ github.event.pull_request.number }} --repo ${{ github.repository }} --body-file ci-logs/kernels-comment.md
-
-      - name: Upload test results
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: kernels-results-${{ matrix.os }}-${{ matrix.tfm }}
           path: TestResults
           if-no-files-found: ignore
