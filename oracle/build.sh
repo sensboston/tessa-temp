@@ -2,6 +2,13 @@
 # Build the native Tesseract oracle and pack it into oracle-linux-x64.tar.gz.
 # See docs/ORACLE.md for what is built and why.
 #
+# The build has three parts:
+#   1. Leptonica and Tesseract, patched with oracle/patches/*.patch, shared
+#      libraries for bin/ and lib/ of the archive;
+#   2. a second Tesseract build with a static libtesseract.a, only to link
+#      bin/tessdump (see oracle/tools/CMakeLists.txt);
+#   3. the archive: bin, lib, include and share (the upstream configs).
+#
 # Environment:
 #   COVERAGE=1        build with --coverage -O0 (for M0.12, not published)
 #   ORACLE_WORK_DIR   work directory (default: ./oracle-build)
@@ -21,6 +28,10 @@ LEPT_SRC="$WORK_DIR/leptonica-src"
 LEPT_BUILD="$WORK_DIR/leptonica-build"
 TESS_SRC="$WORK_DIR/tesseract-src"
 TESS_BUILD="$WORK_DIR/tesseract-build"
+# Static libtesseract.a for tessdump only; see docs/ORACLE.md.
+TESS_STATIC_BUILD="$WORK_DIR/tesseract-static-build"
+TOOLS_SRC="$SCRIPT_DIR/tools"
+TOOLS_BUILD="$WORK_DIR/tools-build"
 
 log() { echo "[oracle-build] $*"; }
 die() { echo "[oracle-build] ERROR: $*" >&2; exit 1; }
@@ -84,6 +95,21 @@ mkdir -p "$WORK_DIR"
 clone_pinned "$LEPTONICA_REPO" "$LEPTONICA_TAG" "$LEPTONICA_COMMIT" "$LEPT_SRC" "Leptonica"
 clone_pinned "$TESSERACT_REPO" "$TESSERACT_TAG" "$TESSERACT_COMMIT" "$TESS_SRC" "Tesseract"
 
+# Apply the dump patch (and any later one, in name order). See docs/DUMPS.md
+# for what the patch adds and docs/ORACLE.md for why it is a patch and not a
+# copy of the upstream files.
+log "Applying patches from oracle/patches"
+shopt -s nullglob
+PATCHES=("$SCRIPT_DIR"/patches/*.patch)
+shopt -u nullglob
+[ "${#PATCHES[@]}" -gt 0 ] || die "no patches found in oracle/patches"
+for patch in "${PATCHES[@]}"; do
+  log "Applying $(basename "$patch")"
+  git -C "$TESS_SRC" apply --verbose "$patch" || die "failed to apply $(basename "$patch")"
+done
+grep -q "TESS_DUMP_DIR" "$TESS_SRC/src/ccutil/tessdump.cpp" ||
+  die "the dump patch did not add src/ccutil/tessdump.cpp; review oracle/patches"
+
 # Upstream compiles src/arch/dotproduct.cpp with -O3 -ffast-math (see
 # DOTPRODUCT_FLAGS in CMakeLists.txt). -ffast-math implies
 # -ffp-contract=fast, so the compiler would fuse multiply-add on its own
@@ -116,12 +142,12 @@ COMMON_CMAKE=(
   -DCMAKE_INSTALL_RPATH='$ORIGIN/../lib;$ORIGIN'
   -DCMAKE_INSTALL_RPATH_USE_LINK_PATH=OFF
   -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
-  -DBUILD_SHARED_LIBS=ON
 )
 
 log "Configuring Leptonica"
 cmake -S "$LEPT_SRC" -B "$LEPT_BUILD" -G "$GENERATOR" \
   "${COMMON_CMAKE[@]}" \
+  -DBUILD_SHARED_LIBS=ON \
   -DSW_BUILD=OFF \
   -DENABLE_ZLIB=ON \
   -DENABLE_PNG=ON \
@@ -144,6 +170,7 @@ cmake --install "$LEPT_BUILD"
 log "Configuring Tesseract"
 cmake -S "$TESS_SRC" -B "$TESS_BUILD" -G "$GENERATOR" \
   "${COMMON_CMAKE[@]}" \
+  -DBUILD_SHARED_LIBS=ON \
   -DDISABLED_LEGACY_ENGINE=ON \
   -DFAST_FLOAT=ON \
   -DGRAPHICS_DISABLED=ON \
@@ -153,17 +180,61 @@ cmake -S "$TESS_SRC" -B "$TESS_BUILD" -G "$GENERATOR" \
   -DDISABLE_TIFF=OFF \
   -DDISABLE_ARCHIVE=ON \
   -DDISABLE_CURL=ON \
-  -DINSTALL_CONFIGS=OFF \
+  -DINSTALL_CONFIGS=ON \
   -DLeptonica_DIR="$PREFIX/lib/cmake/leptonica" \
   -DCMAKE_DISABLE_FIND_PACKAGE_PkgConfig=ON \
   -DCMAKE_DISABLE_FIND_PACKAGE_ICU=ON
 
-log "Building Tesseract (tesseract, combine_tessdata, dawg2wordlist)"
-cmake --build "$TESS_BUILD" --target tesseract combine_tessdata dawg2wordlist wordlist2dawg --parallel
+# The dump points live in libtesseract, so the library must be built too.
+log "Building Tesseract (libtesseract, tesseract, combine_tessdata, dawg2wordlist)"
+cmake --build "$TESS_BUILD" --target libtesseract tesseract combine_tessdata dawg2wordlist \
+  wordlist2dawg --parallel
 log "Installing Tesseract to $PREFIX"
 cmake --install "$TESS_BUILD"
 
-for f in bin/tesseract bin/combine_tessdata bin/dawg2wordlist; do
+# Static libtesseract.a in its own build directory, only for bin/tessdump.
+# The shared library above stays exactly as it is: hidden visibility, same
+# flags. tessdump links the static archive whole, so the global *_VAR
+# constructors that register the parameters run and every internal symbol
+# (TessdataManager, LSTMRecognizer, UNICHARSET, UnicharCompress) is present.
+log "Configuring static Tesseract for tessdump"
+cmake -S "$TESS_SRC" -B "$TESS_STATIC_BUILD" -G "$GENERATOR" \
+  "${COMMON_CMAKE[@]}" \
+  -DBUILD_SHARED_LIBS=OFF \
+  -DDISABLED_LEGACY_ENGINE=ON \
+  -DFAST_FLOAT=ON \
+  -DGRAPHICS_DISABLED=ON \
+  -DOPENMP_BUILD=OFF \
+  -DBUILD_TRAINING_TOOLS=OFF \
+  -DBUILD_TESTS=OFF \
+  -DDISABLE_TIFF=OFF \
+  -DDISABLE_ARCHIVE=ON \
+  -DDISABLE_CURL=ON \
+  -DINSTALL_CONFIGS=OFF \
+  -DLeptonica_DIR="$PREFIX/lib/cmake/leptonica" \
+  -DCMAKE_DISABLE_FIND_PACKAGE_PkgConfig=ON \
+  -DCMAKE_DISABLE_FIND_PACKAGE_ICU=ON
+log "Building static libtesseract.a"
+cmake --build "$TESS_STATIC_BUILD" --target libtesseract --parallel
+[ -f "$TESS_STATIC_BUILD/libtesseract.a" ] ||
+  die "expected libtesseract.a in $TESS_STATIC_BUILD"
+
+log "Building tessdump from oracle/tools"
+cmake -S "$TOOLS_SRC" -B "$TOOLS_BUILD" -G "$GENERATOR" \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_INSTALL_PREFIX="$PREFIX" \
+  -DCMAKE_CXX_FLAGS="$CXX_FLAGS" \
+  -DCMAKE_CXX_FLAGS_RELEASE="$RELEASE_FLAGS" \
+  -DCMAKE_EXE_LINKER_FLAGS="$LINK_FLAGS" \
+  -DTESSERACT_SOURCE_DIR="$TESS_SRC" \
+  -DTESSERACT_STATIC_LIB="$TESS_STATIC_BUILD/libtesseract.a" \
+  -DTESSERACT_BUILD_DIR="$TESS_STATIC_BUILD" \
+  -DLEPTONICA_INCLUDE_DIR="$PREFIX/include/leptonica" \
+  -DLEPTONICA_LIBRARY="$PREFIX/lib/libleptonica.so"
+cmake --build "$TOOLS_BUILD" --parallel
+cmake --install "$TOOLS_BUILD"
+
+for f in bin/tesseract bin/tessdump bin/combine_tessdata bin/dawg2wordlist; do
   [ -x "$PREFIX/$f" ] || die "expected binary missing after install: $f"
 done
 [ -f "$PREFIX/lib/libleptonica.so" ] || die "libleptonica.so missing after install"
@@ -171,7 +242,13 @@ ls "$PREFIX"/lib/libtesseract.so* >/dev/null 2>&1 || die "libtesseract.so missin
 
 log "Packing $ARCHIVE"
 rm -f "$ARCHIVE"
-tar -czf "$ARCHIVE" -C "$PREFIX" bin lib include
+# share/ carries the upstream tessdata configs (INSTALL_CONFIGS=ON), so the
+# archive is self-contained for tessdump params and for -c experiments.
+for f in share/tessdata/configs/tsv share/tessdata/configs/hocr; do
+  [ -f "$PREFIX/$f" ] || die "expected upstream config missing after install: $f"
+done
+
+tar -czf "$ARCHIVE" -C "$PREFIX" bin lib include share
 log "Archive contents (first 50 entries):"
 tar -tzf "$ARCHIVE" > "$WORK_DIR/archive-contents.txt"
 head -50 "$WORK_DIR/archive-contents.txt"

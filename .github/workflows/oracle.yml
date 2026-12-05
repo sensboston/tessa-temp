@@ -1,14 +1,17 @@
 name: oracle
 
 # Builds the native Tesseract oracle (Leptonica + Tesseract) and checks it.
-# - pull requests touching oracle/** or this file: build + checks, archive as artifact.
+# - pull requests touching oracle/**, tools/oracle/** or this file:
+#   build + checks + dumps, archive as artifact.
 # - workflow_dispatch on main: build + checks + publish archive as release asset.
-# See docs/ORACLE.md.
+# See docs/ORACLE.md (build and checks) and docs/DUMPS.md (the dumps).
 
 on:
   pull_request:
     paths:
       - 'oracle/**'
+      - 'tools/oracle/**'
+      - 'corpus/**'
       - '.github/workflows/oracle.yml'
   workflow_dispatch:
 
@@ -89,7 +92,7 @@ jobs:
         run: |
           set -o pipefail
           {
-            for bin in oracle-check/bin/tesseract oracle-check/bin/combine_tessdata oracle-check/bin/dawg2wordlist; do
+            for bin in oracle-check/bin/tesseract oracle-check/bin/tessdump oracle-check/bin/combine_tessdata oracle-check/bin/dawg2wordlist; do
               echo "== ldd $bin =="
               ldd "$bin"
             done
@@ -99,6 +102,7 @@ jobs:
             ldd oracle-check/lib/libleptonica.so
             echo "== readelf RPATH/RUNPATH =="
             readelf -d oracle-check/bin/tesseract | grep -E "RPATH|RUNPATH" || true
+            readelf -d oracle-check/bin/tessdump | grep -E "RPATH|RUNPATH" || true
             readelf -d oracle-check/lib/libtesseract.so | grep -E "RPATH|RUNPATH" || true
           } > ci-logs/check-ldd.log 2>&1
           cat ci-logs/check-ldd.log
@@ -106,6 +110,12 @@ jobs:
           grep -q "libleptonica.so.*oracle-check/lib" ci-logs/check-ldd.log || { echo "FAIL: libleptonica not resolved from archive" >&2; exit 1; }
           if grep -E "libleptonica.*=> /usr/lib" ci-logs/check-ldd.log; then echo "FAIL: libleptonica resolved to system" >&2; exit 1; fi
           if grep -E "libtesseract.*=> /usr/lib" ci-logs/check-ldd.log; then echo "FAIL: libtesseract resolved to system" >&2; exit 1; fi
+          # tessdump links the static libtesseract.a, so it must NOT appear as a
+          # dynamic dependency of tessdump itself; it may still show up through
+          # bin/tesseract above.
+          if awk '/^== ldd /{ on = ($0 ~ /\/tessdump ==/) } on' ci-logs/check-ldd.log | grep -q "libtesseract"; then
+            echo "FAIL: tessdump has a dynamic libtesseract dependency" >&2; exit 1
+          fi
           echo "PASS: ldd check"
 
       - name: Check combine_tessdata usage
@@ -155,6 +165,219 @@ jobs:
           if grep -q -- "-ffast-math" oracle-build/tesseract-build/compile_commands.json oracle-build/leptonica-build/compile_commands.json; then echo "FAIL: -ffast-math present in compile commands" >&2; exit 1; fi
           echo "PASS: -ffp-contract=off proof"
 
+      - name: Check tessdump usage and model dumps
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -o pipefail
+          mkdir -p ci-logs dumps
+          {
+            TESS_CORPUS_DIR="$(tools/corpus/fetch.sh)"
+            export TESS_CORPUS_DIR
+            echo "corpus: $TESS_CORPUS_DIR"
+            echo "== tessdump (no arguments) =="
+            set +e
+            ./oracle-check/bin/tessdump > usage.log 2>&1
+            USAGE_CODE=$?
+            set -e
+            cat usage.log
+            echo "exit code: $USAGE_CODE"
+            if [ "$USAGE_CODE" -ne 2 ]; then echo "FAIL: expected exit 2 from a usage error, got $USAGE_CODE" >&2; exit 1; fi
+            grep -q "Usage: tessdump" usage.log || { echo "FAIL: expected a usage message" >&2; exit 1; }
+
+            echo
+            echo "== model dumps for every model of the corpus =="
+            FAILED=0
+            for set in tessdata_fast tessdata_best; do
+              for model in "$TESS_CORPUS_DIR/models/$set"/*.traineddata; do
+                [ -f "$model" ] || { echo "FAIL: no models in $set" >&2; exit 1; }
+                lang="$(basename "$model" .traineddata)"
+                echo "-- $set/$lang"
+                for command in tessdata unicharset recoder; do
+                  if ! ./oracle-check/bin/tessdump "$command" "$TESS_CORPUS_DIR/models/$set" "$lang" \
+                      > "dumps/$set-$lang-$command.txt" 2> "dumps/$set-$lang-$command.err"; then
+                    echo "FAIL: tessdump $command $set $lang" >&2
+                    cat "dumps/$set-$lang-$command.err" >&2
+                    FAILED=1
+                    continue
+                  fi
+                  lines="$(wc -l < "dumps/$set-$lang-$command.txt")"
+                  echo "   $command: $lines lines"
+                  if [ "$lines" -lt 3 ]; then echo "FAIL: $set/$lang/$command is empty" >&2; FAILED=1; fi
+                  head -1 "dumps/$set-$lang-$command.txt" | grep -q "^tessdump 1 " ||
+                    { echo "FAIL: $set/$lang/$command has no format line" >&2; FAILED=1; }
+                done
+                # M0 gate: the components the task names must be present, with
+                # an offset and length inside the file and a digest.
+                awk -F'\t' '$1 == 17 && $5 == 1 && $3 >= 196 && $4 > 0 && length($6) == 64 {
+                               found = 1 } END { exit !found }' \
+                  "dumps/$set-$lang-tessdata.txt" ||
+                  { echo "FAIL: $set/$lang has no usable lstm component" >&2; FAILED=1; }
+                awk -F'\t' '$1 == "size" && $2 > 0 { found = 1 } END { exit !found }' \
+                  "dumps/$set-$lang-unicharset.txt" ||
+                  { echo "FAIL: $set/$lang has no unicharset size" >&2; FAILED=1; }
+                awk -F'\t' '$1 == "code_range" && $2 > 0 { found = 1 } END { exit !found }' \
+                  "dumps/$set-$lang-recoder.txt" ||
+                  { echo "FAIL: $set/$lang has no recoder code range" >&2; FAILED=1; }
+                # The unicharset dump must have one row per unicharset entry.
+                US_SIZE="$(awk -F'\t' '$1 == "size" { print $2 }' "dumps/$set-$lang-unicharset.txt")"
+                US_ROWS="$(awk -F'\t' '$1 ~ /^[0-9]+$/ { n++ } END { print n + 0 }' \
+                  "dumps/$set-$lang-unicharset.txt")"
+                [ "$US_ROWS" = "$US_SIZE" ] ||
+                  { echo "FAIL: $set/$lang has $US_ROWS unicharset rows, size is $US_SIZE" >&2; FAILED=1; }
+              done
+            done
+            [ "$FAILED" -eq 0 ] || { echo "FAIL: some model dumps failed" >&2; exit 1; }
+
+            echo
+            echo "== dumps are deterministic =="
+            ./oracle-check/bin/tessdump unicharset "$TESS_CORPUS_DIR/models/tessdata_best" eng > again.txt 2>/dev/null
+            cmp again.txt "dumps/tessdata_best-eng-unicharset.txt" ||
+              { echo "FAIL: unicharset dump is not deterministic" >&2; exit 1; }
+            echo "PASS: two runs give identical bytes"
+
+            echo
+            echo "== model sets: TESS_DUMP_DIR layout =="
+            TESS_DUMP_DIR="$PWD/dumps-tree" ./oracle-check/bin/tessdump model \
+              "$TESS_CORPUS_DIR/models/tessdata_fast" deu > model.log 2>&1
+            cat model.log
+            for f in tessdata.txt unicharset.txt recoder.txt; do
+              [ -f "dumps-tree/tessdata_fast/deu/$f" ] ||
+                { echo "FAIL: model did not write dumps-tree/tessdata_fast/deu/$f" >&2; exit 1; }
+            done
+            for f in tessdata.txt unicharset.txt recoder.txt; do
+              cmp "dumps-tree/tessdata_fast/deu/$f" "dumps/tessdata_fast-deu-$f" ||
+                { echo "FAIL: tessdump model and tessdump deu disagree on $f" >&2; exit 1; }
+            done
+            echo "PASS: tessdump model matches the per-file commands"
+          } > ci-logs/check-tessdump.log 2>&1 || { cat ci-logs/check-tessdump.log; exit 1; }
+          tail -40 ci-logs/check-tessdump.log
+
+      - name: Check params dumps
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p ci-logs
+          {
+            TESS_CORPUS_DIR="$(tools/corpus/fetch.sh)"
+            export TESS_CORPUS_DIR
+            TESSDATA="$TESS_CORPUS_DIR/models/tessdata_fast"
+            CONFIGS="$PWD/oracle-check/share/tessdata/configs"
+            # tessdump params must print exactly what `tesseract
+            # --print-parameters` prints, which is ParamUtils::PrintParams for
+            # the global and the member parameter vectors. --print-parameters
+            # still needs the image and output-base arguments to be parsed (see
+            # ParseArgs in src/tesseract.cpp), but it prints and returns before
+            # touching either, so the check needs no image.
+            RUN_CLI=(./oracle-check/bin/tesseract --print-parameters --tessdata-dir "$TESSDATA" -l eng no-image no-output)
+            RUN_TOOL=(./oracle-check/bin/tessdump params "$TESSDATA" eng)
+
+            echo "== params, default (eng fast) =="
+            "${RUN_TOOL[@]}" > params-eng.txt 2> params-eng.err
+            echo "lines: $(wc -l < params-eng.txt)"
+            head -3 params-eng.txt
+            grep -q "^Tesseract parameters:$" params-eng.txt || { echo "FAIL: missing header" >&2; exit 1; }
+            "${RUN_CLI[@]}" > params-tesseract.txt 2> params-tesseract.err ||
+              { echo "FAIL: tesseract --print-parameters failed" >&2; cat params-tesseract.err >&2; exit 1; }
+            diff -u params-tesseract.txt params-eng.txt > params-diff.txt || {
+              echo "FAIL: tessdump params differs from tesseract --print-parameters" >&2
+              cat params-diff.txt >&2
+              exit 1
+            }
+            echo "PASS: identical to tesseract --print-parameters ($(wc -l < params-eng.txt) lines)"
+
+            echo
+            echo "== params, one upstream config each =="
+            [ -d "$CONFIGS" ] || { echo "FAIL: $CONFIGS is missing from the archive (INSTALL_CONFIGS)" >&2; exit 1; }
+            COUNT=0
+            CHANGED=0
+            for config in "$CONFIGS"/*; do
+              name="$(basename "$config")"
+              "${RUN_TOOL[@]}" "$config" > "params-$name.txt" 2> "params-$name.err" ||
+                { echo "FAIL: tessdump params with config $name" >&2; cat "params-$name.err" >&2; exit 1; }
+              "${RUN_CLI[@]}" "$config" > "params-cli-$name.txt" 2> /dev/null ||
+                { echo "FAIL: tesseract --print-parameters with config $name" >&2; exit 1; }
+              diff -u "params-cli-$name.txt" "params-$name.txt" > "params-diff-$name.txt" || {
+                echo "FAIL: config $name: tessdump params differs from the CLI" >&2
+                cat "params-diff-$name.txt" >&2
+                exit 1
+              }
+              if ! cmp -s "params-$name.txt" params-eng.txt; then CHANGED=$((CHANGED + 1)); fi
+              COUNT=$((COUNT + 1))
+              echo "   $name: $(wc -l < "params-$name.txt") lines"
+            done
+            echo "configs checked: $COUNT, of which $CHANGED change at least one value"
+            [ "$COUNT" -ge 27 ] || { echo "FAIL: expected 27 configs, found $COUNT" >&2; exit 1; }
+            # At least the output configs must change something; a dump that
+            # ignores the config file would pass the diff above only if the CLI
+            # ignored it too, so this is a second, independent check.
+            [ "$CHANGED" -ge 5 ] || { echo "FAIL: only $CHANGED configs changed a parameter" >&2; exit 1; }
+
+            echo
+            echo "== sample: what two configs change =="
+            for name in tsv hocr digits; do
+              [ -f "params-$name.txt" ] || continue
+              echo "-- $name"
+              grep -E "^(tessedit_create_tsv|tessedit_create_hocr|tessedit_char_whitelist)	" \
+                "params-$name.txt" || true
+            done
+          } > ci-logs/check-params.log 2>&1 || { cat ci-logs/check-params.log; exit 1; }
+          tail -40 ci-logs/check-params.log
+
+      - name: Check binarized image dump
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p ci-logs dump-bin
+          {
+            TESS_CORPUS_DIR="$(tools/corpus/fetch.sh)"
+            export TESS_CORPUS_DIR
+            TESSDATA="$TESS_CORPUS_DIR/models/tessdata_fast"
+            IMAGE="$TESS_CORPUS_DIR/pages/phototest.tif"
+            [ -f "$IMAGE" ] || { echo "FAIL: $IMAGE is missing" >&2; exit 1; }
+
+            echo "== tessdump binarize =="
+            ./oracle-check/bin/tessdump binarize "$TESSDATA" eng "$IMAGE" dump-bin/tool.pnm --psm 3
+            head -c 32 dump-bin/tool.pnm | od -c | head -3
+            grep -q "^P4" dump-bin/tool.pnm || { echo "FAIL: expected a PBM (P4) image" >&2; exit 1; }
+            echo "size: $(stat -c %s dump-bin/tool.pnm) bytes"
+
+            echo
+            echo "== TESS_DUMP_DIR binarized image, written by the dump point =="
+            TESS_DUMP_DIR="$PWD/dump-bin/tree" ./oracle-check/bin/tesseract "$IMAGE" stdout \
+              --tessdata-dir "$TESSDATA" -l eng --oem 1 --psm 6 > dump-bin/ocr.txt 2> dump-bin/ocr.err
+            head -3 dump-bin/ocr.txt
+            ls -l dump-bin/tree
+            [ -f dump-bin/tree/phototest.tif.binarized.pnm ] ||
+              { echo "FAIL: the dump point wrote no binarized image" >&2; cat dump-bin/ocr.err >&2; exit 1; }
+
+            echo
+            echo "== the two agree byte for byte =="
+            cmp dump-bin/tool.pnm dump-bin/tree/phototest.tif.binarized.pnm ||
+              { echo "FAIL: tessdump binarize and the dump point disagree" >&2; exit 1; }
+
+            echo
+            echo "== the dump is stable (second run) =="
+            TESS_DUMP_DIR="$PWD/dump-bin/tree2" ./oracle-check/bin/tesseract "$IMAGE" stdout \
+              --tessdata-dir "$TESSDATA" -l eng --oem 1 --psm 6 > /dev/null 2>&1
+            cmp dump-bin/tree/phototest.tif.binarized.pnm dump-bin/tree2/phototest.tif.binarized.pnm ||
+              { echo "FAIL: the binarized dump is not deterministic" >&2; exit 1; }
+            echo "PASS: binarized image dump"
+          } > ci-logs/check-binarize.log 2>&1 || { cat ci-logs/check-binarize.log; exit 1; }
+          tail -40 ci-logs/check-binarize.log
+
+      - name: Upload dumps artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: oracle-dumps
+          path: |
+            dumps
+            dumps-tree
+            dump-bin
+            params-*.txt
+          if-no-files-found: warn
+
       - name: Check archive
         shell: bash
         run: |
@@ -182,7 +405,7 @@ jobs:
         run: |
           {
             echo "### Oracle CI failure (commit ${GITHUB_SHA::8})"
-            for f in ci-logs/toolchain.log ci-logs/apt.log ci-logs/build.log ci-logs/check-version.log ci-logs/check-list-langs.log ci-logs/check-ldd.log ci-logs/check-combine.log ci-logs/check-flags.log ci-logs/check-archive.log; do
+            for f in ci-logs/toolchain.log ci-logs/apt.log ci-logs/build.log ci-logs/check-version.log ci-logs/check-list-langs.log ci-logs/check-ldd.log ci-logs/check-combine.log ci-logs/check-flags.log ci-logs/check-tessdump.log ci-logs/check-params.log ci-logs/check-binarize.log ci-logs/check-archive.log; do
               [ -f "$f" ] || continue
               echo
               echo "#### $f"
@@ -211,6 +434,35 @@ jobs:
             echo '```'
             cat ci-logs/check-flags.log
             echo '```'
+            echo
+            echo "#### Dumps (M0.3)"
+            echo
+            echo "\`tessdump\` on every model of the corpus, the parameter dump compared"
+            echo "with \`tesseract --print-parameters\`, and the binarized image of"
+            echo "\`pages/phototest.tif\`. The files are in the \`oracle-dumps\` artifact."
+            echo '```'
+            cat ci-logs/check-tessdump.log
+            echo '```'
+            echo
+            echo "#### Parameters"
+            echo '```'
+            cat ci-logs/check-params.log
+            echo '```'
+            echo
+            echo "#### Binarized image"
+            echo '```'
+            cat ci-logs/check-binarize.log
+            echo '```'
+            echo
+            echo "#### Sample dump lines"
+            for f in dumps/tessdata_fast-eng-tessdata.txt dumps/tessdata_fast-eng-unicharset.txt dumps/tessdata_fast-eng-recoder.txt; do
+              [ -f "$f" ] || continue
+              echo
+              echo "\`$f\` (first 6 lines, $(wc -l < "$f") total):"
+              echo '```'
+              head -6 "$f"
+              echo '```'
+            done
             echo
             echo "#### Archive"
             echo '```'

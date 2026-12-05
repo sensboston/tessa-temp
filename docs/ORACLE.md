@@ -10,13 +10,20 @@ pinned upstream commits. Tests use it as the reference for the managed port
 |---|---|
 | Leptonica | tag `1.87.0`, commit `13275a278eb55b5746e33f95fbf5a2c8f604b3ab` |
 | Tesseract | tag `5.5.5`, commit `4292f6890aa86ef64eba32090358f40f69dd6d28` |
-| Release tag | `oracle-5.5.5-r1` |
-| Archive | `oracle-linux-x64.tar.gz` with `bin/`, `lib/`, `include/` |
+| Release tag | `oracle-5.5.5-r2` |
+| Archive | `oracle-linux-x64.tar.gz` with `bin/`, `lib/`, `include/`, `share/` |
 
-Binaries: `tesseract`, `combine_tessdata`, `dawg2wordlist`, `wordlist2dawg`. `wordlist2dawg` is built because the upstream install rules include it whenever training tools are enabled.
+Binaries: `tesseract`, `tessdump`, `combine_tessdata`, `dawg2wordlist`, `wordlist2dawg`. `wordlist2dawg` is built because the upstream install rules include it whenever training tools are enabled.
 Libraries: `libtesseract`, `libleptonica` (and `libcommon_training` for the
-training tools). Headers: `include/tesseract/`, `include/leptonica/`.
+training tools). Headers: `include/tesseract/`, `include/leptonica/`. Data:
+`share/tessdata/configs/` and `share/tessdata/tessconfigs/`, the 27 + 6
+upstream config files, so the archive is self-contained for
+`tessdump params <config>` and `-c` experiments.
 Versions and commits are pinned in `oracle/versions.env`.
+
+The build is patched with `oracle/patches/*.patch` before configure. The patch
+adds the `TESS_DUMP_DIR` dump points and the code `tessdump` prints; see
+`docs/DUMPS.md` for the formats and for what the patch changes.
 
 ## Build flags and why
 
@@ -51,6 +58,17 @@ prefix. The important flags:
 - Leptonica: `-DENABLE_ZLIB=ON -DENABLE_PNG=ON -DENABLE_JPEG=ON
   -DENABLE_TIFF=ON` (image reading), `-DENABLE_GIF=OFF
   -DENABLE_WEBP=OFF -DENABLE_OPENJPEG=OFF -DBUILD_PROG=OFF` (no extra).
+- `-DINSTALL_CONFIGS=ON`: the upstream `tessdata/configs` and
+  `tessdata/tessconfigs` are installed into `share/tessdata/` and packed, so
+  the archive carries the config files `tessdump params` and the `-c` option
+  of the CLI can use.
+- The dump patch (`oracle/patches/0001-tess-dump.patch`) is applied to the
+  Tesseract source right after the clone, then the `-ffast-math` edit below.
+  The build fails if the patch does not apply, so a silent loss of the dump
+  points is not possible. A second Tesseract build directory with
+  `-DBUILD_SHARED_LIBS=OFF` produces `libtesseract.a` only to link
+  `bin/tessdump`; `lib/libtesseract.so` and `bin/tesseract` come from the
+  first, shared build and are unchanged.
 - `-DBUILD_SHARED_LIBS=ON` and install RPATH `$ORIGIN/../lib:$ORIGIN`.
   After unpacking, the binaries find `libtesseract` and `libleptonica`
   in the archive `lib/` directory. No install and no `LD_LIBRARY_PATH`
@@ -60,7 +78,9 @@ prefix. The important flags:
   CPU.
 
 Coverage build (for M0.12, not published now): `COVERAGE=1` uses
-`--coverage -O0` (plus `-ffp-contract=off`) and `--coverage` link flags.
+`--coverage -O0` (plus `-ffp-contract=off`) and `--coverage` link flags. It
+adds `--coverage` to the static library and to `tessdump` as well, so the
+coverage of the dump code is counted like the rest.
 
 ## How to rebuild
 
@@ -88,7 +108,10 @@ The script downloads the archive from the release named in
 `artifacts/oracle`, and prints that path. It works locally and in CI.
 You need `gh` authenticated (`gh auth login`) and a git checkout of this
 repository (or set `GH_REPO`). If the release does not exist yet, the
-script stops with a clear error. Set `ORACLE_DEST` to unpack elsewhere.
+script falls back to `ORACLE_RELEASE_FALLBACK` of the same file (currently
+`oracle-5.5.5-r1`) and says so, so `build.yml` keeps running between the merge
+of a new oracle version and its publication; if that release is missing too,
+it stops with a clear error. Set `ORACLE_DEST` to unpack elsewhere.
 
 ## How to run
 
@@ -100,10 +123,19 @@ artifacts/oracle/bin/tesseract --version
 artifacts/oracle/bin/tesseract image.png stdout --tessdata-dir /path/to/tessdata
 artifacts/oracle/bin/combine_tessdata
 artifacts/oracle/bin/dawg2wordlist
+artifacts/oracle/bin/tessdump tessdata artifacts/corpus/models/tessdata_fast eng
 ```
 
 `combine_tessdata` without arguments prints its usage. `dawg2wordlist`
-takes `<unicharset> <dawgfile> <wordlistfile>`.
+takes `<unicharset> <dawgfile> <wordlistfile>`. `tessdump` prints the dumps
+the managed tests compare against; `docs/DUMPS.md` has the commands.
+
+To write the dumps while the engine runs, set `TESS_DUMP_DIR`:
+
+```sh
+TESS_DUMP_DIR=/tmp/dumps artifacts/oracle/bin/tesseract image.png stdout \
+  --tessdata-dir /path/to/tessdata -l eng --oem 1 --psm 6
+```
 
 ## apt packages
 
@@ -144,6 +176,17 @@ Checks after the build, run against the unpacked archive:
 - `ldd` on the three binaries shows no `not found`, and `libleptonica`
   resolves inside the archive, not to `/usr/lib`.
 - `combine_tessdata` without arguments prints its usage.
+- `tessdump tessdata`, `unicharset` and `recoder` run on all 12 models; the
+  output has the format line, the `lstm` component, the unicharset size and
+  the recoder code range; a second run gives identical bytes; `tessdump model`
+  writes the same three files as the three commands.
+- `tessdump params` is byte identical to `tesseract --print-parameters`, with
+  no config and with each of the 27 upstream configs, and at least 5 of those
+  configs change a value.
+- `tessdump binarize` of `pages/phototest.tif` is byte identical to the
+  `*.binarized.pnm` the `TESS_DUMP_DIR` dump point writes in a normal OCR run,
+  and a second run writes the same bytes. The dumps are uploaded as the
+  `oracle-dumps` artifact.
 - Every compile command in `compile_commands.json` contains
   `-ffp-contract=off` and none contains `-ffast-math` (also checked in
   `CMakeCache.txt`). The proof is written to the CI log and, on pull
@@ -151,4 +194,8 @@ Checks after the build, run against the unpacked archive:
 
 Each step writes its log to `ci-logs/`. On failure, the workflow posts
 the log tails as a PR comment. On success, it posts the version output,
-the flag proof, and the archive size and hash as a PR comment.
+the flag proof, the dump checks with the first lines of the three `eng`
+dumps, and the archive size and hash as a PR comment.
+
+The dump checks require the corpus, so the workflow paths include
+`corpus/**` and `tools/oracle/**` as well as `oracle/**`.
