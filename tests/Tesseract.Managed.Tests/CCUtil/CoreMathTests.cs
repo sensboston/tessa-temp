@@ -350,6 +350,51 @@ public sealed class CoreMathTests
         Assert.True(double.IsNaN(CoreMath.Atan2(1.0, double.NaN)));
     }
 
+    // CORE-MATH atan2 calls exit(1) for this input (its result lies within 2^-152 ulp of a
+    // rounding boundary). The exact value, from 100-digit arithmetic with the series
+    // t - t^3/3 + t^5/5 - t^7/7 on the exact quotient, is slightly above the midpoint of
+    // 0x1.7ffffffffffffp-51 and its lower neighbour, so the correctly rounded result is
+    // 0x1.7ffffffffffffp-51 (bits 0x3cc7ffffffffffff).
+    [Fact]
+    public void Atan2HardCaseBeyondCoreMathPrecision()
+    {
+        double y = FromBits(0x3CC8000000000003UL); // 0x1.8000000000003p-51
+        double x = FromBits(0x3FF0000000000003UL); // 0x1.0000000000003p+0
+        Assert.Equal(0x3CC7FFFFFFFFFFFFUL, B(CoreMath.Atan2(y, x)));
+        Assert.Equal(0x3CC7FFFFFFFFFFFFUL, B(CoreMath.Atan2Exact(y, x)));
+        Assert.Equal(0xBCC7FFFFFFFFFFFFUL, B(CoreMath.Atan2(-y, x)));
+        // The same quotient in another scale and quadrant: still a hard case or a plain one,
+        // but never an exception.
+        Assert.Equal(B(CoreMath.Atan2Exact(y * 4, x * 4)), B(CoreMath.Atan2(y * 4, x * 4)));
+        Assert.Equal(B(CoreMath.Atan2Exact(y, -x)), B(CoreMath.Atan2(y, -x)));
+    }
+
+    // The exact fallback must agree with the CORE-MATH port wherever the latter is defined.
+    [Fact]
+    public void Atan2ExactAgreesWithCoreMath()
+    {
+        var sets = Atan2Sets.Where(s => s.Salt != 17).ToArray();
+        var special = Array.Empty<ulong>();
+        int checkedCount = 0;
+        foreach (SetInfo set in sets)
+        {
+            for (ulong i = 0; i < 5000; ++i)
+            {
+                Gen2(set, i, special, out double y, out double x);
+                if (!double.IsFinite(y) || !double.IsFinite(x) || y == 0 || x == 0)
+                {
+                    continue;
+                }
+                ulong expected = B(CoreMath.Atan2(y, x));
+                ulong actual = B(CoreMath.Atan2Exact(y, x));
+                Assert.True(expected == actual, string.Format(CultureInfo.InvariantCulture,
+                    "atan2({0:x16}, {1:x16}): fast {2:x16}, exact {3:x16}", B(y), B(x), expected, actual));
+                ++checkedCount;
+            }
+        }
+        Assert.True(checkedCount > 20000);
+    }
+
     // Sanity against the platform: a correctly rounded value never differs from a good libm by
     // more than 1 ulp, so a gross error in a port shows here even without the native reference.
     [Fact]

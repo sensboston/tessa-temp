@@ -309,8 +309,8 @@ internal static partial class CoreMath
             if ((mm == 0 && (low == 0 || low == 0x400) && ll < err) ||
                 (~mm == 0 && (low == 0x3ff || low == 0x7ff) && ~ll < err))
             {
-                throw new InvalidOperationException(
-                    "atan2: hard-to-round case, y,x=" + y.ToString("R") + "," + x.ToString("R"));
+                // CORE-MATH prints "Unexpected worst-case found" and calls exit(1) here.
+                return Atan2Exact(y, x);
             }
         }
         if (ex <= -1022)
