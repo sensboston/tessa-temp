@@ -43,6 +43,7 @@ internal sealed class TopPitch
     private readonly DoubleParam textord_words_initial_upper;
     private readonly DoubleParam textord_wordstats_smooth_factor;
     private readonly DoubleParam textord_words_definite_spread;
+    private readonly DoubleParam textord_pitch_rowsimilarity;
     private readonly IntParam textord_pitch_range;
     private readonly IntParam textord_min_xheight;
     private readonly IntParam textord_dotmatrix_gap;
@@ -72,6 +73,7 @@ internal sealed class TopPitch
         textord_words_initial_upper = ParamsLookup.FindDouble(globalParams, "words_initial_upper");
         textord_wordstats_smooth_factor = ParamsLookup.FindDouble(globalParams, "textord_wordstats_smooth_factor");
         textord_words_definite_spread = ParamsLookup.FindDouble(globalParams, "textord_words_definite_spread");
+        textord_pitch_rowsimilarity = ParamsLookup.FindDouble(globalParams, "textord_pitch_rowsimilarity");
         textord_pitch_range = ParamsLookup.FindInt(globalParams, "textord_pitch_range");
         textord_min_xheight = ParamsLookup.FindInt(globalParams, "textord_min_xheight");
         textord_dotmatrix_gap = ParamsLookup.FindInt(globalParams, "textord_dotmatrix_gap");
@@ -645,61 +647,130 @@ internal sealed class TopPitch
     // topitch.cpp: fix_row_pitch.
     internal void fix_row_pitch(TO_ROW row, TO_BLOCK_LIST blocks, int rowTarget, int blockTarget)
     {
-        if (row.pitch_decision == PITCH_TYPE.PITCH_DEF_FIXED || row.pitch_decision == PITCH_TYPE.PITCH_DEF_PROP)
+        short midCuts = 0;
+        int blockVotes = 0;
+        int likeVotes = 0;
+        int maxWidth = (int)Math.Ceiling(row.xheight * vars.textord_words_maxspace.Value);
+        STATS blockStats = new STATS(0, maxWidth - 1);
+        STATS likeStats = new STATS(0, maxWidth - 1);
+        if (row.pitch_decision != PITCH_TYPE.PITCH_DEF_FIXED &&
+            row.pitch_decision != PITCH_TYPE.PITCH_DEF_PROP)
         {
-            return;
-        }
-        int blockVotes = 0, likeVotes = 0;
-        int pitchStatsMax = (int)Math.Ceiling(row.xheight * vars.textord_words_maxspace.Value);
-        if (pitchStatsMax < 1)
-        {
-            pitchStatsMax = 1;
-        }
-        STATS pitchStats = new STATS(0, pitchStatsMax);
-        TO_BLOCK_IT blockIt = new TO_BLOCK_IT(blocks);
-        int blockIndex = 1;
-        for (blockIt.MarkCyclePt(); !blockIt.CycledList(); blockIt.Forward(), blockIndex++)
-        {
-            TO_ROW_IT rowIt = new TO_ROW_IT(blockIt.Data().get_rows());
-            for (rowIt.MarkCyclePt(); !rowIt.CycledList(); rowIt.Forward())
+            TO_BLOCK_IT blockIt = new TO_BLOCK_IT(blocks);
+            int blockIndex = 1;
+            for (blockIt.MarkCyclePt(); !blockIt.CycledList(); blockIt.Forward())
             {
-                TO_ROW other = rowIt.Data();
-                int sign = other.pitch_decision switch
+                TO_BLOCK currentBlock = blockIt.Data();
+                POLY_BLOCK? polyBlock = currentBlock.block?.pdblk.poly_block();
+                if (polyBlock != null && !polyBlock.IsText())
                 {
-                    PITCH_TYPE.PITCH_DEF_FIXED => textord_words_veto_power.Value,
-                    PITCH_TYPE.PITCH_MAYBE_FIXED or PITCH_TYPE.PITCH_CORR_FIXED => 1,
-                    PITCH_TYPE.PITCH_DEF_PROP => -textord_words_veto_power.Value,
-                    PITCH_TYPE.PITCH_MAYBE_PROP or PITCH_TYPE.PITCH_CORR_PROP => -1,
-                    _ => 0,
-                };
-                if (blockIndex == blockTarget)
+                    continue;
+                }
+                TO_ROW_IT rowIt = new TO_ROW_IT(currentBlock.get_rows());
+                for (rowIt.MarkCyclePt(); !rowIt.CycledList(); rowIt.Forward())
                 {
-                    blockVotes += sign;
-                    if (sign > 0)
+                    TO_ROW other = rowIt.Data();
+                    double referenceHeight = row.all_caps ? row.xheight + row.ascrise : row.xheight;
+                    double otherHeight = row.all_caps ? other.xheight + other.ascrise : other.xheight;
+                    if (!(otherHeight < referenceHeight * (1.0 + textord_pitch_rowsimilarity.Value) &&
+                          otherHeight > referenceHeight * (1.0 - textord_pitch_rowsimilarity.Value)))
                     {
-                        pitchStats.add((int)other.fixed_pitch, sign);
+                        continue;
                     }
+                    int votes;
+                    switch (other.pitch_decision)
+                    {
+                        case PITCH_TYPE.PITCH_DEF_FIXED:
+                            votes = textord_words_veto_power.Value;
+                            break;
+                        case PITCH_TYPE.PITCH_MAYBE_FIXED:
+                        case PITCH_TYPE.PITCH_CORR_FIXED:
+                            votes = 1;
+                            break;
+                        case PITCH_TYPE.PITCH_DEF_PROP:
+                            votes = -textord_words_veto_power.Value;
+                            break;
+                        case PITCH_TYPE.PITCH_MAYBE_PROP:
+                        case PITCH_TYPE.PITCH_CORR_PROP:
+                            votes = -1;
+                            break;
+                        default:
+                            votes = 0;
+                            break;
+                    }
+                    if (blockIndex == blockTarget)
+                    {
+                        blockVotes += votes;
+                        if (votes > 0)
+                        {
+                            blockStats.add((int)other.fixed_pitch, votes);
+                        }
+                    }
+                    else
+                    {
+                        likeVotes += votes;
+                        if (votes > 0)
+                        {
+                            likeStats.add((int)other.fixed_pitch, votes);
+                        }
+                    }
+                }
+                blockIndex++;
+            }
+            if (blockVotes > textord_words_veto_power.Value)
+            {
+                row.fixed_pitch = (float)blockStats.ile(0.5);
+                row.pitch_decision = PITCH_TYPE.PITCH_CORR_FIXED;
+            }
+            else if (blockVotes <= textord_words_veto_power.Value && likeVotes > 0)
+            {
+                row.fixed_pitch = (float)likeStats.ile(0.5);
+                row.pitch_decision = PITCH_TYPE.PITCH_CORR_FIXED;
+            }
+            else
+            {
+                row.pitch_decision = PITCH_TYPE.PITCH_CORR_PROP;
+            }
+        }
+        if (row.pitch_decision == PITCH_TYPE.PITCH_CORR_FIXED)
+        {
+            if (row.fixed_pitch < textord_min_xheight.Value)
+            {
+                if (blockVotes > 0)
+                {
+                    row.fixed_pitch = (float)blockStats.ile(0.5);
+                }
+                else if (blockVotes == 0 && likeVotes > 0)
+                {
+                    row.fixed_pitch = (float)likeStats.ile(0.5);
                 }
                 else
                 {
-                    likeVotes += sign;
+                    row.fixed_pitch = row.xheight;
                 }
             }
-        }
-        if (blockVotes > textord_words_veto_power.Value || likeVotes > 0)
-        {
-            row.pitch_decision = PITCH_TYPE.PITCH_CORR_FIXED;
-            row.fixed_pitch = (float)pitchStats.ile(0.5);
-            if (row.fixed_pitch < textord_min_xheight.Value) row.fixed_pitch = row.xheight;
+            if (row.fixed_pitch < textord_min_xheight.Value)
+            {
+                row.fixed_pitch = textord_min_xheight.Value;
+            }
             row.kern_size = row.fixed_pitch / 4.0f;
             row.min_space = (int)(row.fixed_pitch * 0.6f);
             row.max_nonspace = (int)(row.fixed_pitch * 0.4f);
             row.space_threshold = (row.min_space + row.max_nonspace) / 2;
             row.space_size = row.fixed_pitch;
+            List<BLOBNBOX> rowBlobs = GetBlobs(row);
+            if (row.char_cells.Empty() && rowBlobs.Count > 0)
+            {
+                float initialPitch = row.fixed_pitch;
+                tune_row_pitch(row, row.projection, row.projection_left, row.projection_right,
+                    (row.fixed_pitch + row.max_nonspace * 3) / 4.0f, ref initialPitch,
+                    out _, out midCuts, row.char_cells, false);
+                row.fixed_pitch = initialPitch;
+            }
         }
-        else
+        else if (row.pitch_decision == PITCH_TYPE.PITCH_CORR_PROP ||
+                 row.pitch_decision == PITCH_TYPE.PITCH_DEF_PROP)
         {
-            row.pitch_decision = PITCH_TYPE.PITCH_CORR_PROP;
             row.fixed_pitch = 0.0f;
             row.char_cells.Clear();
         }
