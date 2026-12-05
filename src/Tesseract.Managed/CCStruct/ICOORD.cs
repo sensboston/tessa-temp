@@ -39,6 +39,45 @@ internal struct ICOORD : IEquatable<ICOORD>
     // ICOORD::pt_to_pt_dist, points.h.
     internal readonly float pt_to_pt_dist(ICOORD pt) => MathF.Sqrt(pt_to_pt_sqdist(pt));
 
+    // ICOORD::set_with_shrink, points.cpp.
+    internal void set_with_shrink(int x, int y)
+    {
+        int max_extent = Math.Max(Math.Abs(x), Math.Abs(y));
+        int factor = max_extent > short.MaxValue ? max_extent / short.MaxValue + 1 : 1;
+        xcoord = (short)(x / factor);
+        ycoord = (short)(y / factor);
+    }
+
+    // ICOORD::setup_render, points.cpp.
+    internal readonly void setup_render(out ICOORD major_step, out ICOORD minor_step, out int major, out int minor)
+    {
+        int abs_x = Math.Abs((int)xcoord);
+        int abs_y = Math.Abs((int)ycoord);
+        if (abs_x >= abs_y)
+        {
+            major_step = new ICOORD((short)Math.Sign(xcoord), 0);
+            minor_step = new ICOORD(0, (short)Math.Sign(ycoord));
+            major = abs_x;
+            minor = abs_y;
+        }
+        else
+        {
+            major_step = new ICOORD(0, (short)Math.Sign(ycoord));
+            minor_step = new ICOORD((short)Math.Sign(xcoord), 0);
+            major = abs_y;
+            minor = abs_x;
+        }
+    }
+
+    // ICOORD::rotate, points.h.
+    internal void rotate(FCOORD vec)
+    {
+        float x = xcoord * vec.x() - ycoord * vec.y() + 0.5f;
+        float y = ycoord * vec.x() + xcoord * vec.y() + 0.5f;
+        xcoord = (short)Math.Clamp(MathF.Floor(x), -32767.0f, 32767.0f);
+        ycoord = (short)Math.Clamp(MathF.Floor(y), -32767.0f, 32767.0f);
+    }
+
     // operator!, points.h.
     public static ICOORD operator !(ICOORD value) => new(unchecked((short)-value.ycoord), value.xcoord);
 
