@@ -64,14 +64,36 @@ mkdir -p ci-logs
   test "$(find "$reference/synthetic" -name '*.bin' | wc -l)" -eq 53
   wc -l "$reference/network-models.txt" "$reference/network-synthetic.txt"
   # The oracle binary's own view of every model: the root spec and the serialized weight
-  # count, the acceptance criterion of M1.5.
+  # count, the acceptance criterion of M1.5. `tessdump network` exists since the
+  # oracle-5.5.5-r3 release. The workflow caches the oracle by the hash of
+  # oracle/versions.env; a cache filled while the pinned release was not published yet
+  # holds the fallback release (tools/oracle/fetch.sh), whose tessdump has no `network`
+  # command. Fetch the pinned release into $RUNNER_TEMP in that case (public release
+  # asset, no token needed).
+  tessdump="$TESS_ORACLE_DIR/bin/tessdump"
+  usage="$("$tessdump" help 2>&1 || true)"
+  if ! grep -q '^  network ' <<< "$usage"; then
+    # shellcheck disable=SC1091
+    source oracle/versions.env
+    repo="${GITHUB_REPOSITORY:-$(git remote get-url origin | sed -E 's#.*github\.com[:/]##; s#\.git$##')}"
+    url="https://github.com/$repo/releases/download/$ORACLE_RELEASE/$ORACLE_ARCHIVE_NAME"
+    pinned="$RUNNER_TEMP/oracle-$ORACLE_RELEASE"
+    echo "The cached oracle has no 'tessdump network' (stale cache of the fallback release); fetching $url"
+    rm -rf "$pinned"
+    mkdir -p "$pinned"
+    curl -fsSL --retry 3 "$url" | tar -xz -C "$pinned"
+    tessdump="$pinned/bin/tessdump"
+    usage="$("$tessdump" help 2>&1 || true)"
+    grep -q '^  network ' <<< "$usage" \
+      || { echo "FAIL: $ORACLE_RELEASE tessdump has no network command either"; exit 1; }
+  fi
   for model in "${models[@]}"; do
     set_name="$(basename "$(dirname "$model")")"
     lang="$(basename "${model%.traineddata}")"
     mkdir -p "$reference/oracle/$set_name"
-    "$TESS_ORACLE_DIR/bin/tessdump" network "$TESS_CORPUS_DIR/models/$set_name" "$lang" \
-      > "$reference/oracle/$set_name/$lang.network.txt" 2> /dev/null \
-      || { echo "FAIL: tessdump network failed for $set_name/$lang"; exit 1; }
+    "$tessdump" network "$TESS_CORPUS_DIR/models/$set_name" "$lang" \
+      > "$reference/oracle/$set_name/$lang.network.txt" 2> "$RUNNER_TEMP/tessdump-network.err" \
+      || { echo "FAIL: tessdump network rc=$? for $set_name/$lang"; cat "$RUNNER_TEMP/tessdump-network.err"; exit 1; }
   done
   test "$(find "$reference/oracle" -name '*.network.txt' | wc -l)" -eq 12
   cat "$reference/oracle/tessdata_fast/eng.network.txt"
