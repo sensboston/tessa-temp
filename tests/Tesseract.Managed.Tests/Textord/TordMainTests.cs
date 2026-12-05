@@ -187,9 +187,9 @@ public sealed class TordMainTests
     }
 
     [Theory]
-    [InlineData(5, "compute_fixed_pitch")]
-    [InlineData(6, "compute_fixed_pitch")]
-    [InlineData(7, "compute_fixed_pitch")]
+    [InlineData(5, "")]
+    [InlineData(6, "fixed_pitch_words")]
+    [InlineData(7, "")]
     [InlineData(8, "")]
     [InlineData(10, "")]
     [InlineData(13, "")]
@@ -200,7 +200,8 @@ public sealed class TordMainTests
         BLOCK_LIST blocks = new BLOCK_LIST();
         if (stage.Length == 0)
         {
-            // PSM 8, 10 and 13 make a single word (make_single_word is ported), so they reach the end.
+            // PSM 5, 7, 8, 10 and 13 reach the end (PSM 8, 10 and 13 make a single word; PSM 5 and 7 take the
+            // proportional path of make_words).
             tess.SegmentPage(null, blocks, null, null);
         }
         else
@@ -208,6 +209,12 @@ public sealed class TordMainTests
             NotImplementedException ex = Assert.Throws<NotImplementedException>(
                 () => tess.SegmentPage(null, blocks, null, null));
             Assert.StartsWith(stage + " ", ex.Message);
+        }
+        if (psm == 7)
+        {
+            // The page is empty: CleanupSingleRowResult of a single line page drops the block without rows.
+            Assert.Equal(0, blocks.Length());
+            return;
         }
         // One block over the whole image was made, and the page was thresholded into one TO_BLOCK.
         Assert.Equal(1, blocks.Length());
@@ -313,7 +320,7 @@ public sealed class TordMainTests
             BLOCK_LIST blocks = new BLOCK_LIST();
             ex = Assert.Throws<NotImplementedException>(
                 () => tess.SegmentPage(System.IO.Path.Combine(dir, "other.tif"), blocks, null, null));
-            Assert.StartsWith("compute_fixed_pitch", ex.Message);
+            Assert.StartsWith("fixed_pitch_words", ex.Message);
         }
         finally
         {
