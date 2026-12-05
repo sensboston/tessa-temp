@@ -20,16 +20,41 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build native reference
+        shell: bash
+        run: |
+          g++ --version
+          ldd --version
+          g++ -std=c++17 -O2 tests/native/stdalgo/harness.cpp -o /tmp/stdalgo-harness
+          /tmp/stdalgo-harness "$RUNNER_TEMP/stdalgo-expected.txt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stdalgo-reference
+          path: ${{ runner.temp }}/stdalgo-expected.txt
+          if-no-files-found: error
+          retention-days: 1
+
   test:
+    needs: reference
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ github.event_name == 'pull_request' && fromJSON('["ubuntu-latest"]') || fromJSON('["ubuntu-latest","windows-latest","macos-latest"]') }}
+        os: ${{ github.event_name == 'pull_request' && fromJSON('["ubuntu-24.04"]') || fromJSON('["ubuntu-24.04","windows-latest","macos-latest"]') }}
         tfm: [net8.0, net10.0]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: stdalgo-reference
+          path: stdalgo-reference
 
       - uses: actions/setup-dotnet@v4
         with:
@@ -46,6 +71,8 @@ jobs:
 
       - name: Test (${{ matrix.tfm }})
         shell: bash
+        env:
+          TESS_STDALGO_EXPECTED: ${{ github.workspace }}/stdalgo-reference/stdalgo-expected.txt
         run: |
           set -o pipefail
           mkdir -p ci-logs

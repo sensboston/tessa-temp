@@ -17,6 +17,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <None Include="../../docs/STD_ALGORITHMS.md" Link="STD_ALGORITHMS.md" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\src\Tesseract.Managed\Tesseract.Managed.csproj" />
   </ItemGroup>
 
