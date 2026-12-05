@@ -16,6 +16,7 @@
   <ItemGroup>
     <None Include="../../docs/licenses/Arm-logf-MIT.txt" Pack="true" PackagePath="licenses/" />
     <None Include="../../docs/licenses/Arm-expf-MIT.txt" Pack="true" PackagePath="licenses/" />
+    <None Include="../../docs/licenses/CORE-MATH-MIT.txt" Pack="true" PackagePath="licenses/" />
   </ItemGroup>
 
   <ItemGroup>
