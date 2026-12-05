@@ -1,13 +1,11 @@
-// Port of Tesseract 5.5.5 src/lstm/input.h and src/lstm/input.cpp (M1.5: the graph
-// without the forward pass).
+// Port of Tesseract 5.5.5 src/lstm/input.h and src/lstm/input.cpp.
 //
-// Ported: both constructors, spec, InputShape, OutputShape, DeSerialize, XScaleFactor,
-// CacheXScaleFactor.
+// Ported: constructors, spec, InputShape, OutputShape, DeSerialize, XScaleFactor,
+// CacheXScaleFactor, Forward.
 //
 // Not ported:
-// - PrepareLSTMInputs and PreparePixInput (image preparation, kMaxInputHeight): M1.8.
+// - PrepareLSTMInputs and PreparePixInput (image preparation): M1.8.
 // - Serialize, Backward.
-// - Forward: throws until M1.6.
 using System;
 using Tesseract.CCUtil;
 
@@ -82,10 +80,14 @@ internal sealed class Input : Network
     internal int CachedXScale => cached_x_scale_;
 
     // input.cpp: Input::Forward. Runs forward propagation of activations on the input
-    // line. See Network for a detailed discussion of the arguments. Ported in M1.6.
+    // line. See Network for a detailed discussion of the arguments.
     internal override void Forward(bool debug, NetworkIO input, TransposedArray? input_transpose,
                                    NetworkScratch scratch, NetworkIO output)
     {
-        throw new NotImplementedException("Input::Forward is ported in M1.6.");
+        output.Resize(input, input.NumFeatures());
+        for (int t = 0; t < input.Width(); ++t)
+        {
+            output.CopyTimeStepFrom(t, input, t);
+        }
     }
 }

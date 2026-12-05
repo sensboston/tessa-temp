@@ -1,11 +1,9 @@
-// Port of Tesseract 5.5.5 src/lstm/parallel.h and src/lstm/parallel.cpp (M1.5: the graph
-// without the forward pass).
+// Port of Tesseract 5.5.5 src/lstm/parallel.h and src/lstm/parallel.cpp.
 //
-// Ported: the constructor, OutputShape, spec.
+// Ported: the constructor, OutputShape, spec, inference Forward.
 //
 // Not ported:
 // - Backward (training).
-// - Forward: throws until M1.6.
 using System;
 using System.Text;
 using Tesseract.CCUtil;
@@ -83,6 +81,25 @@ internal sealed class Parallel : Plumbing
     internal override void Forward(bool debug, NetworkIO input, TransposedArray? input_transpose,
                                    NetworkScratch scratch, NetworkIO output)
     {
-        throw new NotImplementedException("Parallel::Forward is ported in M1.6.");
+        int stackSize = stack_.Count;
+        if (stackSize <= 0)
+        {
+            throw new TessErrorException("ASSERT_HOST(stack_size > 0) in Parallel::Forward");
+        }
+        using NetworkScratch.IO result = new NetworkScratch.IO(input, scratch);
+        int outOffset = 0;
+        for (int i = 0; i < stackSize; ++i)
+        {
+            stack_[i].Forward(debug, input, input_transpose, scratch, result.get);
+            if (i == 0)
+            {
+                output.Resize(result.get, no_);
+            }
+            else if (result.get.Width() != output.Width())
+            {
+                throw new TessErrorException("ASSERT_HOST(result->Width() == output->Width()) in Parallel::Forward");
+            }
+            outOffset = output.CopyPacking(result.get, outOffset);
+        }
     }
 }

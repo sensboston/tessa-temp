@@ -34,10 +34,9 @@ Reference: Tesseract tag 5.5.5, commit
   existing `%.9g` formatter to any precision so the spec string equals the native
   one on every platform (`Do0.333333,2`, `Do1e-05`, `Do0.00012345,2`).
 
-`Forward` is declared on `Network` with the upstream signature and every layer
-throws `NotImplementedException` until M1.6 (non-LSTM layers) and M1.7 (LSTM).
-`Series`, `Parallel`, `Reversed` and `LSTM` keep their forward-only state out of
-this task: no scratch buffers, no `input_map_`, no `node_values_`.
+`Forward` is declared on `Network` with the upstream signature. M1.6 implements inference
+forward for all non-LSTM layers. `LSTM::Forward` remains a `NotImplementedException` until
+M1.7; LSTM forward state (`input_map_`, `node_values_`) is not part of M1.6.
 
 ## Deliberately not ported
 
@@ -117,3 +116,24 @@ corpus models and `tessdump network`, and publishes `network-reference`
 (docs/CI.md); the test job exports `TESS_NETWORK_REFERENCE`. Missing reference
 data fails in CI; without the variable the differential tests return locally.
 All tests run on Ubuntu, Windows and macOS for net8.0 and net10.0.
+
+## M1.6 - inference forward
+
+Implemented forward propagation for `Input` (prepared `NetworkIO` only), `Convolve`,
+`Maxpool`, `Reconfig`, inference-mode `Dropout`, `FullyConnected`, `Series`, `Parallel`, and
+`Reversed`. Fully connected layers use the generic row dot products and int8 matrix-vector
+path, with the upstream activation tables and softmax. Intermediate vectors are leased from
+`NetworkScratch`; the time-step loop does not allocate arrays.
+
+`Parallel` runs its children against the same input and packs their output features in child
+order, including the `NT_PAR_2D_LSTM` container layout. A child `LSTM` still throws
+`NotImplementedException`; recurrent execution is M1.7. `Reversed` supports x reversal, y
+reversal, and x/y transpose. `Input::PrepareLSTMInputs` and `Input::PreparePixInput` remain
+M1.8 image-preparation work.
+
+Backward propagation, training-only activation storage, diagnostics and graphics remain out
+of scope. Recognition `Convolve` padding requires the network's shared `TRand`, as it does
+upstream. The tests currently exercise the managed methods directly, including all fully
+connected activation types with zero-weight matrices. The M1.6 native corpus-trace and
+randomized synthetic-network oracle comparisons remain outstanding; bitwise equivalence has
+not yet been established.

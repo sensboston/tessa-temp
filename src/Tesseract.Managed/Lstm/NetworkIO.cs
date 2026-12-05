@@ -240,13 +240,19 @@ internal sealed partial class NetworkIO
                 if (i_[dest_t][j] < src.i_[src_t][j])
                 {
                     i_[dest_t][j] = src.i_[src_t][j];
-                    max_line[j] = src_t;
+                    if (max_line.Length != 0)
+                    {
+                        max_line[j] = src_t;
+                    }
                 }
             }
             else if (f_[dest_t][j] < src.f_[src_t][j])
             {
                 f_[dest_t][j] = src.f_[src_t][j];
-                max_line[j] = src_t;
+                if (max_line.Length != 0)
+                {
+                    max_line[j] = src_t;
+                }
             }
         }
     }

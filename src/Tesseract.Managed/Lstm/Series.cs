@@ -1,13 +1,12 @@
-// Port of Tesseract 5.5.5 src/lstm/series.h and src/lstm/series.cpp (M1.5: the graph
-// without the forward pass).
+// Port of Tesseract 5.5.5 src/lstm/series.h and src/lstm/series.cpp.
 //
 // Ported: the constructor, OutputShape, spec, SetupNeedsBackprop, XScaleFactor,
-// CacheXScaleFactor.
+// CacheXScaleFactor, inference Forward.
 //
 // Not ported:
 // - Training and network building: InitWeights, RemapOutputs, SplitAt, AppendSeries,
 //   Backward.
-// - Forward: throws until M1.6.
+// - Backward and training-only forward state.
 using System;
 using System.Text;
 using Tesseract.CCUtil;
@@ -88,6 +87,25 @@ internal sealed class Series : Plumbing
     internal override void Forward(bool debug, NetworkIO input, TransposedArray? input_transpose,
                                    NetworkScratch scratch, NetworkIO output)
     {
-        throw new NotImplementedException("Series::Forward is ported in M1.6.");
+        int stackSize = stack_.Count;
+        if (stackSize <= 0)
+        {
+            throw new TessErrorException("ASSERT_HOST(stack_size > 0) in Series::Forward");
+        }
+        using NetworkScratch.IO buffer1 = new NetworkScratch.IO(input, scratch);
+        using NetworkScratch.IO buffer2 = new NetworkScratch.IO(input, scratch);
+        stack_[0].Forward(debug, input, input_transpose, scratch,
+            stackSize > 1 ? buffer1.get : output);
+        for (int i = 1; i < stackSize; i += 2)
+        {
+            stack_[i].Forward(debug, buffer1.get, null, scratch,
+                i + 1 < stackSize ? buffer2.get : output);
+            if (i + 1 == stackSize)
+            {
+                return;
+            }
+            stack_[i + 1].Forward(debug, buffer2.get, null, scratch,
+                i + 2 < stackSize ? buffer1.get : output);
+        }
     }
 }
