@@ -1,11 +1,9 @@
-// Port of Tesseract 5.5.5 src/lstm/reversed.h and src/lstm/reversed.cpp (M1.5: the graph
-// without the forward pass).
+// Port of Tesseract 5.5.5 src/lstm/reversed.h and src/lstm/reversed.cpp.
 //
-// Ported: the constructor, OutputShape, spec, SetNetwork.
+// Ported: the constructor, OutputShape, spec, SetNetwork, inference Forward and ReverseData.
 //
 // Not ported:
-// - Backward and ReverseData (training and forward helpers).
-// - Forward: throws until M1.6.
+// - Backward (training).
 using System;
 using Tesseract.CCUtil;
 
@@ -82,6 +80,27 @@ internal sealed class Reversed : Plumbing
     internal override void Forward(bool debug, NetworkIO input, TransposedArray? input_transpose,
                                    NetworkScratch scratch, NetworkIO output)
     {
-        throw new NotImplementedException("Reversed::Forward is ported in M1.6.");
+        using NetworkScratch.IO reversedInput = new NetworkScratch.IO(input, scratch);
+        ReverseData(input, reversedInput.get);
+        using NetworkScratch.IO reversedOutput = new NetworkScratch.IO(input, scratch);
+        stack_[0].Forward(debug, reversedInput.get, null, scratch, reversedOutput.get);
+        ReverseData(reversedOutput.get, output);
     }
+    // reversed.cpp: Reversed::ReverseData. Copies with the reversal selected by type_.
+    private void ReverseData(NetworkIO src, NetworkIO dest)
+    {
+        if (type_ == NetworkType.NT_XREVERSED)
+        {
+            dest.CopyWithXReversal(src);
+        }
+        else if (type_ == NetworkType.NT_YREVERSED)
+        {
+            dest.CopyWithYReversal(src);
+        }
+        else
+        {
+            dest.CopyWithXYTranspose(src);
+        }
+    }
+
 }

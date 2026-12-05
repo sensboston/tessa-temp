@@ -34,10 +34,8 @@ Reference: Tesseract tag 5.5.5, commit
   existing `%.9g` formatter to any precision so the spec string equals the native
   one on every platform (`Do0.333333,2`, `Do1e-05`, `Do0.00012345,2`).
 
-`Forward` is declared on `Network` with the upstream signature and every layer
-throws `NotImplementedException` until M1.6 (non-LSTM layers) and M1.7 (LSTM).
-`Series`, `Parallel`, `Reversed` and `LSTM` keep their forward-only state out of
-this task: no scratch buffers, no `input_map_`, no `node_values_`.
+`Forward` is declared on `Network` with the upstream signature. M1.6 implements inference
+forward for all non-LSTM layers; M1.7 adds `LSTM::Forward` (see "M1.7 - LSTM forward" below).
 
 ## Deliberately not ported
 
@@ -117,3 +115,71 @@ corpus models and `tessdump network`, and publishes `network-reference`
 (docs/CI.md); the test job exports `TESS_NETWORK_REFERENCE`. Missing reference
 data fails in CI; without the variable the differential tests return locally.
 All tests run on Ubuntu, Windows and macOS for net8.0 and net10.0.
+
+## M1.6 - inference forward
+
+Implemented forward propagation for `Input` (prepared `NetworkIO` only), `Convolve`,
+`Maxpool`, `Reconfig`, inference-mode `Dropout`, `FullyConnected`, `Series`, `Parallel`, and
+`Reversed`. Fully connected layers use the generic row dot products and int8 matrix-vector
+path, with the upstream activation tables and softmax. Intermediate vectors are leased from
+`NetworkScratch`; the time-step loop does not allocate arrays.
+
+`Parallel` runs its children against the same input and packs their output features in child
+order, including the `NT_PAR_2D_LSTM` container layout. `Reversed` supports x reversal, y
+reversal, and x/y transpose. `Input::PrepareLSTMInputs` and `Input::PreparePixInput` remain
+M1.8 image-preparation work.
+
+Backward propagation, training-only activation storage, diagnostics and graphics remain out
+of scope. Recognition `Convolve` padding requires the network's shared `TRand`, as it does
+upstream. Series asserts `stack_size > 1` as upstream does, and `Parallel` runs the
+`NT_PAR_2D_LSTM` children into separate results and packs them afterwards, as upstream does.
+
+### M1.6 verification
+
+- `tests/native/network/forward.cpp` (built by `tools/reference/200-network-forward-reference.sh`,
+  published as `network-forward-reference`, `TESS_NETWORK_FORWARD_REFERENCE`) builds 67 networks
+  without LSTM layers with the upstream constructors: Input, Convolve, Maxpool, Reconfig, Dropout,
+  FullyConnected with all eight activations in float and int8 weights, Series of two to five
+  layers and nested, Parallel (plain, replicated, `NT_PAR_RL_LSTM`, `NT_PAR_UD_LSTM`,
+  `NT_PAR_2D_LSTM`) and the three Reversed kinds. Each is written with the upstream `Serialize`,
+  reloaded, and run with the real `Forward` on random inputs (the LCG of `tests/native/stdalgo`)
+  of several shapes: one image, a ragged batch of two images, a height 1 line, a small image; float
+  and int8 inputs; scratch in float and int mode. Every node of the graph is run in its own right
+  with the input it gets from its parent and its output written bit for bit with the header.
+  `NetworkForwardDifferentialTests` loads the same bytes and compares all 2,249 tensors of the 866
+  cases.
+- `LstmForwardTraceTests` takes the generic-dotproduct traces of `180-lstm-forward-reference.sh`
+  (48 model-line pairs), loads each model and runs every node without an LSTM below it (Input,
+  Convolve, Maxpool, FullyConnected, and the Series `[Convolve FullyConnected]`) on the recorded
+  output of the layer that feeds it, with the generator seeded as `SetRandomSeed` does. The outputs
+  must be equal to the recorded ones, header included.
+- Upstream facts the harness respects: a network input needs a stride map (`Resize(src)` of an
+  `NetworkIO::Resize2d` input is empty), Maxpool and Reconfig need an image at least as large as
+  the scale, an int8 softmax layer asserts on float input, and the children of a Parallel must agree
+  on the mode of their output.
+
+## M1.7 - LSTM forward
+
+`LSTM::Forward` and `ResizeForward` of `lstm/lstm.cpp` for `NT_LSTM` (1-D and 2-D),
+`NT_LSTM_SUMMARY`, `NT_LSTM_SOFTMAX` and `NT_LSTM_SOFTMAX_ENCODED`, with float and int8 gate
+weights: the five gate computations (CI, GI, GF1, GO and, in 2-D, GFS) with the tanh and logistic
+tables, the forget gate max-pool of the 2-D mode (`which_fg_`), the state clip at 100, the output
+`FuncMultiply<HFunc>`, the rotating `states` / `outputs` buffers of the y direction, the internal
+softmax `FullyConnected` (int8 through `int_output`) and `CodeInBinary`. All vectors are leased
+from `NetworkScratch`; the time step loop allocates nothing. Not ported: the IsTraining parts
+(`state_`, `node_values_`), the OpenMP sections (the gates run serially, which changes no value),
+the debug display, `Backward`, the update functions. The SIMD int matrix is not ported (M6), as for
+`FullyConnected`.
+
+### M1.7 verification
+
+- `forward.cpp` builds 39 more networks with LSTM layers (every type, 1-D / 2-D, float / int8,
+  wide and tiny sizes, encoded softmax with `no` 1, 2, 8, 11, 75, and the containers `Series`,
+  `NT_PAR_RL_LSTM`, `NT_PAR_UD_LSTM`, `NT_PAR_2D_LSTM`, the three Reversed kinds, model-like
+  stacks); the same test compares all tensors.
+- `LstmForwardTraceTests.EveryLayerEndToEndMatchesNativeTraces` runs every model-line pair of the
+  trace archive from the recorded network input through the whole managed network. The output of
+  every node (LSTM layers, containers, leaves, the root) is compared with the recorded one, header
+  included. No recorded tensor below the root is used as an input: the child of a Series gets the
+  managed output of the previous child, the children of a Parallel the managed input, the child
+  of a Reversed the reversed managed input.

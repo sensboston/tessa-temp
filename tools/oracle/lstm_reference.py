@@ -128,7 +128,12 @@ def main():
     parser.add_argument('--manifest', required=True, type=Path)
     parser.add_argument('--tesseract', required=True, type=Path)
     parser.add_argument('--archive', required=True, type=Path)
+    parser.add_argument('--limit', type=int, help='round-robin cap per model')
+    parser.add_argument('--main-models-only', action='store_true',
+                        help='omit the Russian and Chinese loading smoke models')
     args = parser.parse_args()
+    if args.limit is not None and args.limit <= 0:
+        parser.error('--limit must be positive')
     with args.manifest.open(encoding='utf-8', newline='') as f:
         rows = list(csv.DictReader(f, delimiter='\t'))
     if not rows:
@@ -140,9 +145,10 @@ def main():
     # Exercise each of the four main models on the complete set, including
     # out-of-language lines. The two unsupported scripts use Latin smoke lines.
     selection = {lang: rows for lang in ('eng', 'deu', 'ara', 'hin')}
-    latin = [row for row in rows if row['language'] in ('eng', 'deu')]
-    for lang in ('rus', 'chi_sim'):
-        selection[lang] = latin[:3]
+    if not args.main_models_only:
+        latin = [row for row in rows if row['language'] in ('eng', 'deu')]
+        for lang in ('rus', 'chi_sim'):
+            selection[lang] = latin[:3]
     count = 0
     sample = None
     with tempfile.TemporaryDirectory(prefix='lstm-reference-') as temporary, \
@@ -151,7 +157,8 @@ def main():
         for quality in ('fast', 'best'):
             for lang, all_rows in selection.items():
                 # Best models are large and float traces compress less well.
-                if quality == 'fast':
+                limit = args.limit if args.limit is not None else (None if quality == 'fast' else 16)
+                if limit is None or len(all_rows) <= limit:
                     chosen = all_rows
                 else:
                     # Round-robin sources so the cap retains script and font variety.
@@ -159,12 +166,12 @@ def main():
                     for row in all_rows:
                         groups.setdefault(row['source'], []).append(row)
                     chosen = []
-                    while groups and len(chosen) < 16:
+                    while groups and len(chosen) < limit:
                         for source in list(groups):
                             chosen.append(groups[source].pop(0))
                             if not groups[source]:
                                 del groups[source]
-                            if len(chosen) == 16:
+                            if len(chosen) == limit:
                                 break
                 if not chosen:
                     raise ValueError(f'no lines for {quality}/{lang}')

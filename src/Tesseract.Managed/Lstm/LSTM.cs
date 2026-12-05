@@ -1,18 +1,18 @@
 // Port of Tesseract 5.5.5 src/lstm/lstm.h and src/lstm/lstm.cpp (M1.5: the structure of
-// the layer, what the graph needs to load; the forward pass is M1.7).
+// the layer, what the graph needs to load; the forward pass is M1.7, added below).
 //
 // Ported: WeightType, ceil_log2, the constructor, OutputShape, spec, SetEnableTraining (the
 // state machine; the InitBackward call of the transition to training is not available),
-// DeSerialize (with the consistency checks of na_, ns_, the gate dimensions and the
+// Forward and ResizeForward (M1.7), DeSerialize (with the consistency checks of na_, ns_, the gate dimensions and the
 // softmax), Is2D.
 //
 // Not ported:
 // - Training: InitWeights, RemapOutputs, ConvertToInt, Update, CountAlternators, Backward,
 //   PrintW, PrintDW, DebugWeights, kErrClip.
 // - Serialize.
-// - Forward, ResizeForward, kStateClip and the forward state (source_, state_, which_fg_,
-//   node_values_, input_map_, input_width_): M1.7. Forward throws until then.
+// - The training parts of Forward (node_values_, state_) and the debug display.
 using System;
+using Tesseract.Arch;
 using Tesseract.CCUtil;
 
 namespace Tesseract.Lstm;
@@ -293,11 +293,272 @@ internal sealed class LSTM : Network
         return true;
     }
 
+    // lstm.cpp: kStateClip. Clip to this range for the state.
+    private const float kStateClip = 100.0f;
+
+    // lstm.h: source_. Input padded with previous output of size [width, na].
+    private readonly NetworkIO source_ = new NetworkIO();
+
+    // lstm.h: which_fg_. State of the 2-d maxpool, generated during forward, used only
+    // during backward (not ported); it is still written as upstream does.
+    private readonly Generic2DArray<sbyte> which_fg_ = new Generic2DArray<sbyte>();
+
+    // lstm.h: input_map_. Preserved input stride_map.
+    private readonly StrideMap input_map_ = new StrideMap();
+
+    // lstm.h: input_width_.
+    private int input_width_;
+
+    // lstm.cpp: LSTM::ResizeForward. Resizes forward data to cope with an input image of
+    // the given width. The IsTraining() part (state_, node_values_) is not ported.
+    private void ResizeForward(NetworkIO input)
+    {
+        int rounded_inputs = gate_weights_[(int)WeightType.CI].RoundInputs(na_);
+        source_.Resize(input, rounded_inputs);
+        which_fg_.ResizeNoInit(input.Width(), ns_);
+    }
+
     // lstm.cpp: LSTM::Forward. Runs forward propagation of activations on the input line.
-    // See Network for a detailed discussion of the arguments. Ported in M1.7.
+    // See Network for a detailed discussion of the arguments. The training-only parts (the
+    // saving of node_values_ and state_) and the debug display are not ported; the OpenMP
+    // sections of upstream run serially.
     internal override void Forward(bool debug, NetworkIO input, TransposedArray? input_transpose,
                                    NetworkScratch scratch, NetworkIO output)
     {
-        throw new NotImplementedException("LSTM::Forward is ported in M1.7.");
+        input_map_.CopyFrom(input.stride_map);
+        input_width_ = input.Width();
+        if (softmax_ != null)
+        {
+            output.ResizeFloat(input, no_);
+        }
+        else if (type_ == NetworkType.NT_LSTM_SUMMARY)
+        {
+            output.ResizeXTo1(input, no_);
+        }
+        else
+        {
+            output.Resize(input, no_);
+        }
+        ResizeForward(input);
+        // Temporary storage of forward computation for each gate.
+        int WT_COUNT = (int)WeightType.WT_COUNT;
+        NetworkScratch.FloatVec[] temp_lines = new NetworkScratch.FloatVec[WT_COUNT];
+        NetworkScratch.FloatVec curr_state = default;
+        NetworkScratch.FloatVec curr_output = default;
+        NetworkScratch.FloatVec[]? states = null;
+        NetworkScratch.FloatVec[]? outputs = null;
+        NetworkScratch.FloatVec softmax_output = default;
+        NetworkScratch.IO int_output = default;
+        NetworkScratch.FloatVec curr_input = default;
+        try
+        {
+            int ro = ns_;
+            if (source_.int_mode && IntSimdMatrix.intSimdMatrix != null)
+            {
+                ro = IntSimdMatrix.intSimdMatrix.RoundOutputs(ro);
+            }
+            for (int w = 0; w < WT_COUNT; ++w)
+            {
+                temp_lines[w].Init(ns_, ro, scratch);
+            }
+            // Single timestep buffers for the current/recurrent output and state.
+            curr_state.Init(ns_, scratch);
+            Functions.ZeroVector(curr_state.get.Slice(0, ns_));
+            curr_output.Init(ns_, scratch);
+            Functions.ZeroVector(curr_output.get.Slice(0, ns_));
+            // Rotating buffers of width buf_width allow storage of the state and output
+            // for the other dimension, used only when working in true 2D mode. The width
+            // is enough to hold an entire strip of the major direction.
+            int buf_width = Is2D() ? input_map_.Size(FlexDimensions.FD_WIDTH) : 1;
+            if (Is2D())
+            {
+                states = new NetworkScratch.FloatVec[buf_width];
+                outputs = new NetworkScratch.FloatVec[buf_width];
+                for (int i = 0; i < buf_width; ++i)
+                {
+                    states[i].Init(ns_, scratch);
+                    Functions.ZeroVector(states[i].get.Slice(0, ns_));
+                    outputs[i].Init(ns_, scratch);
+                    Functions.ZeroVector(outputs[i].get.Slice(0, ns_));
+                }
+            }
+            // Used only if a softmax LSTM.
+            if (softmax_ != null)
+            {
+                softmax_output.Init(no_, scratch);
+                Functions.ZeroVector(softmax_output.get.Slice(0, no_));
+                int rounded_softmax_inputs = gate_weights_[(int)WeightType.CI].RoundInputs(ns_);
+                if (input.int_mode)
+                {
+                    int_output.Resize2d(true, 1, rounded_softmax_inputs, scratch);
+                }
+                softmax_.SetupForward(input, null);
+            }
+            curr_input.Init(na_, scratch);
+            StrideMap.Index src_index = new StrideMap.Index(input_map_);
+            // Used only by NT_LSTM_SUMMARY.
+            StrideMap.Index dest_index = new StrideMap.Index(output.stride_map);
+            do
+            {
+                int t = src_index.t;
+                // True if there is a valid old state for the 2nd dimension.
+                bool valid_2d = Is2D();
+                if (valid_2d)
+                {
+                    StrideMap.Index dim_index = src_index;
+                    if (!dim_index.AddOffset(-1, FlexDimensions.FD_HEIGHT))
+                    {
+                        valid_2d = false;
+                    }
+                }
+                // Index of the 2-D revolving buffers (outputs, states).
+                int mod_t = Helpers.Modulo(t, buf_width); // Current timestep.
+                // Setup the padded input in source.
+                source_.CopyTimeStepGeneral(t, 0, ni_, input, t, 0);
+                if (softmax_ != null)
+                {
+                    source_.WriteTimeStepPart(t, ni_, nf_, softmax_output.get);
+                }
+                source_.WriteTimeStepPart(t, ni_ + nf_, ns_, curr_output.get);
+                if (Is2D())
+                {
+                    source_.WriteTimeStepPart(t, ni_ + nf_ + ns_, ns_, outputs![mod_t].get);
+                }
+                if (!source_.int_mode)
+                {
+                    source_.ReadTimeStep(t, curr_input.get);
+                }
+                // Matrix multiply the inputs with the source.
+                // Cell inputs.
+                Span<float> ci = temp_lines[(int)WeightType.CI].get;
+                GateDotVector(WeightType.CI, t, curr_input.get, ci);
+                Functions.FuncInplaceGFunc(ci.Slice(0, ns_));
+                // Input Gates.
+                Span<float> gi = temp_lines[(int)WeightType.GI].get;
+                GateDotVector(WeightType.GI, t, curr_input.get, gi);
+                Functions.FuncInplaceFFunc(gi.Slice(0, ns_));
+                // 1-D forget gates.
+                Span<float> gf1 = temp_lines[(int)WeightType.GF1].get;
+                GateDotVector(WeightType.GF1, t, curr_input.get, gf1);
+                Functions.FuncInplaceFFunc(gf1.Slice(0, ns_));
+                // 2-D forget gates.
+                Span<float> gfs = temp_lines[(int)WeightType.GFS].get;
+                if (Is2D())
+                {
+                    GateDotVector(WeightType.GFS, t, curr_input.get, gfs);
+                    Functions.FuncInplaceFFunc(gfs.Slice(0, ns_));
+                }
+                // Output gates.
+                Span<float> go = temp_lines[(int)WeightType.GO].get;
+                GateDotVector(WeightType.GO, t, curr_input.get, go);
+                Functions.FuncInplaceFFunc(go.Slice(0, ns_));
+
+                Span<float> state = curr_state.get.Slice(0, ns_);
+                Span<float> curr_out = curr_output.get.Slice(0, ns_);
+                // Apply forget gate to state.
+                Functions.MultiplyVectorsInPlace(gf1.Slice(0, ns_), state);
+                if (Is2D())
+                {
+                    // Max-pool the forget gates (in 2-d) instead of blindly adding.
+                    Span<sbyte> which_fg_col = which_fg_[t];
+                    which_fg_col.Slice(0, ns_).Fill(1);
+                    if (valid_2d)
+                    {
+                        ReadOnlySpan<float> stepped_state = states![mod_t].get;
+                        for (int i = 0; i < ns_; ++i)
+                        {
+                            if (gf1[i] < gfs[i])
+                            {
+                                state[i] = gfs[i] * stepped_state[i];
+                                which_fg_col[i] = 2;
+                            }
+                        }
+                    }
+                }
+                Functions.MultiplyAccumulate(ci.Slice(0, ns_), gi.Slice(0, ns_), state);
+                // Clip curr_state to a sane range.
+                Functions.ClipVector(state, -kStateClip, kStateClip);
+                Functions.FuncMultiplyHFunc(state, go.Slice(0, ns_), curr_out);
+                if (softmax_ != null)
+                {
+                    Span<float> sm = softmax_output.get.Slice(0, no_);
+                    if (input.int_mode)
+                    {
+                        int_output.get.WriteTimeStepPart(0, 0, ns_, curr_out);
+                        softmax_.ForwardTimeStep(int_output.get.i(0), sm);
+                    }
+                    else
+                    {
+                        softmax_.ForwardTimeStep(curr_out, t, sm);
+                    }
+                    output.WriteTimeStep(t, sm);
+                    if (type_ == NetworkType.NT_LSTM_SOFTMAX_ENCODED)
+                    {
+                        Functions.CodeInBinary(sm, nf_);
+                    }
+                }
+                else if (type_ == NetworkType.NT_LSTM_SUMMARY)
+                {
+                    // Output only at the end of a row.
+                    if (src_index.IsLast(FlexDimensions.FD_WIDTH))
+                    {
+                        output.WriteTimeStep(dest_index.t, curr_out);
+                        dest_index.Increment();
+                    }
+                }
+                else
+                {
+                    output.WriteTimeStep(t, curr_out);
+                }
+                // Save states for use by the 2nd dimension only if needed.
+                if (Is2D())
+                {
+                    Functions.CopyVector(state, states![mod_t].get);
+                    Functions.CopyVector(curr_out, outputs![mod_t].get);
+                }
+                // Always zero the states at the end of every row, but only for the major
+                // direction. The 2-D state remains intact.
+                if (src_index.IsLast(FlexDimensions.FD_WIDTH))
+                {
+                    Functions.ZeroVector(state);
+                    Functions.ZeroVector(curr_out);
+                }
+            }
+            while (src_index.Increment());
+        }
+        finally
+        {
+            curr_input.Dispose();
+            int_output.Dispose();
+            softmax_output.Dispose();
+            if (outputs != null && states != null)
+            {
+                for (int i = outputs.Length - 1; i >= 0; --i)
+                {
+                    outputs[i].Dispose();
+                    states[i].Dispose();
+                }
+            }
+            curr_output.Dispose();
+            curr_state.Dispose();
+            for (int w = temp_lines.Length - 1; w >= 0; --w)
+            {
+                temp_lines[w].Dispose();
+            }
+        }
+    }
+
+    // lstm.cpp: LSTM::Forward, the gate_weights_[w].MatrixDotVector(source_.i(t) or
+    // curr_input, temp_lines[w]) calls.
+    private void GateDotVector(WeightType w, int t, ReadOnlySpan<float> curr_input, Span<float> temp_line)
+    {
+        if (source_.int_mode)
+        {
+            gate_weights_[(int)w].MatrixDotVector(source_.i(t), temp_line);
+        }
+        else
+        {
+            gate_weights_[(int)w].MatrixDotVector(curr_input, temp_line);
+        }
     }
 }
