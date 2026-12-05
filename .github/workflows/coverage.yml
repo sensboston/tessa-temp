@@ -1,0 +1,113 @@
+name: coverage
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/coverage.yml'
+      - 'tools/coverage/**'
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  coverage:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p ci-logs
+          sudo apt-get update 2>&1 | tee ci-logs/apt.log
+          sudo apt-get install -y --no-install-recommends libpng-dev libjpeg-dev libtiff-dev zlib1g-dev 2>&1 | tee -a ci-logs/apt.log
+          python3 -m pip install --user gcovr==8.4 2>&1 | tee ci-logs/pip.log
+
+      - name: Test report generator
+        run: python3 tools/coverage/test_report.py
+
+      - name: Build instrumented oracle
+        shell: bash
+        run: |
+          set -o pipefail
+          COVERAGE=1 CMAKE_BUILD_PARALLEL_LEVEL=2 bash oracle/build.sh 2>&1 | tee ci-logs/build.log
+
+      - name: Fetch corpus and run OCR
+        shell: bash
+        run: |
+          set -o pipefail
+          export TESS_CORPUS_DIR="$(tools/corpus/fetch.sh 2>ci-logs/corpus.log)"
+          tools/coverage/run.sh 2>&1 | tee ci-logs/run.log
+
+      - name: Collect and report
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p artifacts/coverage
+          # LSTM matrix kernels run billions of times over the corpus. These
+          # are real 64-bit gcov counters, not necessarily corrupt profiles.
+          gcovr --gcov-suspicious-hits-threshold 0 --root "$PWD/oracle-build/tesseract-src" --filter "$PWD/oracle-build/tesseract-src/(src|include)/" \
+            --exclude '.*/(training|viewer)/' --json-pretty --json artifacts/coverage/gcovr.json \
+            --csv artifacts/coverage/gcovr.csv --print-summary oracle-build/tesseract-build/CMakeFiles/libtesseract.dir 2>&1 | tee ci-logs/gcovr.log
+          python3 tools/coverage/report.py --source oracle-build/tesseract-src --data artifacts/coverage \
+            --output artifacts/coverage/COVERAGE.md 2>&1 | tee ci-logs/report.log
+
+      # Artifacts may be hosted outside github.com. Store just the Markdown
+      # as an unreferenced Git blob too, for retrieval through the GitHub API.
+      - name: Make report available through GitHub API
+        if: success() && github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -o pipefail
+          python3 -c 'import json,sys; json.dump({"content":open(sys.argv[1], encoding="utf-8").read(),"encoding":"utf-8"},sys.stdout)' artifacts/coverage/COVERAGE.md |
+            gh api --method POST "repos/$GITHUB_REPOSITORY/git/blobs" --input - --jq .sha | tee ci-logs/report-blob.txt
+
+      - name: Upload coverage data and report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-coverage
+          path: |
+            artifacts/coverage/*.json
+            artifacts/coverage/*.csv
+            artifacts/coverage/*.tsv
+            artifacts/coverage/*.txt
+            artifacts/coverage/*.md
+            artifacts/coverage/*.log
+            artifacts/coverage/params/
+            ci-logs/
+          if-no-files-found: warn
+
+      - name: Comment on PR
+        if: always() && github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          JOB_STATUS: ${{ job.status }}
+        shell: bash
+        run: |
+          mkdir -p ci-logs
+          {
+            echo "### Coverage CI: $JOB_STATUS (commit ${GITHUB_SHA::8})"
+            if [ -f artifacts/coverage/summary.txt ]; then
+              echo; echo '```'; cat artifacts/coverage/summary.txt; echo '```'
+            fi
+            if [ -f artifacts/coverage/pr-summary.md ]; then cat artifacts/coverage/pr-summary.md; fi
+            if [ -f ci-logs/report-blob.txt ]; then
+              echo; echo "Report Git blob: $(cat ci-logs/report-blob.txt)"
+            fi
+            for f in ci-logs/apt.log ci-logs/pip.log ci-logs/build.log ci-logs/corpus.log ci-logs/run.log ci-logs/gcovr.log ci-logs/report.log; do
+              [ -f "$f" ] || continue
+              echo; echo "#### $f (tail)"; echo '```'; if [ "$f" = ci-logs/gcovr.log ]; then tail -n 250 "$f"; else tail -n 30 "$f"; fi; echo '```'
+            done
+          } > ci-logs/comment.md
+          gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body-file ci-logs/comment.md

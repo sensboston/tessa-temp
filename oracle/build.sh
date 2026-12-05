@@ -132,6 +132,11 @@ if ! grep -q -- "-ffast-math" "$TESS_SRC/CMakeLists.txt"; then
   die "expected -ffast-math in Tesseract CMakeLists.txt not found; upstream changed, review the patch"
 fi
 sed -i 's/-O3 -ffast-math/-O3 -ffp-contract=off/' "$TESS_SRC/CMakeLists.txt"
+# The oracle keeps upstream's optimized dot product, but coverage needs -O0
+# even there. Keep the floating-point flag and all other oracle settings.
+if [ "$COVERAGE" = "1" ]; then
+  sed -i 's/-O3 -ffp-contract=off/-O0 -ffp-contract=off/' "$TESS_SRC/CMakeLists.txt"
+fi
 if grep -q -- "-ffast-math" "$TESS_SRC/CMakeLists.txt"; then
   die "patch failed: -ffast-math still present in Tesseract CMakeLists.txt"
 fi
