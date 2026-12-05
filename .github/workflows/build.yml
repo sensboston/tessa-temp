@@ -474,7 +474,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: geometry-reference
-          path: ${{ runner.temp }}/geometry-expected.txt
+          path: |
+            ${{ runner.temp }}/geometry-expected.txt
+            ${{ runner.temp }}/geometry-atan2f-expected.txt
           if-no-files-found: error
           retention-days: 1
       - uses: actions/upload-artifact@v4

@@ -1,4 +1,5 @@
 using System;
+using Tesseract.CCUtil;
 
 namespace Tesseract.CCStruct;
 
@@ -77,6 +78,9 @@ internal struct ICOORD : IEquatable<ICOORD>
         xcoord = (short)Math.Clamp(MathF.Floor(x), -32767.0f, 32767.0f);
         ycoord = (short)Math.Clamp(MathF.Floor(y), -32767.0f, 32767.0f);
     }
+
+    // ICOORD::angle, points.h.
+    internal readonly float angle() => GlibcMath.Atan2f((float)ycoord, (float)xcoord);
 
     // operator!, points.h.
     public static ICOORD operator !(ICOORD value) => new(unchecked((short)-value.ycoord), value.xcoord);

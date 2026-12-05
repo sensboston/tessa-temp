@@ -17,3 +17,6 @@ g++ -DNDEBUG -DGRAPHICS_DISABLED -DDISABLED_LEGACY_ENGINE -O2 -ffp-contract=off 
     -Wl,--gc-sections -lleptonica -o "$RUNNER_TEMP/geometry-harness"
 "$RUNNER_TEMP/geometry-harness" "$RUNNER_TEMP/geometry-expected.txt"
 test "$(wc -l < "$RUNNER_TEMP/geometry-expected.txt")" -eq 10000
+g++ -O2 -std=c++17 -fno-builtin-atan2f tests/native/geometry/atan2f.cpp -lm -o "$RUNNER_TEMP/geometry-atan2f"
+"$RUNNER_TEMP/geometry-atan2f" "$RUNNER_TEMP/geometry-atan2f-expected.txt"
+test "$(wc -l < "$RUNNER_TEMP/geometry-atan2f-expected.txt")" -eq 1000000

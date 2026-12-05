@@ -77,6 +77,8 @@ public sealed class GeometryReferenceTests
             IntCoord(a - b);
             IntCoord(!a);
             IntCoord(-a);
+            Float(a.angle());
+            Float(f.angle());
             Number(a % b);
             Number(a * b);
             Float(a.sqlength());

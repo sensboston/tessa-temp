@@ -1,4 +1,5 @@
 using System;
+using Tesseract.CCUtil;
 
 namespace Tesseract.CCStruct;
 
@@ -69,6 +70,9 @@ internal struct FCOORD : IEquatable<FCOORD>
         double lambda = (point_vector % dir_vector) / dir_vector.sqlength();
         return line_point + dir_vector * (float)lambda;
     }
+
+    // FCOORD::angle, points.h.
+    internal readonly float angle() => GlibcMath.Atan2f(ycoord, xcoord);
 
     // operator!, points.h.
     public static FCOORD operator !(FCOORD v) => new(-v.ycoord, v.xcoord);

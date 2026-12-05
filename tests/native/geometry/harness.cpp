@@ -31,6 +31,7 @@ int main(int argc, char **argv) {
     if (i % 37 == 0) q = TBOX();
     s << i;
     out(s, a + b); out(s, a - b); out(s, !a); out(s, -a);
+    s << ' ' << bits(a.angle()) << ' ' << bits(f.angle());
     s << ' ' << (a % b) << ' ' << (a * b) << ' ' << bits(a.sqlength()) << ' ' << bits(a.pt_to_pt_sqdist(b));
     ICOORD major_step, minor_step; int major, minor;
     a.setup_render(&major_step, &minor_step, &major, &minor);
