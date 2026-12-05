@@ -21,6 +21,7 @@ using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
+using Tesseract.CCStruct;
 using Tesseract.CCUtil;
 
 namespace Tesseract.Dict;
