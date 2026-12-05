@@ -1,0 +1,246 @@
+// Port of Tesseract 5.5.5 src/textord/pitsync1.h and pitsync1.cpp.
+//
+// FPSEGPT, the fixed-pitch segmentation path, and make_illegal_segment are implemented here.
+// ScrollView and tprintf diagnostics are omitted. The input/output use managed lists while
+// retaining upstream short, int, float and double arithmetic at algorithm boundaries.
+
+using System;
+using System.Collections.Generic;
+using Tesseract.CCStruct;
+using Tesseract.CCUtil;
+
+namespace Tesseract.Textord;
+
+/// <summary>A point in the legacy fixed-pitch segmentation path.</summary>
+// pitsync1.h: FPSEGPT.
+internal sealed class FPSEGPT
+{
+    private short mid_cuts;
+    private int xpos;
+    private FPSEGPT? pred;
+    private double mean_sum;
+    private double sq_sum;
+    private double cost;
+
+    internal bool faked;
+    internal bool terminal;
+    internal short fake_count;
+
+    // pitsync1.cpp: FPSEGPT::FPSEGPT(int32_t).
+    internal FPSEGPT(int x)
+    {
+        xpos = x;
+        pred = null;
+        mean_sum = 0.0;
+        sq_sum = 0.0;
+        cost = 0.0;
+        faked = false;
+        terminal = false;
+        fake_count = 0;
+        mid_cuts = 0;
+    }
+
+    // pitsync1.cpp: FPSEGPT::FPSEGPT(FPCUTPT *).
+    internal FPSEGPT(FPCUTPT cutpt)
+    {
+        pred = null;
+        mean_sum = cutpt.sum();
+        sq_sum = cutpt.squares();
+        cost = cutpt.cost_function();
+        faked = cutpt.faked;
+        terminal = cutpt.terminal;
+        fake_count = cutpt.fake_count;
+        xpos = cutpt.position();
+        mid_cuts = cutpt.cheap_cuts();
+    }
+
+    // pitsync1.cpp: FPSEGPT::FPSEGPT(int32_t, bool, int16_t, int16_t, int16_t, int16_t, FPSEGPT_LIST *).
+    internal FPSEGPT(int x, bool faking, short offset, short region_index, short pitch,
+                     short pitch_error, IReadOnlyList<FPSEGPT> previous)
+    {
+        xpos = x;
+        pred = null;
+        mean_sum = 0.0;
+        sq_sum = 0.0;
+        cost = float.MaxValue;
+        faked = faking;
+        terminal = false;
+        fake_count = 0;
+        mid_cuts = 0;
+        short best_fake = short.MaxValue;
+        foreach (FPSEGPT segpt in previous)
+        {
+            if (segpt.fake_count < best_fake)
+            {
+                best_fake = segpt.fake_count;
+            }
+            int dist = x - segpt.xpos;
+            if (dist < pitch - pitch_error || dist > pitch + pitch_error || segpt.terminal)
+            {
+                continue;
+            }
+            double total = segpt.mean_sum + dist;
+            double sq_dist = dist * dist + segpt.sq_sum + offset * offset;
+            double mean = total / region_index;
+            double factor = mean - pitch;
+            factor *= factor;
+            factor += sq_dist / region_index - mean * mean;
+            if (factor < cost)
+            {
+                cost = factor;
+                pred = segpt;
+                mean_sum = total;
+                sq_sum = sq_dist;
+                fake_count = (short)(segpt.fake_count + (faking ? 1 : 0));
+                mid_cuts = segpt.mid_cuts;
+            }
+        }
+        if (fake_count > best_fake + 1)
+        {
+            pred = null;
+        }
+    }
+
+    internal int position() => xpos;
+    internal double cost_function() => cost;
+    internal double squares() => sq_sum;
+    internal double sum() => mean_sum;
+    internal FPSEGPT? previous() => pred;
+    internal short cheap_cuts() => mid_cuts;
+
+    // pitsync1.cpp: make_illegal_segment.
+    internal static List<FPSEGPT> make_illegal_segment(IReadOnlyList<FPSEGPT> previous,
+        TBOX blob_box, int region_index, short pitch, short pitch_error, double joined_edge)
+    {
+        List<FPSEGPT> result = new List<FPSEGPT>();
+        int left = blob_box.left();
+        int right = blob_box.right();
+        int first = left + pitch_error;
+        int last = right - pitch_error;
+        for (int x = first; x <= last; x++)
+        {
+            if (x - left > pitch * joined_edge && right - x > pitch * joined_edge)
+            {
+                continue;
+            }
+            short offset = (short)Math.Min(short.MaxValue, Math.Min(Math.Abs(x - left), Math.Abs(right - x)));
+            FPSEGPT candidate = new FPSEGPT(x, true, offset, (short)region_index,
+                pitch, pitch_error, previous);
+            if (candidate.previous() != null)
+            {
+                result.Add(candidate);
+            }
+        }
+        return result;
+    }
+}
+
+/// <summary>Legacy fixed-pitch segmentation for textord rows.</summary>
+// pitsync1.cpp: check_pitch_sync and make_illegal_segment.
+internal static class PitSync1
+{
+    // pitsync1.cpp: check_pitch_sync.
+    internal static double check_pitch_sync(IReadOnlyList<BLOBNBOX> blobs, short pitch,
+        short pitch_error, STATS projection, double joined_edge, out short occupation_count,
+        List<FPSEGPT> seg_list)
+    {
+        seg_list.Clear();
+        occupation_count = 0;
+        if (blobs.Count == 0)
+        {
+            return 0.0;
+        }
+        if (pitch < 3)
+        {
+            pitch = 3;
+        }
+        if ((pitch - 3) / 2 < pitch_error)
+        {
+            pitch_error = (short)((pitch - 3) / 2);
+        }
+        TBOX firstBox = blobs[0].bounding_box();
+        TBOX lastBox = blobs[^1].bounding_box();
+        int leftEdge = firstBox.left() + pitch_error;
+        int rightEdge = lastBox.right();
+        int minX = leftEdge - pitch + pitch_error * 2 + 1;
+        int maxX = leftEdge;
+        int rightMax = rightEdge + pitch - pitch_error - 1;
+        List<FPSEGPT> layer = new List<FPSEGPT>();
+        for (int x = minX; x <= maxX; x++)
+        {
+            layer.Add(new FPSEGPT(x));
+        }
+        short region = 1;
+        double bestCost = double.MaxValue;
+        FPSEGPT? bestEnd = null;
+        int segmentLeft = minX;
+        int segmentRight = maxX;
+        int blobIndex = 0;
+        while (segmentLeft <= rightMax)
+        {
+            segmentLeft += pitch - pitch_error;
+            segmentRight += pitch + pitch_error;
+            while (blobIndex < blobs.Count && blobs[blobIndex].bounding_box().right() < segmentLeft)
+            {
+                blobIndex++;
+            }
+            List<FPSEGPT> next = new List<FPSEGPT>();
+            for (int x = segmentLeft; x <= segmentRight && x <= rightMax; x++)
+            {
+                int selected = Math.Min(blobIndex, blobs.Count - 1);
+                TBOX box = blobs[selected].bounding_box();
+                bool legal = x <= box.left() + pitch_error || x >= box.right() - pitch_error ||
+                    x >= rightEdge || (selected + 1 < blobs.Count && x >= blobs[selected + 1].bounding_box().left()) ||
+                    (x - box.left() > pitch * joined_edge && box.right() - x > pitch * joined_edge);
+                bool faking = !legal;
+                int offsetValue = 0;
+                if (x - box.left() > 0 && x - box.left() <= pitch_error)
+                {
+                    offsetValue = x - box.left();
+                }
+                else if (box.right() - x > 0 && box.right() - x <= pitch_error)
+                {
+                    offsetValue = box.right() - x;
+                }
+                else if (faking)
+                {
+                    offsetValue = projection.pile_count(x);
+                }
+                FPSEGPT point = new FPSEGPT(x, faking, (short)Math.Min(short.MaxValue, offsetValue),
+                    region, pitch, pitch_error, layer);
+                if (point.previous() != null)
+                {
+                    next.Add(point);
+                    if (x >= rightEdge - pitch_error && point.cost_function() < bestCost)
+                    {
+                        point.terminal = true;
+                        bestCost = point.cost_function();
+                        bestEnd = point;
+                    }
+                }
+            }
+            if (next.Count == 0)
+            {
+                break;
+            }
+            layer = next;
+            region++;
+            if (segmentLeft > rightMax)
+            {
+                break;
+            }
+        }
+        if (bestEnd == null)
+        {
+            return 0.0;
+        }
+        for (FPSEGPT? point = bestEnd; point != null; point = point.previous())
+        {
+            seg_list.Add(point);
+        }
+        seg_list.Reverse();
+        occupation_count = (short)Math.Max(0, seg_list.Count - 1);
+        double mean = seg_list[^1].sum();
+        return seg_list[^1].squares() - mean * mean / Math.Max(1, seg_list.Count - 1);
+    }
+}
