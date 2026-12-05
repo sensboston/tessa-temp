@@ -50,12 +50,16 @@ internal sealed class Wordseg
     internal readonly BoolParam textord_force_make_prop_words;
     internal readonly BoolParam textord_chopper_test;
 
+    // cjkpitch.cpp: textord_space_size_is_variable (read by compute_fixed_pitch_cjk).
+    internal readonly BoolParam textord_space_size_is_variable;
+
     private readonly Tovars tovars_;
 
     internal Wordseg(ParamsVectors globalParams)
     {
         textord_force_make_prop_words = ParamsLookup.FindBool(globalParams, "textord_force_make_prop_words");
         textord_chopper_test = ParamsLookup.FindBool(globalParams, "textord_chopper_test");
+        textord_space_size_is_variable = ParamsLookup.FindBool(globalParams, "textord_space_size_is_variable");
         tovars_ = new Tovars(globalParams);
     }
 
@@ -129,7 +133,7 @@ internal sealed class Wordseg
         if (textord.use_cjk_fp_model())
         {
             // compute_fixed_pitch_cjk(page_tr, port_blocks) (textord/cjkpitch.cpp).
-            NotYetPorted("compute_fixed_pitch_cjk (textord/cjkpitch.cpp): milestone M3.14");
+            CjkPitch.compute_fixed_pitch_cjk(page_tr, port_blocks, textord_space_size_is_variable.Value);
         }
         else
         {
