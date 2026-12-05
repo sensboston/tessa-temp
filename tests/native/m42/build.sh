@@ -62,6 +62,12 @@ g++ "$objdir"/*.o \
     -lleptonica -o "$RUNNER_TEMP/m42-harness"
 mkdir -p "$output"
 # Leptonica and the harness report problems on stderr; summarize instead of flooding the log.
+set +e
 "$RUNNER_TEMP/m42-harness" "$binarize" "$output" 2> "$RUNNER_TEMP/m42-harness.err"
+status=$?
+set -e
 sort "$RUNNER_TEMP/m42-harness.err" | uniq -c | head -20
+# The last lines of stderr say where the harness stopped (its progress lines and any abort message).
+tail -n 25 "$RUNNER_TEMP/m42-harness.err"
+test "$status" -eq 0
 tail -n 1 "$output/m42-expected.txt" | grep -q '^END '

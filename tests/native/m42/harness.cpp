@@ -348,6 +348,7 @@ void run_grid_sizes(std::ostream &out, const std::string &key, BLOBNBOX_LIST *li
   static const int kSizes[5] = {16, 37, 50, 100, 300};
   for (int gs : kSizes) {
     std::string tag = "bg" + N(gs);
+    std::cerr << "grid " << tag << '\n';
     BlobGrid grid(gs, ICOORD(0, 0), ICOORD(static_cast<TDimension>(w), static_cast<TDimension>(h)));
     grid.InsertBlobList(list);
     Lines lines;
@@ -460,6 +461,7 @@ void run_int_grids(std::ostream &out, const std::string &key, BLOBNBOX_LIST *lis
                    uint64_t seed) {
   static const int kSizes[3] = {16, 50, 100};
   for (int gs : kSizes) {
+    std::cerr << "intgrid " << gs << '\n';
     BlobGrid grid(gs, ICOORD(0, 0), ICOORD(static_cast<TDimension>(w), static_cast<TDimension>(h)));
     grid.InsertBlobList(list);
     IntGrid *counts = grid.CountCellElements();
@@ -536,6 +538,7 @@ void run_alignment(std::ostream &out, const std::string &key, BLOBNBOX_LIST *lis
   if (blobs.empty()) {
     return;
   }
+  std::cerr << "alignment" << '\n';
   AlignedBlob ab(80, ICOORD(0, 0), ICOORD(static_cast<TDimension>(w), static_cast<TDimension>(h)));
   ab.InsertBlobList(list);
   IdxMap idx;
@@ -623,6 +626,7 @@ void run_blobs(std::ostream &out, const std::string &key, const std::vector<BLOB
 
 void run_image(std::ostream &out, const std::string &key, int w, int h, BLOBNBOX_LIST *list,
                uint64_t seed) {
+  std::cerr << "image " << key << '\n';
   out << "I " << key << ' ' << w << ' ' << h << '\n';
   std::vector<BLOBNBOX *> blobs = list_to_vector(list);
   IdxMap idx;
