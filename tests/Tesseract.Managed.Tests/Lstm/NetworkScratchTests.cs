@@ -174,6 +174,27 @@ public sealed class NetworkScratchTests
         }
     }
 
+    // ccstruct/matrix.h: GENERIC_2D_ARRAY::Resize/Clear/operator= retain the empty value.
+    [Fact]
+    public void MatrixClearAndCopyPreserveEmptyValueAndCapacity()
+    {
+        var a = new Generic2DArray<float>();
+        a.Resize(2, 3, 7f);
+        a.Data.Fill(9f);
+        a.Clear();
+        Assert.Equal(7f, a[1][2]);
+        var b = new Generic2DArray<float>();
+        b.CopyFrom(a);
+        b.Data.Fill(11f);
+        b.Clear();
+        Assert.Equal(7f, b[1][2]);
+        b.ResizeNoInit(1, 2);
+        Assert.Equal(7f, b[0][1]);
+        b.ResizeNoInit(-1, -1);
+        Assert.Equal(1, b.Dim1);
+        Assert.Equal(2, b.Dim2);
+    }
+
     // networkio.cpp: CopyAll only copies f_, while CopyPacking clears the tail at offset zero.
     [Fact]
     public void CopyAllAndPackingRetainNativeQuirks()

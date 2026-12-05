@@ -7,6 +7,7 @@ namespace Tesseract.CCUtil;
 internal sealed class Generic2DArray<T> where T : unmanaged
 {
     private T[] data = Array.Empty<T>();
+    private T empty_;
     internal int Dim1 { get; private set; }
     internal int Dim2 { get; private set; }
     internal Span<T> Data => data.AsSpan(0, Dim1 * Dim2);
@@ -38,19 +39,21 @@ internal sealed class Generic2DArray<T> where T : unmanaged
     internal void Resize(int size1, int size2, T empty)
     {
         ResizeNoInit(size1, size2);
-        Data.Fill(empty);
+        empty_ = empty;
+        Clear();
     }
 
     // matrix.h: GENERIC_2D_ARRAY::Clear.
     internal void Clear()
     {
-        Data.Clear();
+        Data.Fill(empty_);
     }
 
     // matrix.h: GENERIC_2D_ARRAY::operator=.
     internal void CopyFrom(Generic2DArray<T> src)
     {
         ResizeNoInit(src.Dim1, src.Dim2);
+        empty_ = src.empty_;
         src.Data.CopyTo(Data);
     }
 }
