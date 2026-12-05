@@ -9,6 +9,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using Tesseract.CCUtil;
+using Tesseract.CCStruct;
 using Tesseract.Dict;
 
 namespace Tesseract.Tests.Dict;

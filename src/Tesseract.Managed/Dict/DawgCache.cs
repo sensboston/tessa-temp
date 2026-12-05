@@ -2,6 +2,7 @@
 // squished dawgs loaded from traineddata components, shared by the Dict objects of an engine.
 
 using System;
+using Tesseract.CCStruct;
 using Tesseract.CCUtil;
 
 namespace Tesseract.Dict;
