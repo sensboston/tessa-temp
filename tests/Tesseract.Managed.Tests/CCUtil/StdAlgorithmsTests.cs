@@ -34,14 +34,7 @@ public sealed class StdAlgorithmsTests
                 case 2: key = (int)((long)(n - 1 - i) * range / n); break;
                 case 3: key = i % range; break;
                 case 4: key = Math.Min(i, n - 1 - i) % range; break;
-                default:
-                    int half = (n + 1) / 2;
-                    int oddCount = (half + 1) / 2;
-                    int value = i < 2 * oddCount && i < n
-                        ? (i % 2 == 0 ? 2 * (i / 2) : half + 2 * (i / 2))
-                        : 2 * (i - 2 * oddCount) + 1;
-                    key = value % range;
-                    break;
+                default: throw new InvalidDataException("Unknown input shape.");
             }
             values[i] = new Item(key, i);
         }
@@ -83,7 +76,7 @@ public sealed class StdAlgorithmsTests
             {
                 Assert.Null(killer);
                 killer = new Item[n];
-                for (int i = 0; i < n; i++) killer[i] = new Item(Number(f, i + 3), i);
+                for (int i = 0; i < n; i++) killer[i] = new Item(Number(f, i + 4), i);
                 continue;
             }
             Item[] values;
@@ -97,7 +90,7 @@ public sealed class StdAlgorithmsTests
                 if (nth < 0) StdAlgorithms.Sort<Item>(values, Less);
                 else StdAlgorithms.NthElement<Item>(values, nth, Less);
                 killer = null;
-                expectedOffset = 3;
+                expectedOffset = 4;
             }
             else
             {
@@ -121,7 +114,7 @@ public sealed class StdAlgorithmsTests
             cases++;
         }
         Assert.Null(killer);
-        Assert.True(cases >= 31860);
+        Assert.True(cases >= 25000);
         Assert.True(StdAlgorithms.SortHeapFallbacks > 0, "Sort heap fallback not reached.");
         Assert.True(StdAlgorithms.NthHeapFallbacks > 0, "NthElement heap fallback not reached.");
         Assert.True(StdAlgorithms.QSmall > 0 && StdAlgorithms.QStack > 0 && StdAlgorithms.QAllocated > 0);

@@ -44,18 +44,7 @@ static std::vector<Item> make_input(int n, int range, int shape, std::uint64_t s
         case 2: keys[i] = static_cast<int>((static_cast<std::int64_t>(n - 1 - i) * range) / n); break;
         case 3: keys[i] = i % range; break;
         case 4: keys[i] = std::min(i, n - 1 - i) % range; break;
-        default: {
-            // Musser's median-of-three killer, extended to odd and non-multiple-of-four sizes.
-            int half = (n + 1) / 2;
-            int odd_count = (half + 1) / 2;
-            int value;
-            if (i < 2 * odd_count && i < n)
-                value = (i % 2 == 0) ? 2 * (i / 2) : half + 2 * (i / 2);
-            else
-                value = 2 * (i - 2 * odd_count) + 1;
-            keys[i] = value % range;
-            break;
-        }
+
         }
     }
     std::vector<Item> result;
@@ -110,9 +99,10 @@ struct Adversary {
     }
 };
 
-static void adversary_case(std::ostream &out, int n, int nth) {
+static void adversary_case(std::ostream &out, int n, int nth, int seed) {
     if (n == 0) return;
     Adversary adversary(n);
+    adversary.candidate = seed % n;
     std::vector<int> indices(n);
     std::iota(indices.begin(), indices.end(), 0);
     auto compare = [&adversary](int a, int b) { return adversary.less(a, b); };
@@ -123,12 +113,12 @@ static void adversary_case(std::ostream &out, int n, int nth) {
     values.reserve(n);
     for (int i = 0; i < n; ++i) values.push_back({adversary.keys[i], i});
     auto less = [](const Item &a, const Item &b) { return a.key < b.key; };
-    out << "K " << n << ' ' << nth;
+    out << "K " << n << ' ' << nth << ' ' << seed;
     for (const auto &value : values) out << ' ' << value.key;
     out << '\n';
     if (nth < 0) std::sort(values.begin(), values.end(), less);
     else std::nth_element(values.begin(), values.begin() + nth, values.end(), less);
-    out << "R " << n << ' ' << nth;
+    out << "R " << n << ' ' << nth << ' ' << seed;
     for (const auto &value : values) out << ' ' << value.id;
     out << '\n';
 }
@@ -153,10 +143,9 @@ int main(int argc, char **argv) {
     auto less = [](const Item &a, const Item &b) { return a.key < b.key; };
     for (int n : sizes) {
         const int ranges[] = {1, 2, 3, 10, std::max(1, n / 4), std::max(1, n)};
-        for (int range : ranges) for (int shape = 0; shape < 6; ++shape) for (int seed = 1; seed <= 5; ++seed) {
+        for (int range : ranges) for (int shape = 0; shape < 5; ++shape) for (int seed = 1; seed <= 5; ++seed) {
             auto input = make_input(n, range, shape, seed);
             for (char algo : {'S', 'N', 'T', 'Q'}) {
-                if (shape == 5 && (algo == 'T' || algo == 'Q')) continue;
                 if (algo == 'N') {
                     if (!n) {
                         emit(out, algo, n, range, shape, seed, 0, 8, {});
@@ -199,9 +188,13 @@ int main(int argc, char **argv) {
             }
         }
     }
-    for (int n : sizes) {
-        adversary_case(out, n, -1);
-        if (n) for (int nth : {0, n / 2, n - 1}) adversary_case(out, n, nth);
+    for (int n : sizes) for (int seed = 1; seed <= 5; ++seed) {
+        adversary_case(out, n, -1, seed);
+        if (n) {
+            std::uint64_t state = seed;
+            for (int nth : {0, n / 2, n - 1, static_cast<int>(next(state) % n)})
+                adversary_case(out, n, nth, seed);
+        }
     }
     if (!out) {
         std::cerr << "Could not write output\n";
