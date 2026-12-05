@@ -261,20 +261,34 @@ internal sealed class PdfStructure
                string.CompareOrdinal(text, offset, token, 0, token.Length) == 0;
     }
 
-    // The first byte that differs, or the difference in length.
+    // The lengths, the first byte that differs in the common part and the last bytes of both (for the test output).
     private static string DescribeDifference(byte[] native, byte[] managed)
     {
-        if (native.Length != managed.Length)
-        {
-            return "length " + native.Length + " native, " + managed.Length + " managed";
-        }
-        for (int i = 0; i < native.Length; ++i)
+        int common = Math.Min(native.Length, managed.Length);
+        int first = -1;
+        for (int i = 0; i < common; ++i)
         {
             if (native[i] != managed[i])
             {
-                return "first difference at byte " + i + " (" + native[i] + " native, " + managed[i] + " managed)";
+                first = i;
+                break;
             }
         }
-        return "no difference";
+        if (first < 0 && native.Length == managed.Length)
+        {
+            return "no difference";
+        }
+        string where = first < 0
+                           ? "the common part is equal"
+                           : "first difference at byte " + first + " (" + native[first] + " native, " + managed[first] + " managed)";
+        return "length " + native.Length + " native, " + managed.Length + " managed; " + where +
+               "; native ends " + Tail(native) + ", managed ends " + Tail(managed);
+    }
+
+    // The last four bytes in hex.
+    private static string Tail(byte[] data)
+    {
+        int start = Math.Max(0, data.Length - 4);
+        return BitConverter.ToString(data, start, data.Length - start);
     }
 }

@@ -10,9 +10,6 @@
 // offsets and the number formatting of the C++ streams (prec, and %g with 8 significant digits).
 //
 // Not ported, and why:
-// - The Decode array [1 0] of a 1-bit PNG image (pdfrenderer.cpp: imageToPDFObj, pixGetInputFormat == IFF_PNG). The
-//   Pix of Leptonica.Managed has no public input format, so the port cannot tell a PNG input. The array is therefore
-//   never written. A 1-bit image read from PNG gets no /Decode [1 0] here; this is a known difference for that input.
 // - The debug output of upstream: DEBUG_PDF line breaks in the content streams, NO_PDF_COMPRESSION (the uncompressed
 //   objects of debug builds), the \"Cannot open file\" message of debug builds, and the tprintf of the invalid code
 //   points (TessLog.TPrintf, which is off by default). The streams are always compressed, as in a release build.
@@ -739,7 +736,15 @@ public sealed class TessPDFRenderer : TessResultRenderer
             switch (cid.Spp)
             {
                 case 1:
-                    colorspace = "  /ColorSpace /DeviceGray\n";
+                    // A 1-bit image read from a PNG file gets the inverted decode array (imageToPDFObj, IFF_PNG).
+                    if (cid.Bps == 1 && pix != null && pix.InputFormat == L.IFF_PNG)
+                    {
+                        colorspace = "  /ColorSpace /DeviceGray\n  /Decode [1 0]\n";
+                    }
+                    else
+                    {
+                        colorspace = "  /ColorSpace /DeviceGray\n";
+                    }
                     break;
                 case 3:
                     colorspace = "  /ColorSpace /DeviceRGB\n";
