@@ -213,7 +213,7 @@ not ported.
 
 ## 5. Open points
 
-- Corpus contents and licenses (M0.4) - needs a decision on extra images beyond the
-  upstream `test` repository.
+- Corpus contents and licenses (M0.4) - the pinned upstream set is documented in
+  `tests/corpus.md`; extra images are not included without a clear license.
 - Whether `jpn_vert` and vertical text (PSM 5) stay in M3 or move to after 1.0.
 - Exact tolerance per layer for SIMD float paths (M6.1), decided from measurements.

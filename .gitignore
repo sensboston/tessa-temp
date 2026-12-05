@@ -12,3 +12,9 @@ TestResults/
 
 # corpus and models (downloaded)
 /testdata/cache/
+
+# oracle build output
+/oracle-build/
+/oracle-check/
+oracle-linux-x64.tar.gz
+/ci-logs/
