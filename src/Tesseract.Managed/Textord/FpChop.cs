@@ -773,7 +773,7 @@ internal static class FpChop
         }
         bottom.steps = steps;
         bottom.stepcount = stepcount;
-        bottom.end = top.end;
+        bottom.end = top.start;
         bottom.other_end!.end = top.end;
     }
 }
