@@ -113,7 +113,13 @@ jobs:
           # tessdump links the static libtesseract.a, so it must NOT appear as a
           # dynamic dependency of tessdump itself; it may still show up through
           # bin/tesseract above.
-          if awk '/^== ldd /{ on = ($0 ~ /\/tessdump ==/) } on' ci-logs/check-ldd.log | grep -q "libtesseract"; then
+          # The positive half is checked too: an empty section would otherwise
+          # satisfy the negative test above without proving anything.
+          awk '/^== ldd /{ on = ($0 ~ /\/tessdump ==/) } on' ci-logs/check-ldd.log > ci-logs/check-ldd-tessdump.log
+          if ! grep -q "libleptonica.so.*oracle-check/lib" ci-logs/check-ldd-tessdump.log; then
+            echo "FAIL: ldd of tessdump does not show the archive libleptonica" >&2; exit 1
+          fi
+          if grep -q "libtesseract" ci-logs/check-ldd-tessdump.log; then
             echo "FAIL: tessdump has a dynamic libtesseract dependency" >&2; exit 1
           fi
           echo "PASS: ldd check"
