@@ -13,8 +13,6 @@ using Tesseract.Dict;
 
 namespace Tesseract.Tests.Dict;
 
-// Some tests install a TessLog sink, which is global: run them one at a time with the others that do.
-[Collection("TessLog")]
 public sealed class DawgTests
 {
     // The unicharset and the word list of the upstream test/testing directory (pinned

@@ -12,8 +12,6 @@ using Tesseract.Dict;
 
 namespace Tesseract.Tests.Dict;
 
-// Some tests install a TessLog sink, which is global: run them one at a time with the others that do.
-[Collection("TessLog")]
 public sealed class TrieTests : IDisposable
 {
     private readonly List<string> temporaryFiles = new List<string>();
