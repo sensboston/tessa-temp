@@ -187,12 +187,12 @@ public sealed class TordMainTests
     }
 
     [Theory]
-    [InlineData(5, "make_rows")]
-    [InlineData(6, "make_rows")]
-    [InlineData(7, "make_single_row")]
-    [InlineData(8, "make_single_row")]
-    [InlineData(10, "make_single_row")]
-    [InlineData(13, "make_single_row")]
+    [InlineData(5, "BaselineDetect")]
+    [InlineData(6, "BaselineDetect")]
+    [InlineData(7, "BaselineDetect")]
+    [InlineData(8, "BaselineDetect")]
+    [InlineData(10, "BaselineDetect")]
+    [InlineData(13, "BaselineDetect")]
     public void SegmentPageStopsAtTheFirstStageThatIsPortedLater(int psm, string stage)
     {
         Pix page = MakePage(120, 90);
@@ -304,7 +304,7 @@ public sealed class TordMainTests
             BLOCK_LIST blocks = new BLOCK_LIST();
             ex = Assert.Throws<NotImplementedException>(
                 () => tess.SegmentPage(System.IO.Path.Combine(dir, "other.tif"), blocks, null, null));
-            Assert.StartsWith("make_rows", ex.Message);
+            Assert.StartsWith("BaselineDetect", ex.Message);
         }
         finally
         {

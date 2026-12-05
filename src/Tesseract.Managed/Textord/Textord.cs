@@ -3,10 +3,10 @@
 // TordMain.cs (partial class).
 //
 // Not ported yet, and why:
-// - The stages TextordPage calls after the blobs are sorted are ported in later tasks. Each call
-//   site throws NotImplementedException naming the milestone: make_rows and make_single_row
-//   (makerow, M3.7-M3.8), BaselineDetect (baselinedetect, M3.10), make_words (wordseg and
-//   tospace, M3.13), make_single_word (wordseg, M3.13). Everything TextordPage does on its own
+// - The stages TextordPage calls after the rows are made are ported in later tasks. Each call
+//   site throws NotImplementedException naming the milestone: BaselineDetect (baselinedetect,
+//   M3.10), make_words (wordseg and tospace, M3.13), make_single_word (wordseg, M3.13).
+//   make_rows and make_single_row (makerow, Makerow.cs) are ported. Everything TextordPage does on its own
 //   (find_components, the edge offsets, the vertical text rotation, cleanup_blocks,
 //   TransferDiacriticsToBlockGroups, the row margins) is ported and runs before or after them.
 // - The Textord members and methods of the tospace.cpp, makerow.cpp and oldbasel.cpp parts of
@@ -108,6 +108,9 @@ internal sealed partial class Textord
 
     // The edges_* parameters of edgblob.cpp.
     private readonly EdgBlob edgblob_;
+
+    // The functions and the file-scope parameters of makerow.cpp.
+    internal readonly Makerow makerow;
 
     // The file-scope parameters of makerow.cpp that textord.cpp and tordmain.cpp read.
     internal readonly IntParam textord_test_x;
@@ -218,6 +221,7 @@ internal sealed partial class Textord
         ParamsVectors g = ccstruct.Params.GlobalParams;
         ParamsVectors m = ccstruct.params_();
         edgblob_ = new EdgBlob(g);
+        makerow = new Makerow(g);
 
         textord_test_x = ParamsLookup.FindInt(g, "textord_test_x");
         textord_test_y = ParamsLookup.FindInt(g, "textord_test_y");
@@ -448,14 +452,12 @@ internal sealed partial class Textord
         // Do it the old fashioned way.
         if (PageSegModes.PSM_LINE_FIND_ENABLED(pageseg_mode))
         {
-            // *gradient = make_rows(page_tr_, to_blocks);
-            NotYetPorted("make_rows (textord/makerow.cpp): milestones M3.7-M3.8");
+            gradient = makerow.make_rows(page_tr_, to_blocks);
         }
         else if (!PageSegModes.PSM_SPARSE(pageseg_mode))
         {
             // RAW_LINE, SINGLE_LINE, SINGLE_WORD and SINGLE_CHAR all need a single row.
-            // *gradient = make_single_row(pageseg_mode != PSM_RAW_LINE, to_block, to_blocks);
-            NotYetPorted("make_single_row (textord/makerow.cpp): milestone M3.7");
+            gradient = makerow.make_single_row(pageseg_mode != PageSegMode.PSM_RAW_LINE, to_block0, to_blocks);
         }
         else
         {
