@@ -47,6 +47,7 @@ internal sealed class TopPitch
     private readonly IntParam textord_min_xheight;
     private readonly IntParam textord_dotmatrix_gap;
     private readonly IntParam textord_words_veto_power;
+    private readonly IntParam pitsync_linear_version;
 
     // topitch.cpp: topitch parameters are found in the engine parameter vectors.
     internal TopPitch(ParamsVectors globalParams)
@@ -75,6 +76,7 @@ internal sealed class TopPitch
         textord_min_xheight = ParamsLookup.FindInt(globalParams, "textord_min_xheight");
         textord_dotmatrix_gap = ParamsLookup.FindInt(globalParams, "textord_dotmatrix_gap");
         textord_words_veto_power = ParamsLookup.FindInt(globalParams, "textord_words_veto_power");
+        pitsync_linear_version = ParamsLookup.FindInt(globalParams, "pitsync_linear_version");
     }
 
     // topitch.cpp: compute_fixed_pitch.
@@ -235,50 +237,108 @@ internal sealed class TopPitch
         {
             return false;
         }
-        List<float> gaps = new List<float>();
-        BLOBNBOX_IT blob_it = new BLOBNBOX_IT(row.blob_list());
-        if (blob_it.Empty())
+        BLOBNBOX_IT blobIt = new BLOBNBOX_IT(row.blob_list());
+        STATS gapStats = new STATS(0, maxwidth - 1);
+        STATS[] clusterStats = new STATS[BLOCK_STATS_CLUSTERS + 1];
+        for (int i = 0; i < clusterStats.Length; i++)
         {
-            return false;
+            clusterStats[i] = new STATS();
         }
-        int prevRight = blob_it.Data().bounding_box().right();
-        blob_it.Forward();
-        while (!blob_it.AtFirst())
+        int smoothFactor = (int)(row.xheight * textord_wordstats_smooth_factor.Value + 1.5);
+        if (!blobIt.Empty())
         {
-            BLOBNBOX blob = blob_it.Data();
-            if (!blob.joined_to_prev())
+            int prevRight = blobIt.Data().bounding_box().right();
+            blobIt.Forward();
+            while (!blobIt.AtFirst())
             {
-                TBOX box = blob.bounding_box();
-                int gap = box.left() - prevRight;
-                if (gap >= 0 && gap < maxwidth)
+                BLOBNBOX blob = blobIt.Data();
+                if (!blob.joined_to_prev())
                 {
-                    gaps.Add(gap);
+                    TBOX box = blob.bounding_box();
+                    if (box.left() - prevRight < maxwidth)
+                    {
+                        gapStats.add(box.left() - prevRight, 1);
+                    }
+                    prevRight = box.right();
                 }
-                prevRight = box.right();
+                blobIt.Forward();
             }
-            blob_it.Forward();
         }
-        if (gaps.Count == 0)
+        if (gapStats.get_total() == 0)
         {
             return false;
         }
-        float[] sortedGaps = gaps.ToArray();
-        sort_floats(sortedGaps);
-        gaps.Clear();
-        gaps.AddRange(sortedGaps);
-        float lower = (float)(row.xheight * vars.words_default_prop_nonspace.Value);
-        float upper = (float)(row.xheight * vars.textord_words_min_minspace.Value);
-        int split = 0;
-        while (split < gaps.Count && gaps[split] < lower) split++;
-        row.pr_nonsp = split == 0 ? lower : gaps[split - 1];
-        int space = Math.Max(split, 0);
-        while (space < gaps.Count && gaps[space] < upper) space++;
-        row.pr_space = space == gaps.Count ? lower * (float)vars.textord_spacesize_ratioprop.Value : gaps[space];
-        float fpThreshold = row.xheight * (float)vars.words_default_fixed_space.Value;
-        int fp = 0;
-        while (fp < gaps.Count && gaps[fp] < fpThreshold) fp++;
-        row.fp_nonsp = fp == 0 ? fpThreshold : gaps[fp - 1];
-        row.fp_space = fp == gaps.Count ? row.xheight : gaps[fp];
+        int clusterCount = 0;
+        float lower = (float)(row.xheight * words_initial_lower.Value);
+        float upper = (float)(row.xheight * words_initial_upper.Value);
+        gapStats.smooth(smoothFactor);
+        do
+        {
+            int previousCount = clusterCount;
+            clusterCount = gapStats.cluster(lower, upper,
+                (float)vars.textord_spacesize_ratioprop.Value, BLOCK_STATS_CLUSTERS, clusterStats);
+            if (clusterCount <= previousCount || clusterCount >= BLOCK_STATS_CLUSTERS)
+            {
+                break;
+            }
+        }
+        while (true);
+        if (clusterCount < 1)
+        {
+            return false;
+        }
+        float[] gaps = new float[clusterCount];
+        for (int i = 0; i < clusterCount; i++)
+        {
+            gaps[i] = (float)clusterStats[i + 1].ile(0.5);
+        }
+        sort_floats(gaps);
+        lower = (float)(row.xheight * vars.words_default_prop_nonspace.Value);
+        upper = (float)(row.xheight * vars.textord_words_min_minspace.Value);
+        int gapIndex = 0;
+        while (gapIndex < clusterCount && gaps[gapIndex] < lower)
+        {
+            gapIndex++;
+        }
+        if (gapIndex == 0)
+        {
+            if (clusterCount > 1)
+            {
+                row.pr_nonsp = gaps[0];
+                row.pr_space = gaps[1];
+            }
+            else
+            {
+                row.pr_nonsp = lower;
+                row.pr_space = gaps[0];
+            }
+        }
+        else
+        {
+            row.pr_nonsp = gaps[gapIndex - 1];
+            while (gapIndex < clusterCount && gaps[gapIndex] < upper)
+            {
+                gapIndex++;
+            }
+            row.pr_space = gapIndex == clusterCount
+                ? lower * (float)vars.textord_spacesize_ratioprop.Value : gaps[gapIndex];
+        }
+        upper = (float)(row.xheight * vars.words_default_fixed_space.Value);
+        gapIndex = 0;
+        while (gapIndex < clusterCount && gaps[gapIndex] < upper)
+        {
+            gapIndex++;
+        }
+        if (gapIndex == 0)
+        {
+            row.fp_nonsp = upper;
+            row.fp_space = gaps[0];
+        }
+        else
+        {
+            row.fp_nonsp = gaps[gapIndex - 1];
+            row.fp_space = gapIndex == clusterCount ? row.xheight : gaps[gapIndex];
+        }
         return true;
     }
 
@@ -286,48 +346,136 @@ internal sealed class TopPitch
     internal bool find_row_pitch(TO_ROW row, int maxwidth, int dm_gap, TO_BLOCK block,
         int block_index, int row_index, bool testing_on)
     {
-        STATS gaps = new STATS(0, maxwidth - 1);
-        STATS pitches = new STATS(0, maxwidth - 1);
-        float initial = Math.Min(row.fp_space, row.xheight * (1.0f + (float)textord_words_default_fixed_limit.Value));
-        float nonspace = Math.Min(row.fp_nonsp, initial);
-        if (!count_pitch_stats(row, gaps, pitches, initial, (initial + nonspace) / 2.0f, true, false, dm_gap))
+        float nonSpace;
+        float gapIqr;
+        float pitchIqr;
+        float dmGapIqr;
+        float dmPitchIqr;
+        float dmPitch;
+        float pitch;
+        row.fixed_pitch = 0.0f;
+        float initialPitch = row.fp_space;
+        STATS gapStats = new STATS(0, maxwidth - 1);
+        STATS pitchStats = new STATS(0, maxwidth - 1);
+        if (initialPitch > row.xheight * (1.0f + (float)textord_words_default_fixed_limit.Value))
+        {
+            initialPitch = row.xheight;
+        }
+        nonSpace = row.fp_nonsp;
+        if (nonSpace > initialPitch)
+        {
+            nonSpace = initialPitch;
+        }
+        float minSpace = (initialPitch + nonSpace) / 2.0f;
+        if (!count_pitch_stats(row, gapStats, pitchStats, initialPitch, minSpace, true, false, dm_gap))
+        {
+            dmGapIqr = 0.0001f;
+            dmPitchIqr = maxwidth * 2.0f;
+            dmPitch = initialPitch;
+        }
+        else
+        {
+            dmGapIqr = (float)(gapStats.ile(0.75) - gapStats.ile(0.25));
+            dmPitchIqr = (float)(pitchStats.ile(0.75) - pitchStats.ile(0.25));
+            dmPitch = (float)pitchStats.ile(0.5);
+        }
+        gapStats.clear();
+        pitchStats.clear();
+        if (!count_pitch_stats(row, gapStats, pitchStats, initialPitch, minSpace, true, false, 0))
+        {
+            gapIqr = 0.0001f;
+            pitchIqr = maxwidth * 3.0f;
+        }
+        else
+        {
+            gapIqr = (float)(gapStats.ile(0.75) - gapStats.ile(0.25));
+            pitchIqr = (float)(pitchStats.ile(0.75) - pitchStats.ile(0.25));
+            initialPitch = (float)pitchStats.ile(0.5);
+            if (minSpace > initialPitch && count_pitch_stats(row, gapStats, pitchStats,
+                initialPitch, initialPitch, true, false, 0))
+            {
+                minSpace = initialPitch;
+                gapIqr = (float)(gapStats.ile(0.75) - gapStats.ile(0.25));
+                pitchIqr = (float)(pitchStats.ile(0.75) - pitchStats.ile(0.25));
+                initialPitch = (float)pitchStats.ile(0.5);
+            }
+        }
+        bool useDotMatrix = pitchIqr * dmGapIqr > dmPitchIqr * gapIqr;
+        if (pitchIqr > maxwidth && dmPitchIqr > maxwidth)
         {
             row.pitch_decision = PITCH_TYPE.PITCH_DUNNO;
             return false;
         }
-        double gapIqr = gaps.ile(0.75) - gaps.ile(0.25);
-        double pitchIqr = pitches.ile(0.75) - pitches.ile(0.25);
-        float pitch = (float)pitches.ile(0.5);
-        row.fixed_pitch = pitch;
-        row.kern_size = (float)gaps.ile(0.5);
-        row.space_size = pitch;
-        row.min_space = (int)(pitch + nonspace) / 2;
-        row.max_nonspace = row.min_space;
-        row.space_threshold = (row.max_nonspace + row.min_space) / 2;
+        if (!useDotMatrix)
+        {
+            gapIqr = (float)(gapStats.ile(0.75) - gapStats.ile(0.25));
+            pitchIqr = (float)(pitchStats.ile(0.75) - pitchStats.ile(0.25));
+            pitch = (float)pitchStats.ile(0.5);
+        }
+        else
+        {
+            gapIqr = dmGapIqr;
+            pitchIqr = dmPitchIqr;
+            pitch = dmPitch;
+        }
         row.pitch_decision = pitchIqr < gapIqr * textord_fpiqr_ratio.Value &&
             pitchIqr < block.xheight * textord_max_pitch_iqr.Value &&
             pitch < block.xheight * vars.textord_words_default_maxspace.Value
                 ? PITCH_TYPE.PITCH_MAYBE_FIXED : PITCH_TYPE.PITCH_MAYBE_PROP;
+        row.fixed_pitch = pitch;
+        row.kern_size = (float)gapStats.ile(0.5);
+        row.min_space = (int)(row.fixed_pitch + nonSpace) / 2;
+        if (row.min_space > row.fixed_pitch)
+        {
+            row.min_space = (int)row.fixed_pitch;
+        }
+        row.max_nonspace = row.min_space;
+        row.space_size = row.fixed_pitch;
+        row.space_threshold = (row.max_nonspace + row.min_space) / 2;
+        row.used_dm_model = useDotMatrix;
         return true;
     }
 
     // topitch.cpp: fixed_pitch_row.
     internal bool fixed_pitch_row(TO_ROW row, BLOCK? block, int block_index)
     {
-        float nonspace = Math.Min(row.fp_nonsp, row.fixed_pitch);
+        float nonSpace = row.fp_nonsp;
+        if (nonSpace > row.fixed_pitch)
+        {
+            nonSpace = row.fixed_pitch;
+        }
+        short midCuts = 0;
+        float spaceSd = 0.0f;
+        float pitchSd;
         if (textord_all_prop.Value)
         {
+            pitchSd = (float)textord_words_def_prop.Value * row.fixed_pitch;
             row.pitch_decision = PITCH_TYPE.PITCH_DEF_PROP;
-            return true;
         }
-        short midCuts;
-        float spaceSd;
-        float sd = tune_row_pitch(row, row.projection, row.projection_left, row.projection_right,
-            (row.fixed_pitch + nonspace * 3.0f) / 4.0f, row.fixed_pitch, out spaceSd,
-            out midCuts, row.char_cells, false);
-        row.pitch_decision = sd < row.fixed_pitch * textord_words_pitchsd_threshold.Value
-            ? (sd < row.fixed_pitch * textord_words_def_fixed.Value ? PITCH_TYPE.PITCH_DEF_FIXED : PITCH_TYPE.PITCH_MAYBE_FIXED)
-            : (sd < row.fixed_pitch * textord_words_def_prop.Value ? PITCH_TYPE.PITCH_MAYBE_PROP : PITCH_TYPE.PITCH_DEF_PROP);
+        else
+        {
+            pitchSd = tune_row_pitch(row, row.projection, row.projection_left, row.projection_right,
+                (row.fixed_pitch + nonSpace * 3.0f) / 4.0f, row.fixed_pitch, out spaceSd,
+                out midCuts, row.char_cells, false);
+            if (pitchSd < textord_words_pitchsd_threshold.Value * row.fixed_pitch &&
+                ((pitsync_linear_version.Value & 3) < 3 || row.used_dm_model || spaceSd > 20.0f ||
+                 (pitchSd == 0.0f && spaceSd > 10.0f)))
+            {
+                row.pitch_decision = pitchSd < textord_words_def_fixed.Value * row.fixed_pitch &&
+                    !row.all_caps && ((pitsync_linear_version.Value & 3) < 3 || spaceSd > 20.0f)
+                    ? PITCH_TYPE.PITCH_DEF_FIXED : PITCH_TYPE.PITCH_MAYBE_FIXED;
+            }
+            else if ((pitsync_linear_version.Value & 3) < 3 || spaceSd > 20.0f || midCuts > 0 ||
+                pitchSd >= textord_words_pitchsd_threshold.Value * row.fixed_pitch)
+            {
+                row.pitch_decision = pitchSd < textord_words_def_prop.Value * row.fixed_pitch
+                    ? PITCH_TYPE.PITCH_MAYBE_PROP : PITCH_TYPE.PITCH_DEF_PROP;
+            }
+            else
+            {
+                row.pitch_decision = PITCH_TYPE.PITCH_DUNNO;
+            }
+        }
         return true;
     }
 
@@ -346,27 +494,36 @@ internal sealed class TopPitch
         int prevCentre = 0;
         int prevRight = 0;
         TBOX joinedBox = blobs[0].bounding_box();
-        for (int i = 1; i <= blobs.Count; i++)
+        for (int i = 1; i < blobs.Count; i++)
         {
-            BLOBNBOX blob = blobs[i % blobs.Count];
+            BLOBNBOX blob = blobs[i];
+            if (blob.joined_to_prev())
+            {
+                continue;
+            }
             TBOX blobBox = blob.bounding_box();
-            if (blob.joined_to_prev() || (i < blobs.Count && blobBox.left() - joinedBox.right() < dmGap) || blob.cblob() == null)
+            if ((blobBox.left() - joinedBox.right() < dmGap && i > 0) || blob.cblob() == null)
             {
                 joinedBox += blobBox;
                 continue;
             }
-            int width = joinedBox.width();
-            int widthUnits = 0;
+            int blobWidth = joinedBox.width();
+            int widthUnits;
             if (splitOutsize)
             {
-                widthUnits = Math.Max(0, (int)Math.Floor((float)width / initialPitch + 0.5f) - 1);
+                widthUnits = Math.Max(1, (int)Math.Floor((float)blobWidth / initialPitch + 0.5f)) - 1;
             }
             else if (ignoreOutsize)
             {
-                float ratio = (float)width / initialPitch;
-                widthUnits = ratio < 1 + textord_words_default_fixed_limit.Value && ratio > 1 - textord_words_default_fixed_limit.Value ? 0 : -1;
+                float widthRatio = (float)blobWidth / initialPitch;
+                widthUnits = widthRatio < 1.0f + textord_words_default_fixed_limit.Value &&
+                    widthRatio > 1.0f - textord_words_default_fixed_limit.Value ? 0 : -1;
             }
-            int centre = (int)(joinedBox.left() + (width - widthUnits * initialPitch) / 2.0f);
+            else
+            {
+                widthUnits = 0;
+            }
+            int centre = (int)(joinedBox.left() + (blobWidth - widthUnits * initialPitch) / 2.0f);
             if (prevValid && widthUnits >= 0)
             {
                 gapStats.add(joinedBox.left() - prevRight, 1);
@@ -377,7 +534,7 @@ internal sealed class TopPitch
             prevValid = blobBox.left() - joinedBox.right() < minSpace && widthUnits >= 0;
             joinedBox = blobBox;
         }
-        return gapStats.get_total() >= 1;
+        return gapStats.get_total() >= 3;
     }
 
     // topitch.cpp: tune_row_pitch.
@@ -445,13 +602,29 @@ internal sealed class TopPitch
         int projectionRight, float initialPitch, out float spSd, out short midCuts,
         IntrusiveForwardList<ICOORDELT> cells, bool testingOn, short start = 0, short end = 0)
     {
-        PithSync.check_pitch_sync3(projectionLeft, projectionRight, 0,
-            (short)initialPitch, 2, projection, row.xheight * (float)textord_projection_scale.Value,
-            textord_balance_factor.Value, textord_fast_pitch_test.Value, pitsync_joined_edge.Value, start, end,
-            out short occupation, new List<FPSEGPT>());
-        spSd = 0.0f;
+        List<BLOBNBOX> blobs = GetBlobs(row);
         midCuts = 0;
-        return occupation > 0 ? initialPitch / (float)Math.Sqrt(occupation) : initialPitch * 10.0f;
+        if (blobs.Count == 0)
+        {
+            spSd = 0.0f;
+            return initialPitch * 10.0f;
+        }
+        double wordSync = PithSync.check_pitch_sync2(projectionLeft, projectionRight,
+            (short)initialPitch, 2, projection, row.xheight * (float)textord_projection_scale.Value,
+            0, textord_balance_factor.Value, textord_fast_pitch_test.Value, pitsync_joined_edge.Value,
+            pitsync_linear_version.Value, start, end, out short occupation, out List<FPSEGPT> segments);
+        ICOORDELT_IT cellIt = new ICOORDELT_IT(cells);
+        for (int i = 0; i < segments.Count; i++)
+        {
+            int position = Math.Clamp(segments[i].position(), short.MinValue, short.MaxValue);
+            cellIt.AddAfterThenMove(new ICOORDELT((short)position, 0));
+            if (i == segments.Count - 1)
+            {
+                midCuts = segments[i].cheap_cuts();
+            }
+        }
+        spSd = occupation;
+        return occupation > 0 ? (float)Math.Sqrt(wordSync / occupation) : initialPitch * 10.0f;
     }
 
     // topitch.cpp: fix_row_pitch.
