@@ -659,9 +659,14 @@ internal sealed class TopPitch
     // topitch.cpp: fix_row_pitch.
     internal void fix_row_pitch(TO_ROW row, TO_BLOCK_LIST blocks, int rowTarget, int blockTarget)
     {
-        if (row.pitch_decision == PITCH_TYPE.PITCH_DEF_FIXED ||
-            row.pitch_decision == PITCH_TYPE.PITCH_DEF_PROP)
+        if (row.pitch_decision == PITCH_TYPE.PITCH_DEF_FIXED)
         {
+            return;
+        }
+        if (row.pitch_decision == PITCH_TYPE.PITCH_DEF_PROP)
+        {
+            row.fixed_pitch = 0.0f;
+            row.char_cells.Clear();
             return;
         }
         short midCuts = 0;
