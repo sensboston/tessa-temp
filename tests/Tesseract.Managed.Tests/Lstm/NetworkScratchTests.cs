@@ -1,9 +1,10 @@
 // Tests of Tesseract 5.5.5 networkscratch.h leases and networkio forward invariants.
 using System;
 using System.Buffers.Binary;
-using System.Threading.Tasks;
 using Tesseract.CCUtil;
 using Tesseract.Lstm;
+// Tesseract.Lstm.Parallel (parallel.h, M1.5) hides System.Threading.Tasks.Parallel.
+using Parallel = System.Threading.Tasks.Parallel;
 
 namespace Tesseract.Tests.Lstm;
 
