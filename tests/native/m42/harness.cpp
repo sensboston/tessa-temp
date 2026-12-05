@@ -25,6 +25,11 @@
 //   ig<N>_*     IntGrid from CountCellElements of the grid of cell size N: NeighbourhoodSum,
 //               AnyZeroInRect, RectMostlyOverThreshold, Rotate (two rotations of a copy) and
 //               ThresholdToPix (pixel hash);
+//   sort        the five comparators of bbgrid.h (SortByBoxLeft, StdSortByBoxLeft, SortRightToLeft,
+//               StdSortRightToLeft, SortByBoxBottom) on every pair of the first 40 blobs;
+//   trace       TraceOutlineOnReducedPix on the outlines of the first 30 corpus blobs and
+//               TraceBlockOnReducedPix on a block covering the image, at cell sizes 16 and 50
+//               (pixel hash, offset and size);
 //   ab_*        AlignedBlob on the blobs: the tab types and the rules of every blob come from the
 //               generator; for eight AlignedBlobParams sets (the vertical-line constructor, the tab
 //               constructors for the four alignments, a negative vertical and a vertical whose y
@@ -625,6 +630,88 @@ void run_blobs(std::ostream &out, const std::string &key, const std::vector<BLOB
   emit(out, key + ":blobs", lines);
 }
 
+// Pixel hash of a traced Pix together with its offset in the grid.
+void mix_pix(uint64_t &h, Pix *pix, int left, int bottom) {
+  mix(h, left);
+  mix(h, bottom);
+  mix(h, pixGetWidth(pix));
+  mix(h, pixGetHeight(pix));
+  for (int y = 0; y < pixGetHeight(pix); ++y) {
+    for (int x = 0; x < pixGetWidth(pix); ++x) {
+      uint32_t v = 0;
+      pixGetPixel(pix, x, y, &v);
+      mix(h, v);
+    }
+  }
+}
+
+// bbgrid.h: SortByBoxLeft, StdSortByBoxLeft, SortRightToLeft, StdSortRightToLeft and
+// SortByBoxBottom, on every pair of the first 40 blobs of an image. Each line is a hash of the
+// results in pair order.
+void run_sorts(std::ostream &out, const std::string &key, const std::vector<BLOBNBOX *> &blobs) {
+  size_t n = std::min<size_t>(blobs.size(), 40);
+  uint64_t h_left = kBasis;
+  uint64_t h_std_left = kBasis;
+  uint64_t h_right = kBasis;
+  uint64_t h_std_right = kBasis;
+  uint64_t h_bottom = kBasis;
+  for (size_t i = 0; i < n; ++i) {
+    for (size_t j = 0; j < n; ++j) {
+      BLOBNBOX *p1 = blobs[i];
+      BLOBNBOX *p2 = blobs[j];
+      mix(h_left, tesseract::SortByBoxLeft<BLOBNBOX>(p1, p2));
+      mix(h_std_left, tesseract::StdSortByBoxLeft<BLOBNBOX>(p1, p2) ? 1 : 0);
+      mix(h_right, tesseract::SortRightToLeft<BLOBNBOX>(p1, p2));
+      mix(h_std_right, tesseract::StdSortRightToLeft<BLOBNBOX>(p1, p2) ? 1 : 0);
+      mix(h_bottom, tesseract::SortByBoxBottom<BLOBNBOX>(p1, p2));
+    }
+  }
+  Lines lines;
+  lines.push_back("left " + hex64(h_left));
+  lines.push_back("std_left " + hex64(h_std_left));
+  lines.push_back("right " + hex64(h_right));
+  lines.push_back("std_right " + hex64(h_std_right));
+  lines.push_back("bottom " + hex64(h_bottom));
+  emit(out, key + ":sort", lines);
+}
+
+// bbgrid.cpp: TraceOutlineOnReducedPix on the first outline of each of the first 30 blobs that
+// have one, and TraceBlockOnReducedPix on a block covering the image; cell sizes 16 and 50.
+void run_traces(std::ostream &out, const std::string &key, const std::vector<BLOBNBOX *> &blobs,
+                int w, int h) {
+  static const int kGrids[2] = {16, 50};
+  size_t n = std::min<size_t>(blobs.size(), 30);
+  Lines lines;
+  for (int gs : kGrids) {
+    uint64_t ho = kBasis;
+    int count = 0;
+    for (size_t i = 0; i < n; ++i) {
+      C_BLOB *cb = blobs[i]->cblob();
+      if (cb == nullptr) {
+        continue;
+      }
+      C_OUTLINE_IT it(cb->out_list());
+      if (it.empty()) {
+        continue;
+      }
+      int left = 0;
+      int bottom = 0;
+      Image trace = tesseract::TraceOutlineOnReducedPix(it.data(), gs, ICOORD(0, 0), &left, &bottom);
+      mix_pix(ho, trace.pix_, left, bottom);
+      ++count;
+    }
+    lines.push_back("outline " + N(gs) + " " + N(count) + " " + hex64(ho));
+    BLOCK block("", false, 0, 0, 0, 0, static_cast<TDimension>(w), static_cast<TDimension>(h));
+    int left = 0;
+    int bottom = 0;
+    Image trace = tesseract::TraceBlockOnReducedPix(&block, gs, ICOORD(0, 0), &left, &bottom);
+    uint64_t hb = kBasis;
+    mix_pix(hb, trace.pix_, left, bottom);
+    lines.push_back("block " + N(gs) + " " + hex64(hb));
+  }
+  emit(out, key + ":trace", lines);
+}
+
 void run_image(std::ostream &out, const std::string &key, int w, int h, BLOBNBOX_LIST *list,
                uint64_t seed) {
   std::cerr << "image " << key << '\n';
@@ -635,6 +722,8 @@ void run_image(std::ostream &out, const std::string &key, int w, int h, BLOBNBOX
     idx[blobs[i]] = static_cast<int>(i);
   }
   run_blobs(out, key, blobs);
+  run_sorts(out, key, blobs);
+  run_traces(out, key, blobs, w, h);
   run_grid_sizes(out, key, list, idx, w, h, seed);
   run_int_grids(out, key, list, w, h, seed);
   run_alignment(out, key, list, blobs, w, h, seed);

@@ -639,6 +639,91 @@ public sealed class BBGridBlobGridAlignedBlobTests
         Emit(output, key + ":blobs", lines);
     }
 
+    private static void MixPix(ref ulong h, Pix pix, int left, int bottom)
+    {
+        Mix(ref h, left);
+        Mix(ref h, bottom);
+        Mix(ref h, pix.Width);
+        Mix(ref h, pix.Height);
+        for (int y = 0; y < pix.Height; y++)
+        {
+            for (int x = 0; x < pix.Width; x++)
+            {
+                pix.GetPixel(x, y, out uint v);
+                Mix(ref h, v);
+            }
+        }
+    }
+
+    // bbgrid.h: SortByBoxLeft, StdSortByBoxLeft, SortRightToLeft, StdSortRightToLeft and
+    // SortByBoxBottom, on every pair of the first 40 blobs of an image.
+    private static void RunSorts(List<string> output, string key, List<BLOBNBOX> blobs)
+    {
+        int n = Math.Min(blobs.Count, 40);
+        ulong hLeft = kBasis;
+        ulong hStdLeft = kBasis;
+        ulong hRight = kBasis;
+        ulong hStdRight = kBasis;
+        ulong hBottom = kBasis;
+        for (int i = 0; i < n; i++)
+        {
+            for (int j = 0; j < n; j++)
+            {
+                BLOBNBOX p1 = blobs[i];
+                BLOBNBOX p2 = blobs[j];
+                Mix(ref hLeft, BBGridSorts.SortByBoxLeft<BLOBNBOX>(p1, p2));
+                Mix(ref hStdLeft, BBGridSorts.StdSortByBoxLeft<BLOBNBOX>(p1, p2) ? 1 : 0);
+                Mix(ref hRight, BBGridSorts.SortRightToLeft<BLOBNBOX>(p1, p2));
+                Mix(ref hStdRight, BBGridSorts.StdSortRightToLeft<BLOBNBOX>(p1, p2) ? 1 : 0);
+                Mix(ref hBottom, BBGridSorts.SortByBoxBottom<BLOBNBOX>(p1, p2));
+            }
+        }
+        List<string> lines = new List<string>();
+        lines.Add("left " + Hex64(hLeft));
+        lines.Add("std_left " + Hex64(hStdLeft));
+        lines.Add("right " + Hex64(hRight));
+        lines.Add("std_right " + Hex64(hStdRight));
+        lines.Add("bottom " + Hex64(hBottom));
+        Emit(output, key + ":sort", lines);
+    }
+
+    // bbgrid.cpp: TraceOutlineOnReducedPix on the first outline of each of the first 30 blobs that
+    // have one, and TraceBlockOnReducedPix on a block covering the image; cell sizes 16 and 50.
+    private static void RunTraces(List<string> output, string key, List<BLOBNBOX> blobs, int w, int h)
+    {
+        int[] grids = { 16, 50 };
+        int n = Math.Min(blobs.Count, 30);
+        List<string> lines = new List<string>();
+        foreach (int gs in grids)
+        {
+            ulong ho = kBasis;
+            int count = 0;
+            for (int i = 0; i < n; i++)
+            {
+                C_BLOB? cb = blobs[i].cblob();
+                if (cb == null)
+                {
+                    continue;
+                }
+                C_OUTLINE_IT it = new C_OUTLINE_IT(cb.out_list());
+                if (it.Empty())
+                {
+                    continue;
+                }
+                Image trace = BBGridTrace.TraceOutlineOnReducedPix(it.Data()!, gs, new ICOORD(0, 0), out int left, out int bottom);
+                MixPix(ref ho, trace.Pix!, left, bottom);
+                count++;
+            }
+            lines.Add("outline " + N(gs) + " " + N(count) + " " + Hex64(ho));
+            BLOCK block = new BLOCK("", false, 0, 0, 0, 0, (short)w, (short)h);
+            Image blockTrace = BBGridTrace.TraceBlockOnReducedPix(block, gs, new ICOORD(0, 0), out int bleft, out int bbottom);
+            ulong hb = kBasis;
+            MixPix(ref hb, blockTrace.Pix!, bleft, bbottom);
+            lines.Add("block " + N(gs) + " " + Hex64(hb));
+        }
+        Emit(output, key + ":trace", lines);
+    }
+
     private static void RunImage(List<string> output, string key, int w, int h, BLOBNBOX_LIST list, ulong seed)
     {
         output.Add("I " + key + " " + N(w) + " " + N(h));
@@ -649,6 +734,8 @@ public sealed class BBGridBlobGridAlignedBlobTests
             idx[blobs[i]] = i;
         }
         RunBlobs(output, key, blobs);
+        RunSorts(output, key, blobs);
+        RunTraces(output, key, blobs, w, h);
         RunGridSizes(output, key, list, idx, w, h, seed);
         RunIntGrids(output, key, list, w, h, seed);
         RunAlignment(output, key, list, blobs, w, h, seed);
