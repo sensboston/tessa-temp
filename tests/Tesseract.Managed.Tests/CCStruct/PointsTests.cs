@@ -29,4 +29,29 @@ public sealed class PointsTests
         Assert.Equal(new ICOORD(short.MinValue, short.MaxValue), new ICOORD(short.MaxValue, short.MinValue) + new ICOORD(1, -1));
         Assert.Equal(new ICOORD(short.MinValue, 0), -new ICOORD(short.MinValue, 0));
     }
+    // points_test.cc: FCoordsArithmetic and FCoordsArithmeticIsConstant.
+    [Fact]
+    public void FCoordArithmetic()
+    {
+        FCOORD a = new(3.0f, 4.0f);
+        FCOORD b = new(1.0f, 2.0f);
+        Assert.Equal(new FCOORD(4.0f, 6.0f), a + b);
+        Assert.Equal(new FCOORD(2.0f, 2.0f), a - b);
+        Assert.Equal(new FCOORD(-4.0f, 3.0f), !a);
+        Assert.Equal(new FCOORD(-3.0f, -4.0f), -a);
+        Assert.Equal(new FCOORD(6.0f, 8.0f), a * 2.0f);
+        Assert.Equal(new FCOORD(6.0f, 8.0f), 2.0f * a);
+        Assert.Equal(11.0f, a % b);
+        Assert.Equal(2.0f, a * b);
+        Assert.Equal(new FCOORD(3.0f, 4.0f), new FCOORD(new ICOORD(3, 4)));
+        FCOORD c = new(1.0f, 1.0f);
+        c += a;
+        Assert.Equal(new FCOORD(4.0f, 5.0f), c);
+        c -= b;
+        Assert.Equal(new FCOORD(3.0f, 3.0f), c);
+        c *= 2.0f;
+        Assert.Equal(new FCOORD(6.0f, 6.0f), c);
+        c /= 2.0f;
+        Assert.Equal(new FCOORD(3.0f, 3.0f), c);
+    }
 }
