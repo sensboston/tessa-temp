@@ -1,10 +1,11 @@
 // Port of Tesseract 5.5.5 src/ccstruct/matrix.h: GENERIC_2D_ARRAY.
-// Contiguous row-major storage. Serialization and training arithmetic are not ported here.
+// Contiguous row-major storage. TFile DeSerialize is ported (M1.3); training arithmetic and the FILE* variants are not.
 using System;
+using System.Runtime.CompilerServices;
 
 namespace Tesseract.CCUtil;
 
-internal sealed class Generic2DArray<T> where T : unmanaged
+internal class Generic2DArray<T> where T : unmanaged
 {
     private T[] data = Array.Empty<T>();
     private T empty_;
@@ -47,6 +48,52 @@ internal sealed class Generic2DArray<T> where T : unmanaged
     internal void Clear()
     {
         Data.Fill(empty_);
+    }
+
+    // matrix.h: GENERIC_2D_ARRAY::DeSerialize(TFile *fp).
+    internal bool DeSerialize(TFile fp)
+    {
+        if (!DeSerializeSize(fp))
+        {
+            return false;
+        }
+        if (!fp.DeSerialize(out empty_))
+        {
+            return false;
+        }
+        return fp.DeSerialize(Data);
+    }
+
+    // matrix.h: GENERIC_2D_ARRAY::DeSerializeSize(TFile *fp).
+    private bool DeSerializeSize(TFile fp)
+    {
+        // The dimensions are read as unsigned, so a negative value fails the bound check.
+        if (!fp.DeSerialize(out uint size1))
+        {
+            return false;
+        }
+        if (!fp.DeSerialize(out uint size2))
+        {
+            return false;
+        }
+        // Arbitrarily limit the number of elements to protect against bad data.
+        if (size1 > ushort.MaxValue)
+        {
+            return false;
+        }
+        if (size2 > ushort.MaxValue)
+        {
+            return false;
+        }
+        // The declared size must be backed by the bytes that remain in the stream
+        // (empty_ plus the element data).
+        ulong required = ((ulong)size1 * size2 + 1) * (ulong)Unsafe.SizeOf<T>();
+        if (required > (ulong)fp.RemainingBytes)
+        {
+            return false;
+        }
+        Resize((int)size1, (int)size2, empty_);
+        return true;
     }
 
     // matrix.h: GENERIC_2D_ARRAY::operator=.
