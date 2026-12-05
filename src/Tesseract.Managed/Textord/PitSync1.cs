@@ -123,7 +123,10 @@ internal sealed class FPSEGPT
             {
                 continue;
             }
-            short offset = (short)Math.Min(short.MaxValue, Math.Min(Math.Abs(x - left), Math.Abs(right - x)));
+            int leftDistance = x - left;
+            int rightDistance = right - x;
+            int distance = leftDistance < rightDistance ? leftDistance : rightDistance;
+            short offset = (short)(distance < short.MaxValue ? distance : short.MaxValue);
             FPSEGPT candidate = new FPSEGPT(x, true, offset, (short)region_index,
                 pitch, pitch_error, previous);
             if (candidate.previous() != null)

@@ -511,7 +511,12 @@ internal sealed class TopPitch
             int widthUnits;
             if (splitOutsize)
             {
-                widthUnits = Math.Max(1, (int)Math.Floor((float)blobWidth / initialPitch + 0.5f)) - 1;
+                widthUnits = (int)Math.Floor((float)blobWidth / initialPitch + 0.5f);
+                if (widthUnits < 1)
+                {
+                    widthUnits = 1;
+                }
+                widthUnits--;
             }
             else if (ignoreOutsize)
             {
@@ -618,7 +623,8 @@ internal sealed class TopPitch
         ICOORDELT_IT cellIt = new ICOORDELT_IT(cells);
         for (int i = 0; i < segments.Count; i++)
         {
-            int position = Math.Clamp(segments[i].position(), short.MinValue, short.MaxValue);
+            int position = Helpers.ClipToRange(segments[i].position(), (int)short.MinValue,
+                (int)short.MaxValue);
             cellIt.AddAfterThenMove(new ICOORDELT((short)position, 0));
             if (i == segments.Count - 1)
             {
@@ -637,7 +643,12 @@ internal sealed class TopPitch
             return;
         }
         int blockVotes = 0, likeVotes = 0;
-        STATS pitchStats = new STATS(0, Math.Max(1, (int)Math.Ceiling(row.xheight * vars.textord_words_maxspace.Value)));
+        int pitchStatsMax = (int)Math.Ceiling(row.xheight * vars.textord_words_maxspace.Value);
+        if (pitchStatsMax < 1)
+        {
+            pitchStatsMax = 1;
+        }
+        STATS pitchStats = new STATS(0, pitchStatsMax);
         TO_BLOCK_IT blockIt = new TO_BLOCK_IT(blocks);
         int blockIndex = 1;
         for (blockIt.MarkCyclePt(); !blockIt.CycledList(); blockIt.Forward(), blockIndex++)
@@ -657,7 +668,10 @@ internal sealed class TopPitch
                 if (blockIndex == blockTarget)
                 {
                     blockVotes += sign;
-                    if (sign > 0) pitchStats.add((int)other.fixed_pitch, Math.Max(1, sign));
+                    if (sign > 0)
+                    {
+                        pitchStats.add((int)other.fixed_pitch, sign);
+                    }
                 }
                 else
                 {

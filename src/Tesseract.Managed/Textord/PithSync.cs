@@ -317,7 +317,7 @@ internal static class PithSync
             cuts[x - arrayOrigin].setup(cuts, arrayOrigin, projection, 0, pitch, x, offset);
         }
         List<TBOX> boxes = new List<TBOX>();
-        int blobLimit = Math.Min(blob_count, blobs.Count);
+        int blobLimit = blob_count < blobs.Count ? blob_count : blobs.Count;
         for (int i = 0; i < blobLimit; i++)
         {
             boxes.Add(blobs[i].bounding_box());
