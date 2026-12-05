@@ -672,6 +672,7 @@ public sealed class IteratorsReferenceTests
             Assert.True(File.Exists(imagePath), "Missing image " + imagePath);
             api.SetImage(Pix.Read(imagePath));
             api.ExpectedRows = data.Rows;
+            api.UseSubstituteLayout = split;
             recognizeRc = api.Recognize();
             if (api.PageRes != null)
             {

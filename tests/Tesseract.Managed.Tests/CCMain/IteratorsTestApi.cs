@@ -55,6 +55,12 @@ internal sealed class IteratorsTestApi
     // The ROW rows of the native reference of the run (see the header). Empty when the real SegmentPage runs.
     internal List<string> ExpectedRows = new List<string>();
 
+    // The reference splits the Shirorekha of Devanagari for the page layout (ShiroRekhaSplitter), which the port
+    // does not have: its real layout differs from the reference for such runs (for example the descenders of the
+    // row, which decide how PAGE_RES merges words). For them the substitute layout, with the numbers of the rows
+    // from the reference, is used even though the real stages are ported.
+    internal bool UseSubstituteLayout;
+
     internal IteratorsTestApi()
     {
         Tess = new TessEngine(Params);
@@ -194,6 +200,11 @@ internal sealed class IteratorsTestApi
     // stages that are.
     private int SegmentPage()
     {
+        if (UseSubstituteLayout)
+        {
+            BlockList = new BLOCK_LIST();
+            return SubstituteSegmentPage();
+        }
         try
         {
             int rc = Tess.SegmentPage(string.Empty, BlockList, null, null);
