@@ -451,7 +451,7 @@ internal sealed class LSTM : Network
                 // Output gates.
                 Span<float> go = temp_lines[(int)WeightType.GO].get;
                 GateDotVector(WeightType.GO, t, curr_input.get, go);
-                Functions.FuncInplaceFFunc(go.Slice(0, ns_));
+                Functions.FuncInplaceGFunc(go.Slice(0, ns_));
 
                 Span<float> state = curr_state.get.Slice(0, ns_);
                 Span<float> curr_out = curr_output.get.Slice(0, ns_);
