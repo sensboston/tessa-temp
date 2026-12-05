@@ -4,3 +4,4 @@
 *.tif binary
 *.traineddata binary
 *.patch -text
+tests/native/dawg/*.txt -text
