@@ -193,8 +193,14 @@ This section decides what "same result as native" means.
 - Upstream builds with `FAST_FLOAT=ON` by default: `TFloat` is `float`. tessdata_best models
   are stored as double and converted to float at load. The port uses `float` the same way.
 - **int8 path (tessdata_fast).** Weights are int8, inputs are quantized to int8, products are
-  summed in int32, then multiplied by a per-row float scale. The integer part is exact on
-  every CPU. Goal: bit-exact outputs of every layer compared with native.
+  summed in int32, then multiplied by a per-row float scale. The integer sums are exact on
+  every CPU, but the native SIMD kernels (AVX2, AVX-512) scale and round to int8 differently
+  from the generic code: M1.1 found int8 layer outputs that differ by one between
+  `dotproduct=auto` and `dotproduct=generic` on the same machine. So native Tesseract is not
+  deterministic across CPUs even with fast models. **The reference for every model, fast and
+  best, is native run with `dotproduct=generic`**, and the port's generic path must be
+  bit-exact with it. Our own SIMD kernels (M6) must keep the integer sums exact and reproduce
+  the generic scaling and rounding, so that the port gives the same bits on every CPU.
 - **float path (tessdata_best).** `DotProduct` has generic, SSE, AVX, AVX-512, FMA and NEON
   versions with different summation order. Results differ in the last bits between them,
   even inside native Tesseract.
@@ -339,7 +345,8 @@ design must not block the speed work.
 
 **Exactness is kept.** In the int8 path (tessdata_fast) the sums are integer, so splitting
 `W_x x + W_h h` into two partial sums, batching lines, or changing the SIMD width gives
-bit-identical results. In the float path (tessdata_best) the summation order changes, so
+bit-identical sums; the float scaling and int8 rounding after the sums must follow the generic
+code exactly (section 6). In the float path (tessdata_best) the summation order changes, so
 these optimizations run under the tolerance rule of section 6, with the text-equal gate.
 
 **Tools from current .NET:** `Vector128/256/512` and `System.Runtime.Intrinsics` (AVX2,
