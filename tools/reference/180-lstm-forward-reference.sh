@@ -32,12 +32,12 @@ mkdir -p ci-logs
     --tesseract "$native_oracle/bin/tesseract" --archive "$archive" \
     --limit 6 --main-models-only
   mkdir -p "$reference"
-  tar -xzf "$archive" -C "$reference"
-  indexes="$(find "$reference" -name index.tsv | wc -l)"
+  cp "$archive" "$reference/lstm-forward-traces.tar.gz"
+  indexes="$(tar -tzf "$archive" | grep -c '/index.tsv$')"
   test "$indexes" -eq 48
-  size="$(du -sm "$reference" | awk '{print $1}')"
-  test "$size" -lt 100
+  size="$(du -sm "$archive" | awk '{print $1}')"
   echo "Forward trace index files: $indexes"
-  echo "Uncompressed forward trace archive: ${size} MB"
+  echo "Compressed forward trace archive: ${size} MB"
+  test "$size" -lt 100
   publish lstm-forward-reference "$reference"
 } 2>&1 | tee ci-logs/lstm-forward-reference.log
