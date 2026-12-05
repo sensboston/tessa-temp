@@ -219,6 +219,7 @@ jobs:
                 "$RUNNER_TEMP/tesseract/src/ccutil/params.cpp" \
                 -o "$RUNNER_TEMP/unicharset-harness"
             echo "Unicharset harness built."
+            ls -l "$TESS_ORACLE_DIR/bin/tessdump" "$TESS_ORACLE_DIR/bin/combine_tessdata"
             reference="$RUNNER_TEMP/unicharset-reference"
             extraction="$RUNNER_TEMP/unicharset-extraction"
             mkdir -p "$reference/dumps" "$reference/encode" "$extraction"
@@ -228,13 +229,19 @@ jobs:
               lang="$(basename "${model%.traineddata}")"
               echo "Model $relative"
               mkdir -p "$reference/dumps/$set_name"
+              dump_file="$reference/dumps/$set_name/$lang.unicharset.txt"
               "$TESS_ORACLE_DIR/bin/tessdump" unicharset "$TESS_CORPUS_DIR/models/$set_name" "$lang" \
-                > "$reference/dumps/$set_name/$lang.unicharset.txt"
+                > "$dump_file" || { echo "FAIL: tessdump rc=$?"; exit 1; }
+              echo "  dump ok: $(wc -l < "$dump_file") lines"
               prefix="$extraction/$set_name.$lang."
-              "$TESS_ORACLE_DIR/bin/combine_tessdata" -u "$model" "$prefix" > /dev/null
-              test -f "$prefix.lstm-unicharset"
+              "$TESS_ORACLE_DIR/bin/combine_tessdata" -u "$model" "$prefix" \
+                || { echo "FAIL: combine_tessdata rc=$?"; exit 1; }
+              test -f "$prefix.lstm-unicharset" \
+                || { echo "FAIL: no component file; extraction contains:"; ls "$extraction"; exit 1; }
+              encode_file="$reference/encode/${set_name}_${lang}.txt"
               "$RUNNER_TEMP/unicharset-harness" "$prefix.lstm-unicharset" \
-                > "$reference/encode/${set_name}_${lang}.txt"
+                > "$encode_file" || { echo "FAIL: harness rc=$?"; exit 1; }
+              echo "  encode ok: $(wc -l < "$encode_file") lines"
             done
             test "$(find "$reference/dumps" -name '*.unicharset.txt' | wc -l)" -eq 12
             test "$(find "$reference/encode" -name '*.txt' | wc -l)" -eq 12
