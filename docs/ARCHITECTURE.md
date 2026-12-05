@@ -217,8 +217,10 @@ This section decides what "same result as native" means.
   substitute: it is `expf` from the Microsoft CRT on Windows, from Apple libm on macOS and
   from the local glibc on Linux, and the three disagree in the last bit (for example one
   softmax step gives `0x3d5b89e7` on Linux and `0x3d5b89e6` on Windows).
-  `CCUtil/GlibcMath.Expf` is therefore a line-by-line port of glibc 2.39
-  `sysdeps/ieee754/flt-32/e_expf.c` and `e_exp2f_data.c`: the 32-entry `exp2f` table,
+  `CCUtil/GlibcMath.Expf` is therefore a line-by-line port of Arm optimized-routines
+  `math/scalar/ha/expf.c` and `exp2f_data.c` (commit `414526d7a129`, MIT), which is the code of
+  glibc 2.39 `e_expf.c` (checked: identical over all 2^32 floats, see `docs/GLIBC_MATH.md`):
+  the 32-entry `exp2f` table,
   `invln2_scaled`, the three `poly_scaled` coefficients and the `shift = 0x1.8p+52` rounding
   trick, all in `double`, with `Math.FusedMultiplyAdd` at the five places where the
   `-mfma -mavx2` build of glibc fuses. Only bit-level integer and `double` operations are
