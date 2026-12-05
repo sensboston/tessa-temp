@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build the blkocc/underlin/sortflts oracle against the pinned Tesseract and Leptonica sources.
+# Build the blkocc/underlin/fpchop/sortflts oracle against the pinned Tesseract and Leptonica sources.
 # Usage: build.sh BINARIZE_DIR OUT_DIR
 set -euo pipefail
 : "${RUNNER_TEMP:?RUNNER_TEMP must be set}"
@@ -16,7 +16,7 @@ g++ -DNDEBUG -DGRAPHICS_DISABLED -DDISABLED_LEGACY_ENGINE -O2 -ffp-contract=off 
     -I "$src/ccutil" -I "$src/ccstruct" -I "$src/textord" -I "$src/viewer" \
     -I "$upstream/include" \
     tests/native/textord/harness.cpp \
-    "$src/textord/blkocc.cpp" "$src/textord/underlin.cpp" "$src/textord/fpchop.cpp" \
+    "$src/textord/blkocc.cpp" "$src/textord/underlin.cpp" \
     "$src/textord/scanedg.cpp" "$src/textord/edgloop.cpp" "$src/textord/sortflts.cpp" \
     "$src/ccstruct/blobbox.cpp" "$src/ccstruct/stepblob.cpp" "$src/ccstruct/werd.cpp" \
     "$src/ccstruct/ocrrow.cpp" "$src/ccstruct/ocrblock.cpp" "$src/ccstruct/quspline.cpp" \
@@ -35,3 +35,11 @@ wc -l "$output"/*-expected.txt
 grep -q '^END 15$' "$output/blkocc-expected.txt"
 grep -q '^END 15$' "$output/underlin-expected.txt"
 tail -n 1 "$output/sortflts-expected.txt" | grep -q '^END$'
+grep -q '^DIRECT 1$' "$output/fpchop-expected.txt"
+grep -q '^CHOP notch_min_runs.middle_error0 ' "$output/fpchop-expected.txt"
+grep -q '^SPLIT notch_min_runs.middle_error0 ' "$output/fpchop-expected.txt"
+grep -q '^CBLOB notch_min_runs.middle_error0 ' "$output/fpchop-expected.txt"
+grep -q '^SPLIT_TO_BLOB notch_min_runs.middle_error0 ' "$output/fpchop-expected.txt"
+grep -q '^MONO touching_rect ' "$output/fpchop-expected.txt"
+grep -q '^MONO touching_runs ' "$output/fpchop-expected.txt"
+tail -n 1 "$output/fpchop-expected.txt" | grep -q '^END$'

@@ -2,8 +2,9 @@
 // revision. Corpus input is the same set of method-0 binarized pages used by tests/native/werd:
 // block_edges extracts real upstream C_OUTLINEs, then C_BLOB::ConstructBlobsFromOutlines supplies
 // the inputs to the textord functions. Synthetic outline-backed words cover underlines, overlines,
-// descenders and a glyph touching the baseline. Every returned bool, chop cell, selected row,
-// sorted float (IEEE bits), and restored outline path is written in full; no sampled hashes.
+// descenders and a glyph touching the baseline. Direct fpchop cases additionally record fragment
+// direction bits and resulting-outline start/length/step hashes. The underline-restoration path
+// remains written in full.
 //
 // Usage: harness BINARIZE_DIR OUT_DIR
 
@@ -18,6 +19,9 @@
 #include "sortflts.h"
 #include "stepblob.h"
 #include "underlin.h"
+// Compile the pinned implementation into this translation unit so the harness can invoke its
+// file-local fixed_chop_coutline/fixed_split_coutline/fixed_chop_cblob helpers directly.
+#include "fpchop.cpp"
 
 #include <allheaders.h>
 
@@ -25,12 +29,16 @@
 #include <array>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <sstream>
+#include <stdexcept>
 #include <string>
+#include <unordered_map>
+#include <utility>
 #include <vector>
 
 using namespace tesseract;
@@ -47,6 +55,12 @@ uint32_t fbits(float value) {
 std::string hex32(uint32_t value) {
   char buf[16];
   std::snprintf(buf, sizeof(buf), "%08x", value);
+  return buf;
+}
+
+std::string hex64(uint64_t value) {
+  char buf[24];
+  std::snprintf(buf, sizeof(buf), "%016llx", static_cast<unsigned long long>(value));
   return buf;
 }
 
@@ -295,6 +309,8 @@ void run_sortflts(std::ostream &out) {
   }
 }
 
+#include "fpchop-cases.inc"
+
 void run_image(std::ostream &blkocc, std::ostream &underlin, const std::string &key, Pix *pix) {
   const int width = pixGetWidth(pix);
   const int height = pixGetHeight(pix);
@@ -375,7 +391,8 @@ int main(int argc, char **argv) {
   std::ofstream blkocc(out_dir / "blkocc-expected.txt");
   std::ofstream underlin(out_dir / "underlin-expected.txt");
   std::ofstream sortflts(out_dir / "sortflts-expected.txt");
-  if (!blkocc || !underlin || !sortflts) {
+  std::ofstream fpchop(out_dir / "fpchop-expected.txt");
+  if (!blkocc || !underlin || !sortflts || !fpchop) {
     std::cerr << "cannot create textord reference output files\n";
     return 1;
   }
@@ -384,6 +401,7 @@ int main(int argc, char **argv) {
   run_row_selection(underlin);
   run_restore(underlin);
   run_sortflts(sortflts);
+  run_fpchop_cases(fpchop);
 
   std::vector<std::string> names;
   for (const auto &entry : fs::directory_iterator(binarize)) {
