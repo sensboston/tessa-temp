@@ -146,13 +146,13 @@ internal static class StdAlgorithms
     private static void MedianToFirst<T, TLess>(Span<T> items, int result, int a, int b, int c, TLess less)
         where TLess : ILessThan<T>
     {
-        if (less(items[a], items[b]))
+        if (less.Less(items[a], items[b]))
         {
-            if (less(items[b], items[c]))
+            if (less.Less(items[b], items[c]))
             {
                 Swap(items, result, b);
             }
-            else if (less(items[a], items[c]))
+            else if (less.Less(items[a], items[c]))
             {
                 Swap(items, result, c);
             }
@@ -163,11 +163,11 @@ internal static class StdAlgorithms
         }
         else
         {
-            if (less(items[a], items[c]))
+            if (less.Less(items[a], items[c]))
             {
                 Swap(items, result, a);
             }
-            else if (less(items[b], items[c]))
+            else if (less.Less(items[b], items[c]))
             {
                 Swap(items, result, c);
             }
@@ -184,12 +184,12 @@ internal static class StdAlgorithms
     {
         while (true)
         {
-            while (less(items[lo], items[pivot]))
+            while (less.Less(items[lo], items[pivot]))
             {
                 lo = lo + 1;
             }
             hi = hi - 1;
-            while (less(items[pivot], items[hi]))
+            while (less.Less(items[pivot], items[hi]))
             {
                 hi = hi - 1;
             }
@@ -226,7 +226,7 @@ internal static class StdAlgorithms
     {
         for (int i = first + 1; i < last; i = i + 1)
         {
-            if (less(items[i], items[first]))
+            if (less.Less(items[i], items[first]))
             {
                 T v = items[i];
                 for (int k = i; k > first; k = k - 1)
@@ -248,7 +248,7 @@ internal static class StdAlgorithms
     {
         T v = items[i];
         int j = i - 1;
-        while (less(v, items[j]))
+        while (less.Less(v, items[j]))
         {
             items[i] = items[j];
             i = j;
@@ -309,7 +309,7 @@ internal static class StdAlgorithms
         while (child < (len - 1) / 2)
         {
             child = 2 * (child + 1);
-            if (less(heap[child], heap[child - 1]))
+            if (less.Less(heap[child], heap[child - 1]))
             {
                 child = child - 1;
             }
@@ -330,7 +330,7 @@ internal static class StdAlgorithms
         where TLess : ILessThan<T>
     {
         int parent = (hole - 1) / 2;
-        while (hole > top && less(heap[parent], v))
+        while (hole > top && less.Less(heap[parent], v))
         {
             heap[hole] = heap[parent];
             hole = parent;
@@ -376,7 +376,7 @@ internal static class StdAlgorithms
         MakeHeap(items.Slice(0, middle), less);
         for (int i = middle; i < items.Length; i = i + 1)
         {
-            if (less(items[i], items[0]))
+            if (less.Less(items[i], items[0]))
             {
                 PopHeap(items, middle, i, less);
             }
@@ -424,7 +424,7 @@ internal static class StdAlgorithms
         int t = lo;
         while (i < mid && j < hi)
         {
-            if (!less(source[j], source[i]))
+            if (!less.Less(source[j], source[i]))
             {
                 dest[t] = source[i];
                 i = i + 1;
