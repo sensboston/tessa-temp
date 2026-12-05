@@ -127,6 +127,125 @@ public sealed class ContainerTests
         }
     }
 
+    // heap_test.cc: HeapTest.RevalueTest with KDPairDec ordering.
+    [Fact]
+    public void DescendingHeapReshufflesAfterKeyChange()
+    {
+        var heap = new GenericHeap<DescendingPair>();
+        var values = new List<DescendingPair>();
+        for (int i = 0; i < TestData.Length; ++i)
+        {
+            var pair = new DescendingPair(TestData[i], i);
+            heap.Push(pair);
+            values.Add(pair);
+        }
+        values[0] = new DescendingPair(-1, values[0].Data);
+        int index = FindDescendingData(heap, 0);
+        heap.Reshuffle(index, values[0]);
+        values[1] = new DescendingPair(32767, values[1].Data);
+        index = FindDescendingData(heap, 1);
+        heap.Reshuffle(index, values[1]);
+        values.Sort();
+        Assert.True(values[0].Key > values[^1].Key);
+        foreach (DescendingPair expected in values)
+        {
+            Assert.Equal(expected.Key, heap.PeekTop().Key);
+            Assert.False(heap.empty());
+            Assert.True(heap.Pop());
+        }
+        Assert.True(heap.empty());
+    }
+
+    // heap_test.cc: DoublePtrTest with managed reciprocal references.
+    [Fact]
+    public void DoublePointerTransfersItsReciprocalPartner()
+    {
+        var first = new DoublePointer();
+        var second = new DoublePointer();
+        first.Connect(second);
+        var third = new DoublePointer(first);
+        Assert.Same(third, third.OtherEnd()!.OtherEnd());
+        Assert.Null(first.OtherEnd());
+        first.Assign(third);
+        Assert.Same(first, first.OtherEnd()!.OtherEnd());
+        Assert.Null(third.OtherEnd());
+    }
+
+    // heap_test.cc: KDPairDec ordering for the revalue test.
+    private readonly struct DescendingPair : IComparable<DescendingPair>
+    {
+        public DescendingPair(int key, int data)
+        {
+            Key = key;
+            Data = data;
+        }
+
+        public int Key { get; }
+        public int Data { get; }
+
+        // kdpair.h: KDPairDec::operator<.
+        public int CompareTo(DescendingPair other) => other.Key.CompareTo(Key);
+    }
+
+    // genericheap.h: test-only search of the packed heap array.
+    private static int FindDescendingData(GenericHeap<DescendingPair> heap, int data)
+    {
+        for (int i = 0; i < heap.size(); ++i)
+        {
+            if (heap.get(i).Data == data) return i;
+        }
+        throw new InvalidOperationException("Heap data was not found.");
+    }
+
+    // unittest/doubleptr.h: DoublePtr.
+    private sealed class DoublePointer
+    {
+        private DoublePointer? other;
+
+        // unittest/doubleptr.h: DoublePtr::DoublePtr(copy).
+        public DoublePointer() { }
+
+        // unittest/doubleptr.h: DoublePtr::DoublePtr(copy).
+        public DoublePointer(DoublePointer source) => TransferFrom(source);
+
+        // unittest/doubleptr.h: DoublePtr::Connect.
+        public void Connect(DoublePointer target)
+        {
+            target.Disconnect();
+            Disconnect();
+            target.other = this;
+            other = target;
+        }
+
+        // unittest/doubleptr.h: DoublePtr::Disconnect.
+        public void Disconnect()
+        {
+            if (other != null)
+            {
+                other.other = null;
+                other = null;
+            }
+        }
+
+        // unittest/doubleptr.h: DoublePtr::OtherEnd.
+        public DoublePointer? OtherEnd() => other;
+
+        // unittest/doubleptr.h: DoublePtr::operator=.
+        public void Assign(DoublePointer source) => TransferFrom(source);
+
+        // unittest/doubleptr.h: DoublePtr copy/move behavior.
+        private void TransferFrom(DoublePointer source)
+        {
+            Disconnect();
+            other = source.other;
+            if (other != null)
+            {
+                other.other = this;
+                source.other = null;
+            }
+        }
+    }
+
     // genericheap.h: test-only search of the packed heap array.
     private static int FindData(GenericHeap<KDPairInc<int, int>> heap, int data)
     {
