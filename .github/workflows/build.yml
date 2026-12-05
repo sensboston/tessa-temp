@@ -22,16 +22,114 @@ concurrency:
 jobs:
   reference:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+
+      - name: Cache native oracle
+        uses: actions/cache@v4
+        with:
+          path: artifacts/oracle
+          key: tesseract-oracle-${{ hashFiles('oracle/versions.env') }}
+          enableCrossOsArchive: true
+
+      - name: Cache OCR corpus
+        uses: actions/cache@v4
+        with:
+          path: artifacts/corpus
+          key: tesseract-corpus-${{ hashFiles('corpus/manifest.tsv', 'corpus/versions.env') }}
+          enableCrossOsArchive: true
+
+      - name: Fetch and verify OCR data
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p ci-logs
+          {
+            if [ ! -x artifacts/oracle/bin/tesseract ]; then
+              tools/oracle/fetch.sh
+            else
+              echo "Using cached native oracle."
+            fi
+            TESS_CORPUS_DIR="$(tools/corpus/fetch.sh)"
+            echo "TESS_ORACLE_DIR=$GITHUB_WORKSPACE/artifacts/oracle" >> "$GITHUB_ENV"
+            echo "TESS_CORPUS_DIR=$TESS_CORPUS_DIR" >> "$GITHUB_ENV"
+            echo "TESS_ORACLE_DIR=$GITHUB_WORKSPACE/artifacts/oracle"
+            echo "TESS_CORPUS_DIR=$TESS_CORPUS_DIR"
+          } 2>&1 | tee ci-logs/fetch-data.log
+
       - name: Build native reference
         shell: bash
         run: |
-          g++ --version
-          ldd --version
-          g++ -std=c++17 -O2 tests/native/stdalgo/harness.cpp -o /tmp/stdalgo-harness
-          /tmp/stdalgo-harness "$RUNNER_TEMP/stdalgo-expected.txt"
+          set -euo pipefail
+          mkdir -p ci-logs
+          {
+            g++ --version
+            ldd --version
+            g++ -std=c++17 -O2 tests/native/stdalgo/harness.cpp -o /tmp/stdalgo-harness
+            /tmp/stdalgo-harness "$RUNNER_TEMP/stdalgo-expected.txt"
+          } 2>&1 | tee ci-logs/native-reference.log
+
+      - name: Check native OCR with eng fast
+        shell: bash
+        env:
+          TESS_ORACLE_DIR: ${{ github.workspace }}/artifacts/oracle
+          TESS_CORPUS_DIR: ${{ github.workspace }}/artifacts/corpus
+        run: |
+          set -euo pipefail
+          mkdir -p ci-logs
+          output="$RUNNER_TEMP/oracle-ocr.txt"
+          if ! "$TESS_ORACLE_DIR/bin/tesseract" \
+              "$TESS_CORPUS_DIR/pages/phototest.tif" stdout \
+              --tessdata-dir "$TESS_CORPUS_DIR/models/tessdata_fast" \
+              -l eng --oem 1 --psm 6 > "$output" 2> ci-logs/native-ocr-stderr.log; then
+            cat ci-logs/native-ocr-stderr.log >&2
+            exit 1
+          fi
+          cat "$output" | tee ci-logs/native-ocr.log
+          test -s "$output" || { echo "FAIL: native OCR output is empty" >&2; exit 1; }
+          grep -Fqi "quick" "$output" || { echo "FAIL: expected word 'quick' was not recognized" >&2; exit 1; }
+          echo "PASS: native OCR recognized 'quick' on pages/phototest.tif"
+
+      - name: Report reference failure to PR
+        if: failure() && github.event_name == 'pull_request'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p ci-logs
+          {
+            echo "### Reference CI failure (commit ${GITHUB_SHA::8})"
+            for f in ci-logs/fetch-data.log ci-logs/native-reference.log ci-logs/native-ocr.log ci-logs/native-ocr-stderr.log; do
+              [ -f "$f" ] || continue
+              echo
+              echo "#### $f"
+              echo '```'
+              tail -n 100 "$f"
+              echo '```'
+            done
+          } > ci-logs/reference-comment.md
+          gh pr comment ${{ github.event.pull_request.number }} --repo ${{ github.repository }} --body-file ci-logs/reference-comment.md
+
+      - name: Report native OCR output to PR
+        if: success() && github.event_name == 'pull_request'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          {
+            echo "### Native OCR passed (commit ${GITHUB_SHA::8})"
+            echo
+            echo "Output for pages/phototest.tif using tessdata_fast/eng:"
+            echo '```'
+            cat ci-logs/native-ocr.log
+            echo '```'
+            echo "Expected word: quick"
+          } > ci-logs/reference-success.md
+          gh pr comment ${{ github.event.pull_request.number }} --repo ${{ github.repository }} --body-file ci-logs/reference-success.md
+
       - uses: actions/upload-artifact@v4
         with:
           name: stdalgo-reference
@@ -50,6 +148,36 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+
+      - name: Restore native oracle cache
+        uses: actions/cache@v4
+        with:
+          path: artifacts/oracle
+          key: tesseract-oracle-${{ hashFiles('oracle/versions.env') }}
+          enableCrossOsArchive: true
+
+      - name: Restore OCR corpus cache
+        uses: actions/cache@v4
+        with:
+          path: artifacts/corpus
+          key: tesseract-corpus-${{ hashFiles('corpus/manifest.tsv', 'corpus/versions.env') }}
+          enableCrossOsArchive: true
+
+      - name: Ensure OCR data is present
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p ci-logs
+          {
+            if [ ! -x artifacts/oracle/bin/tesseract ]; then
+              tools/oracle/fetch.sh
+            else
+              echo "Using cached native oracle."
+            fi
+            tools/corpus/fetch.sh
+          } 2>&1 | tee ci-logs/fetch-data.log
 
       - uses: actions/download-artifact@v4
         with:
@@ -73,6 +201,8 @@ jobs:
         shell: bash
         env:
           TESS_STDALGO_EXPECTED: ${{ github.workspace }}/stdalgo-reference/stdalgo-expected.txt
+          TESS_ORACLE_DIR: ${{ github.workspace }}/artifacts/oracle
+          TESS_CORPUS_DIR: ${{ github.workspace }}/artifacts/corpus
         run: |
           set -o pipefail
           mkdir -p ci-logs
@@ -89,7 +219,7 @@ jobs:
         run: |
           {
             echo "### CI failure: ${{ matrix.os }} / ${{ matrix.tfm }} (commit ${GITHUB_SHA::8})"
-            for f in ci-logs/build.log ci-logs/test.log; do
+            for f in ci-logs/fetch-data.log ci-logs/build.log ci-logs/test.log; do
               [ -f "$f" ] || continue
               echo
               echo "#### $f (errors and last lines)"

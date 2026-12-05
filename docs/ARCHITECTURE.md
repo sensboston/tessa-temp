@@ -279,9 +279,11 @@ improvement over upstream, where each `TessBaseAPI` loads its own copy.
   unicharcompress, stridemap, intsimdmatrix, dawg, linlsq, colpartition, tabvector,
   textlineprojection, paragraphs, pagesegmode, resultiterator, baseapi, layout) are ported
   to xUnit with the same expectations.
-- **Corpus.** Upstream `test` submodule images and other pages with clear licenses:
-  scans, photos, multi-column, tables, several scripts including RTL and CJK. Quality gate:
-  text identical to native; CER/WER reported per page.
+- **Corpus.** The pinned upstream `test` submodule images and models with clear licenses:
+  synthetic and scanned pages, single and multiple columns, a page with a picture, and blocks
+  in Latin, Arabic RTL and Devanagari. This pinned revision has no table, Cyrillic or Chinese
+  page images; later additions need a clear license. Quality gate: text identical to native;
+  CER/WER reported per page.
 - **Mutation check.** For each oracle test, breaking one line of the port must make the
   test fail. A test that passes against a broken port is not a test.
 
