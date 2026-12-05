@@ -384,6 +384,7 @@ public sealed class ListDifferentialTests
         void PartialSublist();
         void Clear2();
         void SubtractAll();
+        void SubtractSome();
         void AddSameData();
         bool AddExistingUnique();
         string Snapshot(int scenario, int step, string operation);
@@ -415,6 +416,7 @@ public sealed class ListDifferentialTests
         public void PartialSublist() => lists[2].AssignToSublist(its[0], its[1]);
         public void Clear2() => lists[2].Clear();
         public void SubtractAll() => throw new InvalidOperationException();
+        public void SubtractSome() => throw new InvalidOperationException();
         public void AddSameData() => throw new InvalidOperationException();
         public bool AddExistingUnique() => throw new InvalidOperationException();
         private static string Id(ForwardItem? link)
@@ -482,6 +484,7 @@ public sealed class ListDifferentialTests
         public void PartialSublist() => throw new InvalidOperationException();
         public void Clear2() => lists[2].Clear();
         public void SubtractAll() => throw new InvalidOperationException();
+        public void SubtractSome() => throw new InvalidOperationException();
         public void AddSameData() => throw new InvalidOperationException();
         public bool AddExistingUnique() => throw new InvalidOperationException();
         private static string Id(DoublyItem? link)
@@ -549,6 +552,7 @@ public sealed class ListDifferentialTests
         public void PartialSublist() => lists[2].AssignToSublist(its[0], its[1]);
         public void Clear2() => lists[2].ShallowClear();
         public void SubtractAll() => lists[0].SetSubtract((a, b) => (a.Id % 5).CompareTo(b.Id % 5), false, lists[1], lists[2]);
+        public void SubtractSome() => lists[0].SetSubtract((a, b) => (a.Id % 5).CompareTo(b.Id % 5), true, lists[1], lists[2]);
         public void AddSameData() => lists[2].AddSorted((a, b) => (a.Id % 5).CompareTo(b.Id % 5), false, lists[1].last!.next!.data!);
         public bool AddExistingUnique() => lists[1].AddSorted((a, b) => (a.Id % 5).CompareTo(b.Id % 5), true, lists[1].last!.next!.data!);
         private static string Id(ConsList<ConsItem>.Link? link)
@@ -776,8 +780,14 @@ public sealed class ListDifferentialTests
         }
         if (kind == 2)
         {
+            world.Reset(0, 1);
+            Check("reset0_1");
+            world.Reset(1, 1);
+            Check("reset1_1");
             world.AddSameData();
             Check("same_data_first");
+            world.SubtractSome();
+            Check("subtract_some");
             world.AddSameData();
             Check("same_data_second");
             world.Clear2();

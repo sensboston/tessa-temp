@@ -389,8 +389,11 @@ static void run_multi(std::ostream &out, int scenario) {
       snapshot("clear2");
     }
     if constexpr (Trait::cons) {
+      first.set_to_list(&lists[1]); snapshot("reset0_1");
+      second.set_to_list(&lists[1]); snapshot("reset1_1");
       Item *existing = lists[1].last->next->data;
       lists[2].add_sorted(compare_item<Item>, false, existing); snapshot("same_data_first");
+      lists[0].set_subtract(compare_item<Item>, true, &lists[1], &lists[2]); snapshot("subtract_some");
       lists[2].add_sorted(compare_item<Item>, false, existing); snapshot("same_data_second");
       lists[2].shallow_clear(); snapshot("clear2");
     }
