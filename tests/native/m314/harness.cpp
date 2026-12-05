@@ -27,7 +27,7 @@
 //   YEXT <case> <index> <top> <bottom> <ylevel>
 //   SWS <case> <index> <strategy> <count> [<x> <y> <w> <h>]...
 //   CJK <case> <space-size-is-variable> <blocks>
-//   CJKBLOCK <case> <block> <xheight> <rows>
+//   CJKBLOCK <case> <block> <xheight> <width> <height> <rows>
 //   CJKROW <case> <block> <row> <xheight> <blobs>
 //   CJKBLOB <case> <block> <row> <index> <x0> <y0> <x1> <y1> <leader 0|1>
 //   CJKOUT <case> <block> <row> <pitch-decision> <fixed_pitch> <kern_size> <pr_nonsp> <body_size>
@@ -56,7 +56,7 @@ using namespace tesseract;
 
 namespace {
 
-const uint64_t kFnvBasis = 1469598103934665603ULL;
+const uint64_t kFnvBasis = 14695981039346656037ULL;
 const uint64_t kFnvPrime = 1099511628211ULL;
 
 uint64_t FnvAdd(uint64_t h, uint64_t v) {
@@ -384,7 +384,8 @@ void WriteCjkCase(std::ofstream &out, const CjkCase &c) {
   out << "CJK " << c.name << " " << c.space_variable << " " << c.blocks.size() << "\n";
   for (size_t b = 0; b < c.blocks.size(); ++b) {
     const CjkBlock &block = c.blocks[b];
-    out << "CJKBLOCK " << c.name << " " << b << " " << block.xheight << " " << block.rows.size() << "\n";
+    out << "CJKBLOCK " << c.name << " " << b << " " << block.xheight << " " << block.width << " " << block.height << " "
+        << block.rows.size() << "\n";
     for (size_t r = 0; r < block.rows.size(); ++r) {
       const CjkRow &row = block.rows[r];
       out << "CJKROW " << c.name << " " << b << " " << r << " " << row.xheight << " " << row.blobs.size() << "\n";

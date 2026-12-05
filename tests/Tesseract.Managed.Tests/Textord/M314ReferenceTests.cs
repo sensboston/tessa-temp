@@ -60,6 +60,8 @@ public sealed class M314ReferenceTests
     private sealed class CjkInputBlock
     {
         internal int XHeight;
+        internal int Width;
+        internal int Height;
         internal readonly List<CjkInputRow> Rows = new List<CjkInputRow>();
     }
 
@@ -177,8 +179,13 @@ public sealed class M314ReferenceTests
         switch (t[0])
         {
             case "CJKBLOCK":
-                // CJKBLOCK name block xheight rows
-                input.Add(new CjkInputBlock { XHeight = int.Parse(t[3], CultureInfo.InvariantCulture) });
+                // CJKBLOCK name block xheight width height rows
+                input.Add(new CjkInputBlock
+                {
+                    XHeight = int.Parse(t[3], CultureInfo.InvariantCulture),
+                    Width = int.Parse(t[4], CultureInfo.InvariantCulture),
+                    Height = int.Parse(t[5], CultureInfo.InvariantCulture),
+                });
                 break;
             case "CJKROW":
                 // CJKROW name block row xheight blobs
@@ -207,19 +214,12 @@ public sealed class M314ReferenceTests
         TO_BLOCK_IT block_it = new TO_BLOCK_IT(blocks);
         foreach (CjkInputBlock cb in input)
         {
-            foreach (CjkInputRow cr in cb.Rows)
-            {
-                foreach (int[] blob in cr.Blobs)
-                {
-                    pageWidth = Math.Max(pageWidth, blob[2] + 1);
-                    pageHeight = Math.Max(pageHeight, blob[3] + 1);
-                }
-            }
+            pageWidth = Math.Max(pageWidth, cb.Width);
+            pageHeight = Math.Max(pageHeight, cb.Height);
         }
         foreach (CjkInputBlock cb in input)
         {
-            // The extents of the block are not read by compute_fixed_pitch_cjk; the page size is its page_tr.
-            BLOCK block = new BLOCK("", true, 0, 0, 0, 0, (short)pageWidth, (short)pageHeight);
+            BLOCK block = new BLOCK("", true, 0, 0, 0, 0, (short)cb.Width, (short)cb.Height);
             TO_BLOCK to_block = new TO_BLOCK(block);
             to_block.xheight = cb.XHeight;
             TO_ROW_IT row_it = new TO_ROW_IT(to_block.get_rows());
@@ -342,9 +342,8 @@ public sealed class M314ReferenceTests
         ShiroRekhaSplitter ccSplitter = new ShiroRekhaSplitter();
         ccSplitter.set_orig_pix(new Image(pix));
         ccSplitter.set_global_xheight(xheight);
-        Boxa all = pix.ConnComp(out Pixa ccs, 8);
-        _ = all;
-        int numCcs = ccs == null ? 0 : ccs.Count;
+        _ = pix.ConnComp(out Pixa ccs, 8);
+        int numCcs = ccs.Count;
         for (int i = 0; i < numCcs; i++)
         {
             Box box = ccs.GetBox(i, L_CLONE) ?? throw new InvalidOperationException("pixaGetBox failed.");
