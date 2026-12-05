@@ -346,6 +346,7 @@ int main(int argc, char **argv) {
   }
   for (int id = 3; id < 15; ++id) {
     Pix *pix = Synthetic(id);
+    bool color = pixGetDepth(pix) == 32;
     for (bool mode : {false, true}) {
       for (int variant = 0; variant < (color ? 2 : 3); ++variant) {
         ImageScenario(pix, id, mode, variant);
