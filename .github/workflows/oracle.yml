@@ -115,8 +115,13 @@ jobs:
           # bin/tesseract above.
           # The positive half is checked too: an empty section would otherwise
           # satisfy the negative test above without proving anything.
-          awk '/^== ldd /{ on = ($0 ~ /\/tessdump ==/) } on' ci-logs/check-ldd.log > ci-logs/check-ldd-tessdump.log
-          if ! grep -q "libleptonica.so.*oracle-check/lib" ci-logs/check-ldd-tessdump.log; then
+          # 'next' ends the previous section at every header: without it the
+          # match would run to the end of the log and pick up the libtesseract
+          # section below.
+          awk '/^== ldd /{ on = ($0 ~ /\/tessdump ==/); next } on' ci-logs/check-ldd.log > ci-logs/check-ldd-tessdump.log
+          # ldd resolves the RUNPATH, so the path it prints is
+          # oracle-check/bin/../lib/... and never the literal oracle-check/lib.
+          if ! grep -Eq "libleptonica\.so.*=> .*oracle-check/(bin/\.\./)?lib/" ci-logs/check-ldd-tessdump.log; then
             echo "FAIL: ldd of tessdump does not show the archive libleptonica" >&2; exit 1
           fi
           if grep -q "libtesseract" ci-logs/check-ldd-tessdump.log; then
