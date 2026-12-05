@@ -55,11 +55,6 @@ internal sealed class IteratorsTestApi
     // The ROW rows of the native reference of the run (see the header). Empty when the real SegmentPage runs.
     internal List<string> ExpectedRows = new List<string>();
 
-    // The reference splits the Shirorekha of Devanagari for the page layout (ShiroRekhaSplitter), which the port
-    // does not have: its real layout differs from the reference for such runs (for example the descenders of the
-    // row, which decide how PAGE_RES merges words). For them the substitute layout, with the numbers of the rows
-    // from the reference, is used even though the real stages are ported.
-    internal bool UseSubstituteLayout;
 
     internal IteratorsTestApi()
     {
@@ -85,25 +80,6 @@ internal sealed class IteratorsTestApi
                                      names.ToArray(), values.ToArray(), false, mgr);
         Params.UpdateDotProduct();
         return rc == 0 ? 0 : -1;
-    }
-
-    // Sets the Devanagari split strategies of the engine and its sub-languages to NO_SPLIT (the real splitter is
-    // M3.14). Returns true if a strategy was set.
-    internal bool DisableDevanagariSplit()
-    {
-        bool any = false;
-        var engines = new List<TessEngine> { Tess };
-        engines.AddRange(Tess.sub_langs_);
-        foreach (TessEngine t in engines)
-        {
-            if (t.pageseg_devanagari_split_strategy.Value != 0 || t.ocr_devanagari_split_strategy.Value != 0)
-            {
-                t.pageseg_devanagari_split_strategy.SetValue(0);
-                t.ocr_devanagari_split_strategy.SetValue(0);
-                any = true;
-            }
-        }
-        return any;
     }
 
     // TessBaseAPI::SetPageSegMode.
@@ -200,11 +176,6 @@ internal sealed class IteratorsTestApi
     // stages that are.
     private int SegmentPage()
     {
-        if (UseSubstituteLayout)
-        {
-            BlockList = new BLOCK_LIST();
-            return SubstituteSegmentPage();
-        }
         try
         {
             int rc = Tess.SegmentPage(string.Empty, BlockList, null, null);

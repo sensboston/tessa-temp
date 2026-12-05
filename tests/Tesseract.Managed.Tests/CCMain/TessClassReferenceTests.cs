@@ -75,12 +75,6 @@ public sealed class TessClassReferenceTests
         internal PAGE_RES? PageRes;
         internal bool RealSegmentation;
 
-        // The reference splits the Shirorekha of Devanagari for the page layout (ShiroRekhaSplitter), which the port
-        // does not have: its real layout differs from the one of the reference for such cases (for example the
-        // descenders of the row, which decide how PAGE_RES merges words). For them the substitute layout, with the
-        // numbers of the rows from the reference, is used even though the real stages are ported.
-        internal bool UseSubstituteLayout;
-
         // The numbers of the rows that the harness dumped (ROW rows): x_height, ascenders, descenders, body_size,
         // kern, space as the page layout of upstream made them (BaselineDetect, M3.10). They decide how
         // PAGE_RES makes the words (ROW_RES::ROW_RES uses the line height), so the substitute layout takes them
@@ -101,25 +95,6 @@ public sealed class TessClassReferenceTests
                                          new[] { "dotproduct" }, new[] { "generic" }, false, mgr);
             Params.UpdateDotProduct();
             return rc == 0 ? 0 : -1;
-        }
-
-        // Sets the Devanagari split strategies of the engine and its sub-languages to NO_SPLIT (the real splitter is
-        // M3.14, see WithoutBlobFields). Returns true if a strategy was set.
-        internal bool DisableDevanagariSplit()
-        {
-            bool any = false;
-            var engines = new List<TessEngine> { Tess };
-            engines.AddRange(Tess.sub_langs_);
-            foreach (TessEngine t in engines)
-            {
-                if (t.pageseg_devanagari_split_strategy.Value != 0 || t.ocr_devanagari_split_strategy.Value != 0)
-                {
-                    t.pageseg_devanagari_split_strategy.SetValue(0);
-                    t.ocr_devanagari_split_strategy.SetValue(0);
-                    any = true;
-                }
-            }
-            return any;
         }
 
         // TessBaseAPI::SetPageSegMode.
@@ -216,11 +191,6 @@ public sealed class TessClassReferenceTests
         // from the stages that are.
         private int SegmentPage()
         {
-            if (UseSubstituteLayout)
-            {
-                BlockList = new BLOCK_LIST();
-                return SubstituteSegmentPage();
-            }
             try
             {
                 int rc = Tess.SegmentPage(string.Empty, BlockList, null, null);
@@ -713,7 +683,6 @@ public sealed class TessClassReferenceTests
         internal int Words;
         internal int Lines;
         internal int Params;
-        internal int SplitCases;
         internal readonly List<string> Failures = new List<string>();
     }
 
@@ -781,16 +750,6 @@ public sealed class TessClassReferenceTests
         }
     }
 
-    // For the models with a Devanagari split strategy (hin): the page layout of upstream splits the shiro rekha off
-    // the image and later re-extracts the blobs from the original image (ShiroRekhaSplitter, M3.14). The managed
-    // layout runs without the split, so the word (its blobs) and the boxes made from its blobs are not compared;
-    // the text, the choices, the reject map, the flags and the certainties are.
-    private static string WithoutBlobFields(string line)
-    {
-        string s = System.Text.RegularExpressions.Regex.Replace(line, "word=.*? text=", "text=");
-        return System.Text.RegularExpressions.Regex.Replace(s, " box=[^ ]* bs=", " bs=");
-    }
-
     private void Run(Func<CaseRow, bool> filter, bool paramsOnly)
     {
         if (!TryGetEnvironment(out string reference, out string corpus))
@@ -826,11 +785,6 @@ public sealed class TessClassReferenceTests
             var actualLines = new List<string>();
             var actualRows = new List<string>();
             int recognizeRc = -1;
-            bool devanagariSplit = rc == 0 && api.DisableDevanagariSplit();
-            if (devanagariSplit)
-            {
-                ++totals.SplitCases;
-            }
             if (rc == 0)
             {
                 api.SetPageSegMode(PageSegMode.PSM_RAW_LINE);
@@ -838,7 +792,6 @@ public sealed class TessClassReferenceTests
                 Assert.True(File.Exists(imagePath), "Missing image " + imagePath);
                 api.SetImage(Pix.Read(imagePath));
                 api.ExpectedRows = expected.Rows[c.Id];
-                api.UseSubstituteLayout = devanagariSplit;
                 recognizeRc = api.Recognize();
                 realSegmentation |= api.RealSegmentation;
                 actualRows = DumpRows(c.Id, api.PageRes);
@@ -864,7 +817,7 @@ public sealed class TessClassReferenceTests
             }
             totals.Words += actualLines.Count;
             totals.Lines += actualLines.Count + 1;
-            if (!devanagariSplit && !expected.Rows[c.Id].Select(r => string.Join("\t", r.Split('\t').Take(4))).SequenceEqual(actualRows))
+            if (!expected.Rows[c.Id].Select(r => string.Join("\t", r.Split('\t').Take(4))).SequenceEqual(actualRows))
             {
                 totals.Failures.Add(label + ": rows differ: expected " + string.Join(" | ", expected.Rows[c.Id]) +
                                     " but got " + string.Join(" | ", actualRows));
@@ -873,8 +826,8 @@ public sealed class TessClassReferenceTests
             List<string> expectedLines = expected.Words[c.Id];
             for (int i = 0; i < Math.Min(expectedLines.Count, actualLines.Count); ++i)
             {
-                string want = devanagariSplit ? WithoutBlobFields(expectedLines[i]) : expectedLines[i];
-                string got = devanagariSplit ? WithoutBlobFields(actualLines[i]) : actualLines[i];
+                string want = expectedLines[i];
+                string got = actualLines[i];
                 if (want != got)
                 {
                     int at = 0;
@@ -891,7 +844,7 @@ public sealed class TessClassReferenceTests
             }
         }
         output.WriteLine(totals.Cases + " cases, " + totals.Words + " words (" + totals.Lines + " rows), " +
-                         compared.Count + " models with " + totals.Params + " parameters compared bit for bit, " + totals.SplitCases + " cases without the blob fields (Devanagari split); real " +
+                         compared.Count + " models with " + totals.Params + " parameters compared bit for bit; real " +
                          "SegmentPage used: " + realSegmentation);
         foreach (string failure in totals.Failures.Take(30))
         {
