@@ -561,6 +561,42 @@ public sealed class ListDifferentialTests
             return line.ToString();
         }
     }
+    private static void CompareEdge(StreamReader expected, int kind, int size)
+    {
+        int scenario = 3000 + kind * 3 + size;
+        IScenario world = kind switch
+        {
+            0 => new ForwardScenario(),
+            1 => new DoublyScenario(),
+            _ => new ConsScenario(),
+        };
+        int step = 0;
+        void Check(int choice)
+        {
+            string actual = world.Snapshot(scenario, step, choice, -1);
+            string? reference = expected.ReadLine();
+            Assert.True(actual == reference,
+                $"Edge scenario {scenario}, operation {step}:\nExpected: {reference ?? "<end of file>"}\nActual:   {actual}");
+            step++;
+        }
+        for (int i = 0; i < size; i++)
+        {
+            world.AddToEnd(i + 1);
+            Check(15);
+        }
+        world.MoveToFirst();
+        Check(6);
+        world.MarkCyclePt();
+        Check(8);
+        while (!world.Empty())
+        {
+            world.Extract();
+            Check(5);
+            world.Forward();
+            Check(4);
+        }
+    }
+
     private static void CompareMulti(StreamReader expected, int scenario)
     {
         IMulti world = scenario switch
@@ -789,6 +825,13 @@ public sealed class ListDifferentialTests
                 string? reference = expected.ReadLine();
                 Assert.True(actual == reference,
                     $"Scenario {scenario}, operation {step}:\nExpected: {reference ?? "<end of file>"}\nActual:   {actual}");
+            }
+        }
+        for (int size = 0; size < 3; size++)
+        {
+            for (int kind = 0; kind < 3; kind++)
+            {
+                CompareEdge(expected, kind, size);
             }
         }
         for (int scenario = 0; scenario < 3; scenario++)

@@ -350,6 +350,76 @@ static void run_multi(std::ostream &out, int scenario) {
   }
 }
 
+// Explicit empty, singleton and two-element extraction cycles.
+template<typename Item>
+static void run_edge(std::ostream &out, int scenario, int size) {
+  using Trait = Traits<Item>;
+  using List = typename Trait::List;
+  using Link = typename Trait::Link;
+  std::vector<Item *> detached;
+  std::vector<Item *> cons_items;
+  std::unordered_map<Link *, int> ids;
+  {
+    List list;
+    typename List::Iterator it(&list);
+    int step = 0;
+    auto snapshot = [&](int choice) {
+      out << scenario << ' ' << step++ << ' ' << choice << ' ';
+      if (!list.empty()) {
+        Link *link = list.last->next;
+        do {
+          ids[link] = Trait::id(link);
+          out << Trait::id(link) << ',';
+          link = link->next;
+        } while (link != list.last->next);
+      }
+      auto emit = [&](Link *link) {
+        if (link == nullptr) {
+          out << '-';
+        } else {
+          auto found = ids.find(link);
+          if (found == ids.end()) {
+            std::cerr << "Unknown edge iterator link\n";
+            std::exit(2);
+          }
+          out << found->second;
+        }
+      };
+      out << '|'; emit(it.prev);
+      out << ','; emit(it.current);
+      out << ','; emit(it.next);
+      out << ','; emit(it.cycle_pt);
+      out << '|' << it.ex_current_was_last << it.ex_current_was_cycle_pt << it.started_cycling;
+      out << '|' << it.at_first() << it.at_last() << it.cycled_list() << it.current_extracted();
+      out << "|-\n";
+    };
+    for (int i = 0; i < size; ++i) {
+      auto *item = new Item(i + 1);
+      if constexpr (Trait::cons) {
+        cons_items.push_back(item);
+      }
+      it.add_to_end(item);
+      snapshot(15);
+    }
+    it.move_to_first(); snapshot(6);
+    it.mark_cycle_pt(); snapshot(8);
+    while (!list.empty()) {
+      Item *item = it.extract();
+      if constexpr (!Trait::cons) {
+        detached.push_back(item);
+      }
+      snapshot(5);
+      it.forward(); snapshot(4);
+    }
+  }
+  for (auto *item : detached) {
+    delete item;
+  }
+  for (auto *item : cons_items) {
+    delete item;
+  }
+}
+
 int main(int argc, char **argv) {
   if (argc != 2) {
     std::cerr << "Usage: harness output-file\n";
@@ -367,6 +437,11 @@ int main(int argc, char **argv) {
     } else {
       run_scenario<ConsItem>(out, scenario);
     }
+  }
+  for (int size = 0; size < 3; ++size) {
+    run_edge<ForwardItem>(out, 3000 + size, size);
+    run_edge<DoublyItem>(out, 3003 + size, size);
+    run_edge<ConsItem>(out, 3006 + size, size);
   }
   run_multi<ForwardItem>(out, 0);
   run_multi<DoublyItem>(out, 1);
