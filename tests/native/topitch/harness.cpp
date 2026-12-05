@@ -67,6 +67,7 @@
 
 #include <sys/types.h>
 #include <sys/wait.h>
+#include <csignal>
 #include <unistd.h>
 
 #include <algorithm>
@@ -1131,6 +1132,136 @@ const std::vector<Direct> kDirects = {
     {"sync", [](Lines &l, CCStruct &cc, const std::vector<TO_BLOCK *> &tbs) { direct_sync(l, cc, tbs); }},
 };
 
+// ---- standalone rows ---------------------------------------------------------------------------------------------
+
+// Runs fn in a child process. The text that fn returns is the result; when the child ends with an
+// ASSERT_HOST (SIGABRT) the result is "ASSERT". Any other end is a failure of the harness.
+std::string guarded(const std::function<std::string()> &fn) {
+  int fds[2];
+  if (pipe(fds) != 0) {
+    std::cerr << "pipe failed\n";
+    std::exit(3);
+  }
+  std::cout.flush();
+  std::cerr.flush();
+  pid_t pid = fork();
+  if (pid < 0) {
+    std::cerr << "fork failed\n";
+    std::exit(3);
+  }
+  if (pid == 0) {
+    close(fds[0]);
+    std::string text = fn();
+    size_t off = 0;
+    while (off < text.size()) {
+      ssize_t n = write(fds[1], text.data() + off, text.size() - off);
+      if (n <= 0) {
+        _exit(4);
+      }
+      off += static_cast<size_t>(n);
+    }
+    close(fds[1]);
+    _exit(0);
+  }
+  close(fds[1]);
+  std::string all;
+  char buf[65536];
+  ssize_t n;
+  while ((n = read(fds[0], buf, sizeof(buf))) > 0) {
+    all.append(buf, static_cast<size_t>(n));
+  }
+  close(fds[0]);
+  int status = 0;
+  waitpid(pid, &status, 0);
+  if (WIFEXITED(status) && WEXITSTATUS(status) == 0) {
+    return all;
+  }
+  if (WIFSIGNALED(status) && WTERMSIG(status) == SIGABRT) {
+    return "ASSERT";
+  }
+  std::cerr << "standalone child failed (status " << status << ")\n";
+  std::exit(3);
+}
+
+// A blob that is a filled rectangle: the outline walks right, up, left and down.
+C_BLOB *make_rect_blob(int left, int bottom, int right, int top) {
+  std::vector<DIR128> steps;
+  for (int x = left; x < right; ++x) {
+    steps.emplace_back(2 << (DIRBITS - 2));
+  }
+  for (int y = bottom; y < top; ++y) {
+    steps.emplace_back(3 << (DIRBITS - 2));
+  }
+  for (int x = right; x > left; --x) {
+    steps.emplace_back(0 << (DIRBITS - 2));
+  }
+  for (int y = top; y > bottom; --y) {
+    steps.emplace_back(1 << (DIRBITS - 2));
+  }
+  return new C_BLOB(new C_OUTLINE(ICOORD(left, bottom), steps.data(), static_cast<int16_t>(steps.size())));
+}
+
+// The cut points and the cell search on rows of rectangles that have nothing to do with a page:
+// narrow and very wide blobs, gaps of 0 to 24 pixels and every pitch from 3 on, so that the lattice
+// of check_pitch_sync runs out of legal cuts (make_illegal_segment) and the asserts of the three
+// functions fire (the result is then "ASSERT"). Every call runs in a child process.
+void run_standalone(std::ostream &out) {
+  CCStruct cc;
+  Lines l;
+  const int pitches[] = {3, 4, 5, 7, 10, 14, 20, 30};
+  const int errors[] = {0, 1, 2, 3, 5};
+  for (int k = 0; k < 40; ++k) {
+    Rng g = make_rng(777, 50, k);
+    TO_ROW row;
+    row.xheight = 10.0f;
+    row.set_limits(0.0f, 12.0f);
+    BLOBNBOX_IT blob_it(row.blob_list());
+    int n = g.range(2, 12);
+    int x = g.range(0, 10);
+    for (int i = 0; i < n; ++i) {
+      int left = i == 0 ? x : x + g.range(0, 24);
+      int w = g.range(2, 40);
+      int h = g.range(6, 14);
+      blob_it.add_to_end(new BLOBNBOX(make_rect_blob(left, 0, left + w, h)));
+      x = left + w;
+    }
+    row.compute_vertical_projection();
+    for (int pitch : pitches) {
+      for (int err : errors) {
+        std::string id = N(k) + " " + N(pitch) + " " + N(err);
+        l.push_back("A " + id + " " + guarded([&]() {
+          BLOBNBOX_IT it(row.blob_list());
+          FPSEGPT_LIST segs;
+          double s = check_pitch_sync(&it, static_cast<int16_t>(n), static_cast<int16_t>(pitch),
+                                      static_cast<int16_t>(err), &row.projection, &segs);
+          return D(s) + segs_text(&segs);
+        }));
+        for (int version : {1, 6}) {
+          std::string v = N(version);
+          l.push_back("B " + id + " " + v + " " + guarded([&]() {
+            set_combo(cc, v.c_str(), "0");
+            BLOBNBOX_IT it(row.blob_list());
+            FPSEGPT_LIST segs;
+            int16_t occ = -7;
+            double s = check_pitch_sync2(&it, static_cast<int16_t>(n), static_cast<int16_t>(pitch),
+                                         static_cast<int16_t>(err), &row.projection, row.projection_left,
+                                         row.projection_right, 2.0f, occ, &segs, 0, 0);
+            return D(s) + " " + N(occ) + segs_text(&segs);
+          }));
+        }
+        l.push_back("C " + id + " " + guarded([&]() {
+          FPSEGPT_LIST segs;
+          int16_t occ = -7;
+          double s = check_pitch_sync3(row.projection_left, row.projection_right, 0, static_cast<int16_t>(pitch),
+                                       static_cast<int16_t>(err), &row.projection, 2.0f, occ, &segs, 0, 0);
+          return D(s) + " " + N(occ) + segs_text(&segs);
+        }));
+      }
+    }
+  }
+  emit(out, "standalone", l);
+}
+
 // ---- a configuration of one page ----------------------------------------------------------------------------------
 
 struct Config {
@@ -1314,6 +1445,8 @@ int main(int argc, char **argv) {
     ++images;
     pixDestroy(&bin);
   }
+  out << "STANDALONE\n";
+  run_standalone(out);
   out << "END " << images << '\n';
   std::cerr << "images: " << images << '\n';
   return 0;

@@ -1130,6 +1130,114 @@ public sealed class TopPitchDifferentialTests
         }
     }
 
+    // ---- standalone rows ----------------------------------------------------------------------------------------
+
+    // The native harness runs every call in a child process: an ASSERT_HOST ends it and the result is
+    // "ASSERT". The port throws a TessErrorException for the same assert.
+    private static string Guarded(Func<string> fn)
+    {
+        try
+        {
+            return fn();
+        }
+        catch (TessErrorException)
+        {
+            return "ASSERT";
+        }
+    }
+
+    // A blob that is a filled rectangle: the outline walks right, up, left and down.
+    private static C_BLOB MakeRectBlob(int left, int bottom, int right, int top)
+    {
+        List<DIR128> steps = new List<DIR128>();
+        for (int x = left; x < right; ++x)
+        {
+            steps.Add(new DIR128((short)(2 << (7 - 2))));
+        }
+        for (int y = bottom; y < top; ++y)
+        {
+            steps.Add(new DIR128((short)(3 << (7 - 2))));
+        }
+        for (int x = right; x > left; --x)
+        {
+            steps.Add(new DIR128((short)(0 << (7 - 2))));
+        }
+        for (int y = top; y > bottom; --y)
+        {
+            steps.Add(new DIR128((short)(1 << (7 - 2))));
+        }
+        C_BLOB blob = new C_BLOB();
+        C_OUTLINE_IT it = new C_OUTLINE_IT(blob.out_list());
+        it.AddToEnd(new C_OUTLINE(new ICOORD((short)left, (short)bottom), steps.ToArray(), (short)steps.Count));
+        return blob;
+    }
+
+    // Mirrors run_standalone of the harness.
+    private static List<string> RunStandalone()
+    {
+        List<string> l = new List<string>();
+        Engine e = new Engine();
+        int[] pitches = { 3, 4, 5, 7, 10, 14, 20, 30 };
+        int[] errors = { 0, 1, 2, 3, 5 };
+        for (int k = 0; k < 40; ++k)
+        {
+            Rng g = MakeRng(777, 50, k);
+            TO_ROW row = new TO_ROW();
+            row.xheight = 10.0f;
+            row.set_limits(0.0f, 12.0f);
+            BLOBNBOX_IT blobIt = new BLOBNBOX_IT(row.blob_list());
+            int n = g.Range(2, 12);
+            int x = g.Range(0, 10);
+            for (int i = 0; i < n; ++i)
+            {
+                int left = i == 0 ? x : x + g.Range(0, 24);
+                int w = g.Range(2, 40);
+                int h = g.Range(6, 14);
+                blobIt.AddToEnd(new BLOBNBOX(MakeRectBlob(left, 0, left + w, h)));
+                x = left + w;
+            }
+            row.compute_vertical_projection();
+            foreach (int pitch in pitches)
+            {
+                foreach (int err in errors)
+                {
+                    string id = N(k) + " " + N(pitch) + " " + N(err);
+                    l.Add("A " + id + " " + Guarded(() =>
+                    {
+                        BLOBNBOX_IT it = new BLOBNBOX_IT(row.blob_list());
+                        FPSEGPT_LIST segs = new FPSEGPT_LIST();
+                        double s = e.Sync1.check_pitch_sync(it, (short)n, (short)pitch, (short)err, row.projection, segs);
+                        return D(s) + SegsText(segs);
+                    }));
+                    foreach (int version in new[] { 1, 6 })
+                    {
+                        string v = N(version);
+                        l.Add("B " + id + " " + v + " " + Guarded(() =>
+                        {
+                            SetCombo(e, v, "0");
+                            BLOBNBOX_IT it = new BLOBNBOX_IT(row.blob_list());
+                            FPSEGPT_LIST segs = new FPSEGPT_LIST();
+                            double s = e.Sync.check_pitch_sync2(it, (short)n, (short)pitch, (short)err,
+                                row.projection, row.projection_left, row.projection_right, 2.0f, out short occ,
+                                segs, 0, 0);
+                            return D(s) + " " + N(occ) + SegsText(segs);
+                        }));
+                    }
+                    l.Add("C " + id + " " + Guarded(() =>
+                    {
+                        FPSEGPT_LIST segs = new FPSEGPT_LIST();
+                        double s = e.Sync.check_pitch_sync3(row.projection_left, row.projection_right, 0,
+                            (short)pitch, (short)err, row.projection, 2.0f, out short occ, segs, 0, 0);
+                        return D(s) + " " + N(occ) + SegsText(segs);
+                    }));
+                }
+            }
+        }
+        List<string> output = new List<string>();
+        Emit(output, "standalone", l);
+        return output;
+    }
+
     // ---- a configuration of one page ---------------------------------------------------------------------------
 
     private static readonly (string Name, (string Name, string Value, string Def)[] Pre)[] Configs =
@@ -1269,6 +1377,12 @@ public sealed class TopPitchDifferentialTests
                     configs++;
                 }
                 images++;
+            }
+            else if (line == "STANDALONE")
+            {
+                List<string> actual = RunStandalone();
+                actual.Insert(0, "STANDALONE");
+                Compare(actual, expected, ref pos, "standalone");
             }
             else if (line.StartsWith("END ", StringComparison.Ordinal))
             {
