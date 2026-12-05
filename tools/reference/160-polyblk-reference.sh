@@ -7,7 +7,7 @@ source tools/reference/lib.sh
 
 mkdir -p ci-logs "$RUNNER_TEMP/polyblk-reference"
 {
-  tests/native/polyblk/build.sh "$RUNNER_TEMP/polyblk-reference/polyblk-expected.txt" 2500
+  bash tests/native/polyblk/build.sh "$RUNNER_TEMP/polyblk-reference/polyblk-expected.txt" 2500
   wc -l "$RUNNER_TEMP/polyblk-reference/polyblk-expected.txt"
 } 2>&1 | tee ci-logs/polyblk-reference.log
 
