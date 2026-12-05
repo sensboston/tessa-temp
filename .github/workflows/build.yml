@@ -93,6 +93,25 @@ jobs:
           grep -Fqi "quick" "$output" || { echo "FAIL: expected word 'quick' was not recognized" >&2; exit 1; }
           echo "PASS: native OCR recognized 'quick' on pages/phototest.tif"
 
+      - name: Build list reference
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p ci-logs
+          {
+            git clone --depth 1 --branch 5.5.5 https://github.com/tesseract-ocr/tesseract "$RUNNER_TEMP/tesseract"
+            test "$(git -C "$RUNNER_TEMP/tesseract" rev-parse HEAD)" = 4292f6890aa86ef64eba32090358f40f69dd6d28
+            mkdir -p "$RUNNER_TEMP/tess-generated/tesseract"
+            sed -e 's/@GENERIC_MAJOR_VERSION@/5/g' -e 's/@GENERIC_MINOR_VERSION@/5/g' \
+                -e 's/@GENERIC_MICRO_VERSION@/5/g' -e 's/@PACKAGE_VERSION@/5.5.5/g' \
+                "$RUNNER_TEMP/tesseract/include/tesseract/version.h.in" > "$RUNNER_TEMP/tess-generated/tesseract/version.h"
+            g++ -DNDEBUG -O2 -std=c++17 -I "$RUNNER_TEMP/tess-generated" \
+                -I "$RUNNER_TEMP/tesseract/src/ccutil" -I "$RUNNER_TEMP/tesseract/include" \
+                tests/native/lists/harness.cpp "$RUNNER_TEMP/tesseract/src/ccutil/errcode.cpp" \
+                -o "$RUNNER_TEMP/lists-harness"
+            "$RUNNER_TEMP/lists-harness" "$RUNNER_TEMP/lists-expected.txt"
+          } 2>&1 | tee ci-logs/lists-reference.log
+
       - name: Report reference failure to PR
         if: failure() && github.event_name == 'pull_request'
         shell: bash
@@ -102,7 +121,7 @@ jobs:
           mkdir -p ci-logs
           {
             echo "### Reference CI failure (commit ${GITHUB_SHA::8})"
-            for f in ci-logs/fetch-data.log ci-logs/native-reference.log ci-logs/native-ocr.log ci-logs/native-ocr-stderr.log; do
+            for f in ci-logs/fetch-data.log ci-logs/native-reference.log ci-logs/lists-reference.log ci-logs/native-ocr.log ci-logs/native-ocr-stderr.log; do
               [ -f "$f" ] || continue
               echo
               echo "#### $f"
@@ -130,6 +149,12 @@ jobs:
           } > ci-logs/reference-success.md
           gh pr comment ${{ github.event.pull_request.number }} --repo ${{ github.repository }} --body-file ci-logs/reference-success.md
 
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lists-reference
+          path: ${{ runner.temp }}/lists-expected.txt
+          if-no-files-found: error
+          retention-days: 1
       - uses: actions/upload-artifact@v4
         with:
           name: stdalgo-reference
@@ -184,6 +209,11 @@ jobs:
           name: stdalgo-reference
           path: stdalgo-reference
 
+      - uses: actions/download-artifact@v4
+        with:
+          name: lists-reference
+          path: lists-reference
+
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: |
@@ -201,6 +231,7 @@ jobs:
         shell: bash
         env:
           TESS_STDALGO_EXPECTED: ${{ github.workspace }}/stdalgo-reference/stdalgo-expected.txt
+          TESS_LISTS_EXPECTED: ${{ github.workspace }}/lists-reference/lists-expected.txt
           TESS_ORACLE_DIR: ${{ github.workspace }}/artifacts/oracle
           TESS_CORPUS_DIR: ${{ github.workspace }}/artifacts/corpus
         run: |
