@@ -12,11 +12,15 @@
 // library is built with -DNDEBUG (see tools/reference/360-pdf-reference.sh), so the streams are compressed and
 // DEBUG_PDF is off, as in the managed port.
 //
+// A variant whose image cannot be encoded (Leptonica rejects it, for example "max asperity > 50") returns false from
+// AddImage, as upstream does. The renderer still writes the document (AddImage does not stop it, see renderer.cpp),
+// so the harness keeps that PDF and records the result of BeginDocument, every AddImage and EndDocument as ok or fail.
+//
 // Usage: pdf-harness <tessdata-root> <cases.tsv> <image-dir> <output-dir>
 // Writes <output-dir>/pdf/<case>_<variant>.pdf and <output-dir>/pdf-expected.txt, one row per PDF:
 //   HARNESS	pdf	1
 //   VERSION	<version>
-//   CASE	<case>	<variant>	<file relative to output-dir>	<bytes>
+//   CASE	<case>	<variant>	<file relative to output-dir>	<bytes>	<ok or fail>
 //   DONE	<count>
 #include <cstdio>
 #include <filesystem>
@@ -75,9 +79,10 @@ bool ReadCases(const std::string &path, std::vector<Case> &cases) {
     return true;
 }
 
-// Renders one case with one variant into <pdf_dir>/<case>_<variant>.pdf. Returns false when a step fails.
+// Renders one case with one variant into <pdf_dir>/<case>_<variant>.pdf. ok receives the result of the renderer calls
+// (false when an image could not be encoded). Returns false when no PDF was written.
 bool RenderVariant(const Case &c, const Variant &v, const std::string &models, const std::string &image_dir,
-                   const std::string &nodata_dir, const std::string &pdf_dir, std::string &file, long &bytes) {
+                   const std::string &nodata_dir, const std::string &pdf_dir, std::string &file, long &bytes, bool &ok) {
     std::string datapath = models + "/tessdata_" + c.quality;
     std::vector<std::string> vars = {"dotproduct", "ocr_devanagari_split_strategy", "pageseg_devanagari_split_strategy"};
     std::vector<std::string> vals = {"generic", "0", "0"};
@@ -94,7 +99,7 @@ bool RenderVariant(const Case &c, const Variant &v, const std::string &models, c
     }
     api.SetImage(pix);
     std::string outbase = pdf_dir + "/" + c.id + "_" + v.name;
-    bool ok = false;
+    ok = false;
     {
         tesseract::TessPDFRenderer renderer(outbase.c_str(), nodata_dir.c_str(), v.textonly);
         ok = renderer.BeginDocument("Tesseract PDF reference");
@@ -107,7 +112,7 @@ bool RenderVariant(const Case &c, const Variant &v, const std::string &models, c
     pixDestroy(&pix);
     file = c.id + "_" + v.name + ".pdf";
     std::ifstream check(outbase + ".pdf", std::ios::binary | std::ios::ate);
-    if (!ok || !check) {
+    if (!check) {
         return false;
     }
     bytes = static_cast<long>(check.tellg());
@@ -158,11 +163,13 @@ int main(int argc, char **argv) {
         for (const Variant &v : variants) {
             std::string file;
             long bytes = 0;
-            if (!RenderVariant(c, v, models, image_dir, nodata_dir, pdf_dir, file, bytes)) {
+            bool ok = false;
+            if (!RenderVariant(c, v, models, image_dir, nodata_dir, pdf_dir, file, bytes, ok)) {
                 std::cerr << "FAIL: " << c.id << "/" << v.name << "\n";
                 return 1;
             }
-            expected << "CASE\t" << c.id << "\t" << v.name << "\tpdf/" << file << "\t" << bytes << "\n";
+            expected << "CASE\t" << c.id << "\t" << v.name << "\tpdf/" << file << "\t" << bytes << "\t"
+                     << (ok ? "ok" : "fail") << "\n";
             ++count;
         }
     }

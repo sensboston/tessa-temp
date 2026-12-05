@@ -43,12 +43,14 @@ public sealed class PdfReferenceTests
         internal string Image = string.Empty;
     }
 
-    // One CASE row of pdf-expected.txt: the case, the variant and the file of the native PDF (relative to the reference).
+    // One CASE row of pdf-expected.txt: the case, the variant, the file of the native PDF (relative to the reference)
+    // and the native result of the renderer calls (true when every call returned true).
     private sealed class ExpectedRow
     {
         internal string Case = string.Empty;
         internal string Variant = string.Empty;
         internal string File = string.Empty;
+        internal bool Ok;
     }
 
     private static readonly List<KeyValuePair<string, string>> Variables = new List<KeyValuePair<string, string>>
@@ -113,8 +115,8 @@ public sealed class PdfReferenceTests
             string[] f = line.Split('\t');
             if (f[0] == "CASE")
             {
-                Assert.True(f.Length >= 5, "Bad CASE row: " + line);
-                rows.Add(new ExpectedRow { Case = f[1], Variant = f[2], File = f[3] });
+                Assert.True(f.Length >= 6, "Bad CASE row: " + line);
+                rows.Add(new ExpectedRow { Case = f[1], Variant = f[2], File = f[3], Ok = f[5] == "ok" });
             }
             else if (f[0] == "DONE")
             {
@@ -144,9 +146,10 @@ public sealed class PdfReferenceTests
         return rowsByRun;
     }
 
-    // Renders one case with the managed API and returns the PDF bytes.
+    // Renders one case with the managed API and returns the PDF bytes. ok receives the result of the renderer calls,
+    // combined as the harness combines them.
     private static byte[] RenderManaged(CaseRow c, string variant, string corpus, string reference,
-                                        Dictionary<string, List<string>> rowsByRun, bool standIn)
+                                        Dictionary<string, List<string>> rowsByRun, bool standIn, out bool ok)
     {
         string datapath = Path.Combine(corpus, "models", "tessdata_" + c.Quality);
         bool textonly = variant == "text";
@@ -177,12 +180,12 @@ public sealed class PdfReferenceTests
         api.SetImage(pix);
 
         using var renderer = new TessPDFRenderer(nodata, textonly);
-        renderer.BeginDocument("Tesseract PDF reference");
+        ok = renderer.BeginDocument("Tesseract PDF reference");
         for (int i = 0; i < images; ++i)
         {
-            renderer.AddImage(api);
+            ok = renderer.AddImage(api) && ok;
         }
-        renderer.EndDocument();
+        ok = renderer.EndDocument() && ok;
         byte[]? bytes = renderer.GetOutputBytes();
         Assert.NotNull(bytes);
         return bytes!;
@@ -202,18 +205,28 @@ public sealed class PdfReferenceTests
 
         var failures = new List<string>();
         int compared = 0;
+        int failedNative = 0;
         foreach (ExpectedRow row in expected)
         {
             Assert.True(casesById.TryGetValue(row.Case, out CaseRow? c), "The reference has no case " + row.Case);
             byte[] nativeBytes = File.ReadAllBytes(Path.Combine(reference, row.File));
-            byte[] managedBytes = RenderManaged(c!, row.Variant, corpus, reference, rowsByRun, standIn);
+            byte[] managedBytes = RenderManaged(c!, row.Variant, corpus, reference, rowsByRun, standIn, out bool ok);
             foreach (string problem in PdfStructure.Compare(nativeBytes, managedBytes))
             {
                 failures.Add(row.Case + "/" + row.Variant + ": " + problem);
             }
+            if (ok != row.Ok)
+            {
+                failures.Add(row.Case + "/" + row.Variant + ": the renderer calls return " + ok + ", native " + row.Ok);
+            }
+            if (!row.Ok)
+            {
+                ++failedNative;
+            }
             ++compared;
         }
-        output.WriteLine("compared " + compared + " PDFs with the native reference");
+        output.WriteLine("compared " + compared + " PDFs with the native reference; " + failedNative +
+                         " of them with an image the renderer rejects (AddImage false on both sides)");
         Assert.True(failures.Count == 0,
                     string.Join("\n", failures.Take(20)) + (failures.Count > 20 ? "\n... " + failures.Count + " in all" : string.Empty));
     }
