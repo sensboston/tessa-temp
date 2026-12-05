@@ -1,5 +1,4 @@
-// Partial differential reference: exercises one iterator on one list at a time.
-// This does not yet cover the multi-list and sorting scenarios required by M0.6.
+// Differential reference for the upstream list templates in Tesseract 5.5.5.
 #include "lsterr.h"
 #include "serialis.h"
 #include <algorithm>
@@ -126,10 +125,18 @@ static void run_scenario(std::ostream &out, int scenario) {
           cons_items.push_back(item);
         }
         switch (choice) {
-          case 0: it.add_after_then_move(item); break;
-          case 1: it.add_before_then_move(item); break;
-          case 2: it.add_after_stay_put(item); break;
-          default: it.add_before_stay_put(item); break;
+          case 0:
+            it.add_after_then_move(item);
+            break;
+          case 1:
+            it.add_before_then_move(item);
+            break;
+          case 2:
+            it.add_after_stay_put(item);
+            break;
+          default:
+            it.add_before_stay_put(item);
+            break;
         }
       } else if (choice == 4) {
         it.forward();
@@ -220,10 +227,14 @@ static void run_scenario(std::ostream &out, int scenario) {
           out << found->second;
         }
       };
-      out << '|'; emit(it.prev);
-      out << ','; emit(it.current);
-      out << ','; emit(it.next);
-      out << ','; emit(it.cycle_pt);
+      out << '|';
+      emit(it.prev);
+      out << ',';
+      emit(it.current);
+      out << ',';
+      emit(it.next);
+      out << ',';
+      emit(it.cycle_pt);
       out << '|' << it.ex_current_was_last << it.ex_current_was_cycle_pt << it.started_cycling;
       out << '|' << it.at_first() << it.at_last() << it.cycled_list() << it.current_extracted() << '|';
       if (result < 0) {
@@ -299,10 +310,14 @@ static void run_multi(std::ostream &out, int scenario) {
         }
       };
       for (auto *it : its) {
-        out << '|'; emit(it->prev);
-        out << ','; emit(it->current);
-        out << ','; emit(it->next);
-        out << ','; emit(it->cycle_pt);
+        out << '|';
+        emit(it->prev);
+        out << ',';
+        emit(it->current);
+        out << ',';
+        emit(it->next);
+        out << ',';
+        emit(it->cycle_pt);
         out << ':' << it->ex_current_was_last << it->ex_current_was_cycle_pt << it->started_cycling;
         out << ':' << it->at_first() << it->at_last() << it->cycled_list() << it->current_extracted();
       }
@@ -318,24 +333,40 @@ static void run_multi(std::ostream &out, int scenario) {
         snapshot("add");
       }
     }
-    first.set_to_list(&lists[0]); snapshot("reset0");
-    second.set_to_list(&lists[1]); snapshot("reset1");
-    third.set_to_list(&lists[2]); snapshot("reset2");
-    first.move_to_last(); snapshot("last0");
-    first.exchange(&second); snapshot("exchange_cross");
-    first.set_to_list(&lists[0]); snapshot("reset0");
-    second.set_to_list(&lists[0]); snapshot("reset1");
-    second.move_to_last(); snapshot("last1");
-    first.exchange(&second); snapshot("exchange_ends");
-    first.set_to_list(&lists[0]); snapshot("reset0");
-    second.set_to_list(&lists[0]); snapshot("reset1");
-    second.forward(); snapshot("forward1");
-    first.exchange(&second); snapshot("exchange_adjacent");
-    first.set_to_list(&lists[0]); snapshot("reset0");
-    second.set_to_list(&lists[0]); snapshot("reset1");
+    first.set_to_list(&lists[0]);
+    snapshot("reset0");
+    second.set_to_list(&lists[1]);
+    snapshot("reset1");
+    third.set_to_list(&lists[2]);
+    snapshot("reset2");
+    first.move_to_last();
+    snapshot("last0");
+    first.exchange(&second);
+    snapshot("exchange_cross");
+    first.set_to_list(&lists[0]);
+    snapshot("reset0");
+    second.set_to_list(&lists[0]);
+    snapshot("reset1");
+    second.move_to_last();
+    snapshot("last1");
+    first.exchange(&second);
+    snapshot("exchange_ends");
+    first.set_to_list(&lists[0]);
+    snapshot("reset0");
+    second.set_to_list(&lists[0]);
+    snapshot("reset1");
+    second.forward();
+    snapshot("forward1");
+    first.exchange(&second);
+    snapshot("exchange_adjacent");
+    first.set_to_list(&lists[0]);
+    snapshot("reset0");
+    second.set_to_list(&lists[0]);
+    snapshot("reset1");
     if (scenario % 5 == 0 && sizes[0] + sizes[1] + sizes[2] >= 5) {
       if (scenario % 2 == 0) {
-        first.move_to_last(); snapshot("last0");
+        first.move_to_last();
+        snapshot("last0");
       }
       Item *item = first.extract();
       if constexpr (!Trait::cons) {
@@ -343,44 +374,88 @@ static void run_multi(std::ostream &out, int scenario) {
       }
       snapshot("extract0");
     }
-    first.add_list_before(&lists[2]); snapshot("before2");
-    third.set_to_list(&lists[2]); snapshot("reset2");
-    first.add_list_after(&lists[1]); snapshot("after1");
-    first.set_to_list(&lists[0]); snapshot("reset0");
-    second.set_to_list(&lists[0]); snapshot("reset1");
-    second.forward(); snapshot("forward1");
-    second.forward(); snapshot("forward1");
-    first.exchange(&second); snapshot("exchange_nonadjacent");
-    first.set_to_list(&lists[0]); snapshot("reset0");
-    first.mark_cycle_pt(); snapshot("mark0");
+    first.add_list_before(&lists[2]);
+    snapshot("before2");
+    third.set_to_list(&lists[2]);
+    snapshot("reset2");
+    first.add_list_after(&lists[1]);
+    snapshot("after1");
+    first.set_to_list(&lists[0]);
+    snapshot("reset0");
+    second.set_to_list(&lists[0]);
+    snapshot("reset1");
+    second.forward();
+    snapshot("forward1");
+    second.forward();
+    snapshot("forward1");
+    first.exchange(&second);
+    snapshot("exchange_nonadjacent");
+    first.set_to_list(&lists[0]);
+    snapshot("reset0");
+    first.mark_cycle_pt();
+    snapshot("mark0");
     while (!first.cycled_list()) {
-      first.forward(); snapshot("forward0");
+      first.forward();
+      snapshot("forward0");
     }
     for (int i = 0; i < 12; ++i) {
-      first.forward(); snapshot("forward0");
+      first.forward();
+      snapshot("forward0");
     }
-    first.set_to_list(&lists[0]); snapshot("reset0");
-    second.set_to_list(&lists[0]); snapshot("reset1");
-    second.move_to_last(); snapshot("last1");
+    first.set_to_list(&lists[0]);
+    snapshot("reset0");
+    second.set_to_list(&lists[0]);
+    snapshot("reset1");
+    second.move_to_last();
+    snapshot("last1");
     if constexpr (!std::is_same_v<Item, DoublyItem>) {
-      lists[1].assign_to_sublist(&first, &second); snapshot("sublist");
+      first.mark_cycle_pt();
+      snapshot("mark0");
+      second.mark_cycle_pt();
+      snapshot("mark1");
+      lists[1].assign_to_sublist(&first, &second);
+      snapshot("sublist");
+      first.set_to_list(&lists[0]);
+      snapshot("reset0");
+      second.set_to_list(&lists[0]);
+      snapshot("reset1");
     }
     if constexpr (Trait::cons) {
-      lists[1].sort(compare_item<Item>); snapshot("sort_source");
-      lists[0].set_subtract(compare_item<Item>, true, &lists[1], &lists[2]); snapshot("subtract");
+      lists[1].sort(compare_item<Item>);
+      snapshot("sort_source");
+      lists[0].set_subtract(compare_item<Item>, true, &lists[1], &lists[2]);
+      snapshot("subtract");
     } else if constexpr (std::is_same_v<Item, DoublyItem>) {
-      lists[1].deep_copy(&lists[0], copy_item<Item>); snapshot("deep");
+      lists[1].deep_copy(&lists[0], copy_item<Item>);
+      snapshot("deep");
     } else {
-      lists[0].deep_copy(&lists[1], copy_item<Item>); snapshot("deep");
+      lists[0].deep_copy(&lists[1], copy_item<Item>);
+      snapshot("deep");
     }
     if constexpr (!std::is_same_v<Item, DoublyItem>) {
-      first.set_to_list(&lists[0]); snapshot("reset0");
-      second.set_to_list(&lists[0]); snapshot("reset1");
-      first.forward(); snapshot("forward0");
-      second.forward(); snapshot("forward1");
-      second.forward(); snapshot("forward1");
-      second.forward(); snapshot("forward1");
-      lists[2].assign_to_sublist(&first, &second); snapshot("partial_sublist");
+      first.set_to_list(&lists[0]);
+      snapshot("reset0");
+      second.set_to_list(&lists[0]);
+      snapshot("reset1");
+      if (scenario % 2 == 0) {
+        first.move_to_last();
+        snapshot("last0");
+        second.forward();
+        snapshot("forward1");
+      } else {
+        first.forward();
+        snapshot("forward0");
+        for (int i = 0; i < 3; ++i) {
+          second.forward();
+          snapshot("forward1");
+        }
+      }
+      first.mark_cycle_pt();
+      snapshot("mark0");
+      second.mark_cycle_pt();
+      snapshot("mark1");
+      lists[2].assign_to_sublist(&first, &second);
+      snapshot("partial_sublist");
       if constexpr (Trait::cons) {
         lists[2].shallow_clear();
       } else {
@@ -389,20 +464,28 @@ static void run_multi(std::ostream &out, int scenario) {
       snapshot("clear2");
     }
     if constexpr (Trait::cons) {
-      first.set_to_list(&lists[1]); snapshot("reset0_1");
-      second.set_to_list(&lists[1]); snapshot("reset1_1");
+      first.set_to_list(&lists[1]);
+      snapshot("reset0_1");
+      second.set_to_list(&lists[1]);
+      snapshot("reset1_1");
       Item *existing = lists[1].last->next->data;
-      lists[2].add_sorted(compare_item<Item>, false, existing); snapshot("same_data_first");
-      lists[0].set_subtract(compare_item<Item>, true, &lists[1], &lists[2]); snapshot("subtract_some");
-      lists[2].add_sorted(compare_item<Item>, false, existing); snapshot("same_data_second");
-      lists[2].shallow_clear(); snapshot("clear2");
+      lists[2].add_sorted(compare_item<Item>, false, existing);
+      snapshot("same_data_first");
+      lists[0].set_subtract(compare_item<Item>, true, &lists[1], &lists[2]);
+      snapshot("subtract_some");
+      lists[2].add_sorted(compare_item<Item>, false, existing);
+      snapshot("same_data_second");
+      lists[2].shallow_clear();
+      snapshot("clear2");
     }
-    lists[2].shallow_copy(&lists[1]); snapshot("shallow");
+    lists[2].shallow_copy(&lists[1]);
+    snapshot("shallow");
     if constexpr (Trait::cons) {
       Item *existing = lists[1].last->next->data;
       bool added = lists[1].add_sorted(compare_item<Item>, true, existing);
       snapshot(added ? "duplicate_added" : "duplicate_rejected");
-      lists[0].set_subtract(compare_item<Item>, false, &lists[1], &lists[2]); snapshot("subtract_all");
+      lists[0].set_subtract(compare_item<Item>, false, &lists[1], &lists[2]);
+      snapshot("subtract_all");
     }
     // Avoid destroying the aliased nodes twice; shallow_copy shares the ring.
     lists[2].last = nullptr;
@@ -450,10 +533,14 @@ static void run_edge(std::ostream &out, int scenario, int size) {
           out << found->second;
         }
       };
-      out << '|'; emit(it.prev);
-      out << ','; emit(it.current);
-      out << ','; emit(it.next);
-      out << ','; emit(it.cycle_pt);
+      out << '|';
+      emit(it.prev);
+      out << ',';
+      emit(it.current);
+      out << ',';
+      emit(it.next);
+      out << ',';
+      emit(it.cycle_pt);
       out << '|' << it.ex_current_was_last << it.ex_current_was_cycle_pt << it.started_cycling;
       out << '|' << it.at_first() << it.at_last() << it.cycled_list() << it.current_extracted();
       out << "|-\n";
@@ -466,15 +553,18 @@ static void run_edge(std::ostream &out, int scenario, int size) {
       it.add_to_end(item);
       snapshot(15);
     }
-    it.move_to_first(); snapshot(6);
-    it.mark_cycle_pt(); snapshot(8);
+    it.move_to_first();
+    snapshot(6);
+    it.mark_cycle_pt();
+    snapshot(8);
     while (!list.empty()) {
       Item *item = it.extract();
       if constexpr (!Trait::cons) {
         detached.push_back(item);
       }
       snapshot(5);
-      it.forward(); snapshot(4);
+      it.forward();
+      snapshot(4);
     }
   }
   for (auto *item : detached) {

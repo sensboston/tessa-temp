@@ -1,4 +1,4 @@
-// Partial differential test. Multi-list, sort and copy scenarios remain to be added.
+// Differential scenarios against the upstream Tesseract 5.5.5 list templates.
 using System;
 using System.IO;
 using System.Text;
@@ -744,8 +744,16 @@ public sealed class ListDifferentialTests
         Check("last1");
         if (kind != 1)
         {
+            world.Mark(0);
+            Check("mark0");
+            world.Mark(1);
+            Check("mark1");
             world.Sublist();
             Check("sublist");
+            world.Reset(0, 0);
+            Check("reset0");
+            world.Reset(1, 0);
+            Check("reset1");
         }
         if (kind == 2)
         {
@@ -765,14 +773,27 @@ public sealed class ListDifferentialTests
             Check("reset0");
             world.Reset(1, 0);
             Check("reset1");
-            world.Forward(0);
-            Check("forward0");
-            world.Forward(1);
-            Check("forward1");
-            world.Forward(1);
-            Check("forward1");
-            world.Forward(1);
-            Check("forward1");
+            if (scenario % 2 == 0)
+            {
+                world.Last(0);
+                Check("last0");
+                world.Forward(1);
+                Check("forward1");
+            }
+            else
+            {
+                world.Forward(0);
+                Check("forward0");
+                for (int i = 0; i < 3; i++)
+                {
+                    world.Forward(1);
+                    Check("forward1");
+                }
+            }
+            world.Mark(0);
+            Check("mark0");
+            world.Mark(1);
+            Check("mark1");
             world.PartialSublist();
             Check("partial_sublist");
             world.Clear2();
@@ -811,7 +832,7 @@ public sealed class ListDifferentialTests
     }
 
     [Fact]
-    public void PartialNativeScenariosMatch()
+    public void NativeScenariosMatch()
     {
         string? path = Environment.GetEnvironmentVariable("TESS_LISTS_EXPECTED");
         if (string.IsNullOrEmpty(path))
