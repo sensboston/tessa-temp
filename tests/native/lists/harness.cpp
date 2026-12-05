@@ -424,6 +424,29 @@ static void run_multi(std::ostream &out, int scenario) {
       snapshot("reset0");
       second.set_to_list(&lists[0]);
       snapshot("reset1");
+      first.add_list_after(&lists[1]);
+      snapshot("after_empty0");
+      second.set_to_list(&lists[1]);
+      snapshot("reset1_1");
+      second.add_list_before(&lists[0]);
+      snapshot("before_empty1");
+      first.set_to_list(&lists[0]);
+      snapshot("reset0");
+      second.set_to_list(&lists[0]);
+      snapshot("reset1");
+    } else {
+      third.add_list_after(&lists[0]);
+      snapshot("after_empty2");
+      second.set_to_list(&lists[0]);
+      snapshot("reset1");
+      second.add_list_before(&lists[2]);
+      snapshot("before_empty0");
+      first.set_to_list(&lists[0]);
+      snapshot("reset0");
+      second.set_to_list(&lists[0]);
+      snapshot("reset1");
+      third.set_to_list(&lists[2]);
+      snapshot("reset2");
     }
     if constexpr (Trait::cons) {
       lists[1].sort(compare_item<Item>);

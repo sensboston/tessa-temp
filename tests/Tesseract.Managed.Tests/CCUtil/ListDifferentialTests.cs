@@ -758,6 +758,31 @@ public sealed class ListDifferentialTests
             Check("reset0");
             world.Reset(1, 0);
             Check("reset1");
+            world.AddAfter(0, 1);
+            Check("after_empty0");
+            world.Reset(1, 1);
+            Check("reset1_1");
+            world.AddBefore(1, 0);
+            Check("before_empty1");
+            world.Reset(0, 0);
+            Check("reset0");
+            world.Reset(1, 0);
+            Check("reset1");
+        }
+        else
+        {
+            world.AddAfter(2, 0);
+            Check("after_empty2");
+            world.Reset(1, 0);
+            Check("reset1");
+            world.AddBefore(1, 2);
+            Check("before_empty0");
+            world.Reset(0, 0);
+            Check("reset0");
+            world.Reset(1, 0);
+            Check("reset1");
+            world.Reset(2, 2);
+            Check("reset2");
         }
         if (kind == 2)
         {
