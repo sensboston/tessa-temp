@@ -313,7 +313,7 @@ internal class AlignedBlob : BlobGrid
         }
         else
         {
-            xmax += p.r_align_tolerance / 2;
+            xmax += p.r_align_tolerance;
             xmin -= p.min_gutter;
         }
         GridSearch<BLOBNBOX> vsearch = new GridSearch<BLOBNBOX>(this);
