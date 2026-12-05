@@ -3,26 +3,41 @@
 //
 // Not ported: the other public enums of publictypes.h that no ported file uses yet.
 
-namespace Tesseract.CCMain;
+namespace Tesseract;
 
-// publictypes.h: PageSegMode.
-internal enum PageSegMode
+/// <summary>Page segmentation modes (publictypes.h: PageSegMode).</summary>
+public enum PageSegMode
 {
-    PSM_OSD_ONLY = 0,                // Orientation and script detection only.
-    PSM_AUTO_OSD = 1,                // Automatic page segmentation with orientation and script detection. (OSD)
-    PSM_AUTO_ONLY = 2,               // Automatic page segmentation, but no OSD, or OCR.
-    PSM_AUTO = 3,                    // Fully automatic page segmentation, but no OSD.
-    PSM_SINGLE_COLUMN = 4,           // Assume a single column of text of variable sizes.
-    PSM_SINGLE_BLOCK_VERT_TEXT = 5,  // Assume a single uniform block of vertically aligned text.
-    PSM_SINGLE_BLOCK = 6,            // Assume a single uniform block of text. (Default.)
-    PSM_SINGLE_LINE = 7,             // Treat the image as a single text line.
-    PSM_SINGLE_WORD = 8,             // Treat the image as a single word.
-    PSM_CIRCLE_WORD = 9,             // Treat the image as a single word in a circle.
-    PSM_SINGLE_CHAR = 10,            // Treat the image as a single character.
-    PSM_SPARSE_TEXT = 11,            // Find as much text as possible in no particular order.
-    PSM_SPARSE_TEXT_OSD = 12,        // Sparse text with orientation and script det.
-    PSM_RAW_LINE = 13,               // Treat the image as a single text line, bypassing hacks that are Tesseract-specific.
-    PSM_COUNT,                       // Number of enum entries.
+    /// <summary>Orientation and script detection only.</summary>
+    PSM_OSD_ONLY = 0,
+    /// <summary>Automatic page segmentation with orientation and script detection. (OSD)</summary>
+    PSM_AUTO_OSD = 1,
+    /// <summary>Automatic page segmentation, but no OSD, or OCR.</summary>
+    PSM_AUTO_ONLY = 2,
+    /// <summary>Fully automatic page segmentation, but no OSD.</summary>
+    PSM_AUTO = 3,
+    /// <summary>Assume a single column of text of variable sizes.</summary>
+    PSM_SINGLE_COLUMN = 4,
+    /// <summary>Assume a single uniform block of vertically aligned text.</summary>
+    PSM_SINGLE_BLOCK_VERT_TEXT = 5,
+    /// <summary>Assume a single uniform block of text. (Default.)</summary>
+    PSM_SINGLE_BLOCK = 6,
+    /// <summary>Treat the image as a single text line.</summary>
+    PSM_SINGLE_LINE = 7,
+    /// <summary>Treat the image as a single word.</summary>
+    PSM_SINGLE_WORD = 8,
+    /// <summary>Treat the image as a single word in a circle.</summary>
+    PSM_CIRCLE_WORD = 9,
+    /// <summary>Treat the image as a single character.</summary>
+    PSM_SINGLE_CHAR = 10,
+    /// <summary>Find as much text as possible in no particular order.</summary>
+    PSM_SPARSE_TEXT = 11,
+    /// <summary>Sparse text with orientation and script det.</summary>
+    PSM_SPARSE_TEXT_OSD = 12,
+    /// <summary>Treat the image as a single text line, bypassing hacks that are Tesseract-specific.</summary>
+    PSM_RAW_LINE = 13,
+    /// <summary>Number of enum entries.</summary>
+    PSM_COUNT,
 }
 
 // publictypes.h: the PSM_* inline functions.
