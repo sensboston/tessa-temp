@@ -328,6 +328,65 @@ public sealed class RecodeBeamTests
         return path;
     }
 
+    // A warm search makes no allocations per time step: the nodes, the dawg vectors, the heaps and the beams
+    // are reused (the second decode of the same outputs allocates a few bytes at most, not per step).
+    [Fact]
+    public void WarmDecodeDoesNotAllocatePerTimeStep()
+    {
+        Fixture f = Fixture.FromUnicharset(Path.Combine(AppContext.BaseDirectory, "eng.unicharset"));
+        var transcription = new List<int>();
+        for (int i = (int)SpecialUnicharCodes.SPECIAL_UNICHAR_CODES_COUNT; i < 100; ++i)
+        {
+            transcription.Add(i);
+        }
+        Generic2DArray<float> outputs = f.GenerateRandomPaddedOutputs(transcription, kPadding);
+        var search = new RecodeBeamSearch(f.Recoder, f.EncodedNullChar, false, null);
+        for (int i = 0; i < 3; ++i)
+        {
+            search.Decode(outputs, 3.5, -0.125, -25.0, null);
+        }
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        search.Decode(outputs, 3.5, -0.125, -25.0, null);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        output.WriteLine("Allocated by a warm decode of " + outputs.Dim1 + " time steps: " + allocated + " bytes");
+        Assert.True(allocated < 1024, "A warm decode of " + outputs.Dim1 + " time steps allocated " + allocated + " bytes");
+    }
+
+    // The same with the dictionary of a model (the real dawgs of the LSTM dictionary).
+    [Fact]
+    public void WarmDecodeWithDictionaryDoesNotAllocatePerTimeStep()
+    {
+        string? model = CorpusModel("fast", "eng", output);
+        if (model == null)
+        {
+            return;
+        }
+        var manager = new TessdataManager();
+        Assert.True(manager.Init(model));
+        var recognizer = new LSTMRecognizer();
+        Assert.True(recognizer.Load(new ParamsVectors(), "eng", manager));
+        Assert.NotNull(recognizer.GetDict());
+        var f = new Fixture { Unicharset = recognizer.GetUnicharset(), Recoder = recognizer.GetRecoder() };
+        f.EncodedNullChar = recognizer.NullChar;
+        var transcription = new List<int>();
+        for (int i = (int)SpecialUnicharCodes.SPECIAL_UNICHAR_CODES_COUNT; i < 100; ++i)
+        {
+            transcription.Add(i);
+        }
+        Generic2DArray<float> outputs = f.GenerateRandomPaddedOutputs(transcription, kPadding);
+        var search = new RecodeBeamSearch(f.Recoder, f.EncodedNullChar, false, recognizer.GetDict());
+        for (int i = 0; i < 3; ++i)
+        {
+            search.Decode(outputs, 2.25, -0.085, -25.0 / 7.0, recognizer.GetUnicharset());
+        }
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        search.Decode(outputs, 2.25, -0.085, -25.0 / 7.0, recognizer.GetUnicharset());
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        output.WriteLine("Allocated by a warm decode with the dictionary of " + outputs.Dim1 + " time steps: " + allocated +
+                         " bytes");
+        Assert.True(allocated < 1024, "A warm decode of " + outputs.Dim1 + " time steps allocated " + allocated + " bytes");
+    }
+
     // DoesEnglish with the test unicharset and the pass-through recoder (no corpus needed).
     [Fact]
     public void DoesEnglishWithPassThroughRecoder()
