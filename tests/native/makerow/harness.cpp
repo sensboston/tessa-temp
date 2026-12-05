@@ -17,14 +17,17 @@
 //                                (StageReached), so that the state before the stage can be dumped;
 //   BaselineDetect (constructor) runs the real one when g_real is set (the real BaselineDetect is
 //                                ported, see BaselineDetectDifferentialTests), else stops the run;
-//   Textord::make_old_baselines  always stops the run (oldbasel.cpp, milestone M3.9).
+//   Textord::make_old_baselines  runs for real (oldbasel.cpp, milestone M3.9; the wrapper passes through);
+//   compute_fixed_pitch          always stops the run (topitch.cpp, milestone M3.11), which is where the
+//                                real TextordPage goes on after BaselineDetect for the PSMs that make words.
 //
 // For every image (the synthetic pages first, then the corpus pages) the harness runs:
 //   tp_*   the real TextordPage up to make_rows / make_single_row (dump of the blocks as they are
 //          before the stage), then the real make_rows or make_single_row on those blocks (dump of the
 //          rows, blobs and block fields afterwards); several page segmentation modes and block sets;
-//   full_* the real TextordPage with make_rows and BaselineDetect passed through, up to the stop at
-//          make_old_baselines (the first block with splines enabled; PSM_RAW_LINE is not used here);
+//   full_* the real TextordPage with make_rows, BaselineDetect (with make_old_baselines) and the rest of
+//          the stages that are ported passed through, up to the stop at compute_fixed_pitch (the PSMs
+//          that make a single word run to the end: stage "none");
 //   st_*   make_initial_textrows, compute_page_skew and the stages of cleanup_rows_making one by one
 //          (fit_parallel_rows, delete_non_dropout_rows, expand_rows, the three assign_blobs_to_rows
 //          passes), a dump after each;
@@ -35,7 +38,7 @@
 //          pre_associate_blobs, Textord::make_spline_rows with textord_old_baselines false,
 //          Textord::compute_row_xheight, Textord::compute_block_xheight) after make_rows, with the
 //          default parameters and with four other parameter sets, and make_spline_rows with
-//          textord_old_baselines true (stopped at make_old_baselines).
+//          textord_old_baselines true (make_old_baselines runs for real).
 // After the images: random synthetic configurations (rows of boxes, blocks of rows, statistics) for
 // compute_height_modes, compute_xheight_from_modes, segment_baseline, linear_spline_baseline,
 // make_baseline_spline, fill_heights, compute_row_descdrop, correct_row_xheight, mark_repeated_chars,
@@ -132,9 +135,17 @@ void __wrap__ZN9tesseract14BaselineDetectC1EiRKNS_6FCOORDEPNS_13TO_BLOCK_LISTE(
   }
   throw StageReached{"BaselineDetect"};
 }
-void __wrap__ZN9tesseract7Textord18make_old_baselinesEPNS_8TO_BLOCKEf(tesseract::Textord *,
-                                                                      tesseract::TO_BLOCK *, float) {
-  throw StageReached{"make_old_baselines"};
+void __wrap__ZN9tesseract19compute_fixed_pitchENS_6ICOORDEPNS_13TO_BLOCK_LISTEfb(tesseract::ICOORD,
+                                                                                 tesseract::TO_BLOCK_LIST *,
+                                                                                 float, bool) {
+  throw StageReached{"compute_fixed_pitch"};
+}
+void __real__ZN9tesseract7Textord18make_old_baselinesEPNS_8TO_BLOCKEf(tesseract::Textord *,
+                                                                      tesseract::TO_BLOCK *, float);
+void __wrap__ZN9tesseract7Textord18make_old_baselinesEPNS_8TO_BLOCKEf(tesseract::Textord *tx,
+                                                                      tesseract::TO_BLOCK *block,
+                                                                      float gradient) {
+  __real__ZN9tesseract7Textord18make_old_baselinesEPNS_8TO_BLOCKEf(tx, block, gradient);
 }
 }
 
@@ -667,7 +678,7 @@ struct Prep {
 };
 
 // The real TextordPage with the stages of makerow either stopping the run (pass_real false) or
-// running (pass_real true, the run stops at make_old_baselines). A prefilled set of blocks (kind not 0
+// running (pass_real true, the run stops at compute_fixed_pitch). A prefilled set of blocks (kind not 0
 // and not 1) runs find_components first, like the auto page segmentation does before.
 Prep *prepare(const Pages &pg, int kind, PageSegMode psm, bool pass_real, bool use_grey = false,
               bool half = false) {
@@ -847,7 +858,7 @@ void run_noise(std::ostream &out, const std::string &name, const Pages &pg) {
 
 // What BaselineDetect does to the rows of a block after make_rows. mode 0: the splines
 // (textord_old_baselines is set by the caller), mode 1: fake splines from the row lines, mode 2:
-// make_spline_rows that stops at make_old_baselines.
+// make_spline_rows (which runs make_old_baselines).
 void run_baseline(std::ostream &out, const std::string &name, const Pages &pg, int kind, int mode,
                   bool heavy, const std::vector<Setting> &settings) {
   Prep *p = prepare(pg, kind, kind == 0 ? PSM_SINGLE_BLOCK : PSM_AUTO, false);

@@ -19,9 +19,8 @@
 // its first 12 and last 4 lines, the hash covers all of them). The scenario code is mirrored from
 // the harness: keep both files in step.
 //
-// The scenarios with textord_old_baselines true (names ending in "_o1") need textord/oldbasel, which
-// is a separate port: while Makerow has no make_old_baselines the port throws NotImplementedException
-// there and the section is skipped (the number of skipped sections is written to the test output).
+// The scenarios with textord_old_baselines true (names ending in "_o1") run the ported
+// make_old_baselines (textord/oldbasel) like the others.
 //
 // TESS_BASELINEDETECT_EXPECTED names the harness output, TESS_BASELINEDETECT_REFERENCE the directory
 // with the states. In CI a missing reference is a failure; locally the test is skipped.
@@ -1125,12 +1124,7 @@ public sealed class BaselineDetectDifferentialTests
         Emit(os, "d_adj", l);
     }
 
-    private sealed class SkipOldBaselines : Exception
-    {
-    }
-
-    // Runs one scenario on the port and returns its sections; throws SkipOldBaselines when the port has
-    // no make_old_baselines yet.
+    // Runs one scenario on the port and returns its sections.
     private static List<string> RunScenario(Scn s, List<SBlock> state, ICOORD pageTr, FCOORD skew, bool emptyRow,
                                             Rng g)
     {
@@ -1146,31 +1140,24 @@ public sealed class BaselineDetectDifferentialTests
         FCOORD otherSkew = new FCOORD(0.9998f, 0.02f);
         FCOORD used = s.Kind == 4 ? otherSkew : skew;
         BaselineDetect bd = new BaselineDetect(0, used, blocks, e.Params.GlobalParams);
-        try
+        switch (s.Kind)
         {
-            switch (s.Kind)
-            {
-                case 0:
-                    break;
-                case 1:
+            case 0:
+                break;
+            case 1:
+                bd.ComputeStraightBaselines(s.UseBoxBottoms);
+                break;
+            case 2:
+            case 4:
+                bd.ComputeStraightBaselines(s.UseBoxBottoms);
+                bd.ComputeBaselineSplinesAndXheights(pageTr, s.EnableSplines, s.RemoveNoise, false, e.Tx);
+                break;
+            default:
+                if (s.Direct == 3 || s.Direct == 4)
+                {
                     bd.ComputeStraightBaselines(s.UseBoxBottoms);
-                    break;
-                case 2:
-                case 4:
-                    bd.ComputeStraightBaselines(s.UseBoxBottoms);
-                    bd.ComputeBaselineSplinesAndXheights(pageTr, s.EnableSplines, s.RemoveNoise, false, e.Tx);
-                    break;
-                default:
-                    if (s.Direct == 3 || s.Direct == 4)
-                    {
-                        bd.ComputeStraightBaselines(s.UseBoxBottoms);
-                    }
-                    break;
-            }
-        }
-        catch (NotImplementedException ex) when (s.OldBaselines && ex.Message.Contains("oldbasel", StringComparison.Ordinal))
-        {
-            throw new SkipOldBaselines();
+                }
+                break;
         }
         if (s.Kind == 3)
         {
@@ -1223,19 +1210,6 @@ public sealed class BaselineDetectDifferentialTests
         }
     }
 
-    // Skips the sections of the reference that start at pos and end before the line that starts with
-    // "S " followed by a name that is not one of the scenario's sections: here simply one section.
-    private static void SkipSection(string[] expected, ref int pos, string what)
-    {
-        Assert.True(pos < expected.Length && expected[pos].StartsWith("S ", StringComparison.Ordinal),
-                    $"{what}: no section at file line {pos + 1}.");
-        string[] t = expected[pos].Split(' ');
-        int count = PI(t[2]);
-        pos += 1 + (count <= 40 ? count : 16);
-    }
-
-    private static int skipped;
-
     private static void RunConfig(string states, string key, string cfg, int configIndex, ulong seed, int imageWidth,
                                   int imageHeight, string[] expected, ref int pos, ref long lines)
     {
@@ -1262,17 +1236,7 @@ public sealed class BaselineDetectDifferentialTests
         {
             Rng g = MakeRng(seed, configIndex, idx++);
             string what = name + " " + s.Name;
-            List<string> actual;
-            try
-            {
-                actual = RunScenario(s, state, pageTr, skew, emptyRow, g);
-            }
-            catch (SkipOldBaselines)
-            {
-                SkipSection(expected, ref pos, what);
-                ++skipped;
-                continue;
-            }
+            List<string> actual = RunScenario(s, state, pageTr, skew, emptyRow, g);
             lines += actual.Count;
             Compare(actual, expected, ref pos, what);
         }
@@ -1290,7 +1254,6 @@ public sealed class BaselineDetectDifferentialTests
         }
         Assert.True(File.Exists(expectedPath), $"Missing baselinedetect reference: {expectedPath}");
         full = Env("TESS_BASELINEDETECT_FULL") != null;
-        skipped = 0;
         string states = Path.Combine(reference, "states");
 
         string[] expected = File.ReadAllLines(expectedPath);
@@ -1343,6 +1306,6 @@ public sealed class BaselineDetectDifferentialTests
             // 11 synthetic pages, 7 pages and 8 blocks of the corpus, thresholding method 0.
             Assert.Equal(26, images);
         }
-        output.WriteLine($"images {images}, configurations {configs}, result lines {lines}, skipped sections (old baselines) {skipped}");
+        output.WriteLine($"images {images}, configurations {configs}, result lines {lines}");
     }
 }

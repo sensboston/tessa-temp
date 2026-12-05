@@ -187,11 +187,11 @@ public sealed class TordMainTests
     }
 
     [Theory]
-    [InlineData(5, "oldbasel")]
-    [InlineData(6, "oldbasel")]
-    [InlineData(7, "oldbasel")]
-    [InlineData(8, "oldbasel")]
-    [InlineData(10, "oldbasel")]
+    [InlineData(5, "compute_fixed_pitch")]
+    [InlineData(6, "compute_fixed_pitch")]
+    [InlineData(7, "compute_fixed_pitch")]
+    [InlineData(8, "")]
+    [InlineData(10, "")]
     [InlineData(13, "")]
     public void SegmentPageStopsAtTheFirstStageThatIsPortedLater(int psm, string stage)
     {
@@ -200,7 +200,7 @@ public sealed class TordMainTests
         BLOCK_LIST blocks = new BLOCK_LIST();
         if (stage.Length == 0)
         {
-            // PSM 13 (raw line) fits no splines, so it does not reach make_old_baselines.
+            // PSM 8, 10 and 13 make a single word (make_single_word is ported), so they reach the end.
             tess.SegmentPage(null, blocks, null, null);
         }
         else
@@ -292,7 +292,8 @@ public sealed class TordMainTests
         cleaned.Pix.GetPixel(32, 40, out uint box);
         Assert.Equal(1u, box);
         // SegmentPage replaces its image by the cleaned one.
-        Assert.Throws<NotImplementedException>(() => tess.SegmentPage(null, new BLOCK_LIST(), null, null));
+        // (PSM 9 makes a single word, a stage that is ported, so the page layout runs to its end.)
+        tess.SegmentPage(null, new BLOCK_LIST(), null, null);
         Assert.NotSame(before, tess.pix_binary_);
     }
 
@@ -312,7 +313,7 @@ public sealed class TordMainTests
             BLOCK_LIST blocks = new BLOCK_LIST();
             ex = Assert.Throws<NotImplementedException>(
                 () => tess.SegmentPage(System.IO.Path.Combine(dir, "other.tif"), blocks, null, null));
-            Assert.StartsWith("oldbasel", ex.Message);
+            Assert.StartsWith("compute_fixed_pitch", ex.Message);
         }
         finally
         {
