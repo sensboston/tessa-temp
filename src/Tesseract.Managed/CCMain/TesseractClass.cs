@@ -11,9 +11,6 @@
 // - The debug images (DebugPixa, pixa_debug_, the debug PDF that Clear writes), the equation detector, the
 //   training members (train_line_page_num_, applybox members, TrainLineRecognizer) and the interactive
 //   display members (pgeditor, ScrollView): not part of the LSTM recognition path.
-// - ShiroRekhaSplitter (textord/devanagari_processing.cpp, M3.14): only its state and the NO_SPLIT behavior
-//   are here (Split returns false). A split strategy other than NO_SPLIT throws NotImplementedException
-//   naming M3.14, in PrepareForPageseg and PrepareForTessOCR, where upstream would split.
 // - The member parameters that no ported code reads: LstmParams creates all of them with the names and
 //   defaults of upstream; only the ones that ported code uses are fields.
 //
@@ -323,11 +320,16 @@ internal sealed partial class Tesseract
         // Perform shiro-rekha (top-line) splitting and replace the current image by
         // the newly split image.
         splitter_.set_orig_pix(pix_binary());
-        splitter_.set_pageseg_split_strategy(max_pageseg_strategy);
+        splitter_.set_pageseg_split_strategy((ShiroRekhaSplitter.SplitStrategy)max_pageseg_strategy);
         if (splitter_.Split(true))
         {
-            // ASSERT_HOST(splitter_.splitted_image()); the splitter never splits in this port.
-            throw new TessErrorException("Tesseract.PrepareForPageseg: ASSERT_HOST(splitter_.splitted_image()) failed.");
+            Image? splitted = splitter_.splitted_image();
+            if (splitted == null)
+            {
+                throw new TessErrorException("Tesseract.PrepareForPageseg: ASSERT_HOST(splitter_.splitted_image()) failed.");
+            }
+            pix_binary_?.Destroy();
+            pix_binary_ = splitted.Clone();
         }
     }
 
@@ -350,25 +352,32 @@ internal sealed partial class Tesseract
         }
         // Utilize the segmentation information available.
         splitter_.set_segmentation_block_list(block_list);
-        splitter_.set_ocr_split_strategy(max_ocr_strategy);
+        splitter_.set_ocr_split_strategy((ShiroRekhaSplitter.SplitStrategy)max_ocr_strategy);
         // Run the splitter for OCR
         bool split_for_ocr = splitter_.Split(false);
         // Restore pix_binary to the binarized original pix for future reference.
-        if (splitter_.orig_pix() == null)
+        Image? orig = splitter_.orig_pix();
+        if (orig == null)
         {
             throw new TessErrorException("Tesseract.PrepareForTessOCR: ASSERT_HOST(splitter_.orig_pix()) failed.");
         }
         pix_binary_?.Destroy();
-        pix_binary_ = splitter_.orig_pix()!.Clone();
+        pix_binary_ = orig.Clone();
         // If the pageseg and ocr strategies are different, refresh the block list
         // (from the last SegmentImage call) with blobs from the real image to be used
-        // for OCR. Unreachable here: Split throws for any strategy but NO_SPLIT, and with both
-        // strategies NO_SPLIT they are not different.
+        // for OCR.
         if (splitter_.HasDifferentSplitStrategies())
         {
-            throw new NotImplementedException("ShiroRekhaSplitter (textord/devanagari_processing.cpp): milestone M3.14");
+            var binary = pix_binary_!.Pix!;
+            BLOCK block = new BLOCK("", true, 0, 0, 0, 0, (short)binary.Width, (short)binary.Height);
+            Image? pix_for_ocr = split_for_ocr ? splitter_.splitted_image() : splitter_.orig_pix();
+            if (pix_for_ocr == null)
+            {
+                throw new TessErrorException("Tesseract.PrepareForTessOCR: the image for OCR is missing.");
+            }
+            textord_.extract_edges(pix_for_ocr, block);
+            splitter_.RefreshSegmentationWithNewBlobs(block.blob_list());
         }
-        _ = split_for_ocr;
         // The splitter isn't needed any more after this, so save memory by clearing.
         splitter_.Clear();
     }
@@ -538,77 +547,5 @@ internal sealed partial class Tesseract
             }
         }
         return false;
-    }
-
-    /// <summary>
-    /// The state of ShiroRekhaSplitter that Tesseract uses (textord/devanagari_processing.h). Split only
-    /// handles NO_SPLIT (it returns false: nothing to do); the real splitter is M3.14.
-    /// </summary>
-    private sealed class ShiroRekhaSplitter
-    {
-        // devanagari_processing.h: ShiroRekhaSplitter::SplitStrategy.
-        private const int NO_SPLIT = 0;
-
-        private Image? orig_pix_;
-        private int pageseg_split_strategy_ = NO_SPLIT;
-        private int ocr_split_strategy_ = NO_SPLIT;
-        private BLOCK_LIST? segmentation_block_list_;
-
-        // devanagari_processing.cpp: ShiroRekhaSplitter::Clear.
-        internal void Clear()
-        {
-            orig_pix_ = null;
-            segmentation_block_list_ = null;
-            pageseg_split_strategy_ = NO_SPLIT;
-            ocr_split_strategy_ = NO_SPLIT;
-        }
-
-        // devanagari_processing.cpp: ShiroRekhaSplitter::set_orig_pix.
-        internal void set_orig_pix(Image? pix)
-        {
-            orig_pix_?.Destroy();
-            orig_pix_ = pix?.Clone();
-        }
-
-        // devanagari_processing.h: ShiroRekhaSplitter::orig_pix.
-        internal Image? orig_pix()
-        {
-            return orig_pix_;
-        }
-
-        // devanagari_processing.h: ShiroRekhaSplitter::set_pageseg_split_strategy, set_ocr_split_strategy.
-        internal void set_pageseg_split_strategy(int strategy)
-        {
-            pageseg_split_strategy_ = strategy;
-        }
-
-        internal void set_ocr_split_strategy(int strategy)
-        {
-            ocr_split_strategy_ = strategy;
-        }
-
-        // devanagari_processing.h: ShiroRekhaSplitter::set_segmentation_block_list.
-        internal void set_segmentation_block_list(BLOCK_LIST? list)
-        {
-            segmentation_block_list_ = list;
-        }
-
-        // devanagari_processing.h: ShiroRekhaSplitter::HasDifferentSplitStrategies.
-        internal bool HasDifferentSplitStrategies()
-        {
-            return pageseg_split_strategy_ != ocr_split_strategy_;
-        }
-
-        // devanagari_processing.cpp: ShiroRekhaSplitter::Split. Only the first lines: with NO_SPLIT it
-        // returns false (nothing to do).
-        internal bool Split(bool split_for_pageseg)
-        {
-            int split_strategy = split_for_pageseg ? pageseg_split_strategy_ : ocr_split_strategy_;
-            if (split_strategy == NO_SPLIT)
-            {
-                return false; // Nothing to do.
-            }
-            throw new NotImplementedException("ShiroRekhaSplitter::Split (textord/devanagari_processing.cpp): milestone M3.14");
-        }
     }
 }
