@@ -43,6 +43,7 @@ using TO_BLOCK_IT = Tesseract.CCUtil.IntrusiveForwardList<Tesseract.CCStruct.TO_
 using TO_BLOCK_LIST = Tesseract.CCUtil.IntrusiveForwardList<Tesseract.CCStruct.TO_BLOCK>;
 using WERD_IT = Tesseract.CCUtil.IntrusiveList<Tesseract.CCStruct.WERD>.Iterator;
 using PageSegMode = Tesseract.CCMain.PageSegMode;
+using PageSegModes = Tesseract.CCMain.PageSegModes;
 
 namespace Tesseract.Tests.Textord;
 
@@ -656,22 +657,56 @@ public sealed class TordMainDifferentialTests
         {
             e.Tx.find_components(pg.img, blocks, tbs);
         }
-        BLOBNBOX_LIST diacritic_blobs = new BLOBNBOX_LIST();
         float gradient = -7.0f;
         Image? grey = useGrey ? new Image(pg.grey) : null;
         Image? thr = useGrey ? new Image(halfThresholds ? pg.thr_half : pg.thr_same) : null;
         string stage = "none";
-        try
+        // The port runs make_rows and make_single_row (makerow, M3.7-M3.8) and TextordPage goes on to
+        // BaselineDetect, while the harness stops the real TextordPage in front of them (ld --wrap).
+        // So the part of TextordPage before them is done here by hand, step by step as in textord.cpp;
+        // the whole TextordPage of the port is compared with the real one in MakerowDifferentialTests
+        // (the scenarios full_*).
+        ICOORD page_tr = new ICOORD((short)pg.w, (short)pg.h);
+        if (tbs.Empty())
         {
-            e.Tx.TextordPage(psm, new FCOORD(1.0f, 0.0f), pg.w, pg.h, pg.img, thr, grey, false,
-                             diacritic_blobs, blocks, tbs, ref gradient);
+            e.Tx.find_components(pg.img, blocks, tbs);
+            TO_BLOCK_IT it = new TO_BLOCK_IT(tbs);
+            for (it.MarkCyclePt(); !it.CycledList(); it.Forward())
+            {
+                it.Data().ComputeEdgeOffsets(thr, grey);
+            }
         }
-        catch (NotImplementedException ex)
+        else if (!PageSegModes.PSM_SPARSE(psm))
         {
-            // The message of the call site starts with the name of the stage.
-            string msg = ex.Message;
-            int sp = msg.IndexOf(' ');
-            stage = sp < 0 ? msg : msg.Substring(0, sp);
+            e.Tx.filter_blobs(page_tr, tbs, true);
+        }
+        if (psm == PageSegMode.PSM_SINGLE_BLOCK_VERT_TEXT)
+        {
+            FCOORD anticlockwise90 = new FCOORD(0.0f, 1.0f);
+            FCOORD clockwise90 = new FCOORD(0.0f, -1.0f);
+            TO_BLOCK_IT it = new TO_BLOCK_IT(tbs);
+            for (it.MarkCyclePt(); !it.CycledList(); it.Forward())
+            {
+                TO_BLOCK to_block = it.Data();
+                BLOCK block = to_block.block!;
+                block.pdblk.set_poly_block(new POLY_BLOCK(block.pdblk.bounding_box(), PolyBlockType.PT_VERTICAL_TEXT));
+                to_block.rotate(anticlockwise90);
+                block.set_re_rotation(clockwise90);
+                block.set_classify_rotation(clockwise90);
+            }
+        }
+        if (PageSegModes.PSM_LINE_FIND_ENABLED(psm))
+        {
+            stage = "make_rows";
+        }
+        else if (!PageSegModes.PSM_SPARSE(psm))
+        {
+            stage = "make_single_row";
+        }
+        else
+        {
+            gradient = 0.0f;
+            stage = "BaselineDetect";
         }
         Emit(output, name, new List<string> { "stage " + stage + " " + F(gradient) });
         DumpToBlocks(output, name, tbs, true);
