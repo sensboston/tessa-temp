@@ -1,6 +1,6 @@
 // Native reference for M3.14: textord/devanagari_processing (ShiroRekhaSplitter and PixelHistogram) and
 // textord/cjkpitch (compute_fixed_pitch_cjk). The harness links the unchanged upstream sources of the
-// DISABLED_LEGACY_ENGINE build (tools/reference/330-m314-reference.sh) and calls the real functions. Private
+// DISABLED_LEGACY_ENGINE build (tools/reference/340-m314-reference.sh) and calls the real functions. Private
 // members are called directly: the build uses -fno-access-control.
 //
 // Usage: harness <out-dir> [<corpus-dir>]
