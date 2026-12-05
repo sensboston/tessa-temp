@@ -2,8 +2,9 @@
 // The reference file is built by tests/native/weightmatrix/models.cpp from the real
 // upstream 5.5.5 network classes: every WeightMatrix of every model in network order, with
 // mode, dimensions, SHA-256 of the weights and scales as loaded, and MatrixDotVector results
-// on fixed pseudo-random inputs (generic selection). The matrices are located with the
-// temporary graph reader (TempNetworkReader.cs, removed with M1.5).
+// on fixed pseudo-random inputs (generic selection). The matrices are located in the graph
+// that Network.CreateFromFile builds (M1.5), in the emission order of the native harness
+// (NetworkWalker.CollectMatrices).
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -97,15 +98,17 @@ public sealed class ModelWeightMatrixTests
                 Assert.True(manager.Init(modelPath), "Could not initialize " + label);
                 var fp = new TFile();
                 Assert.True(manager.GetComponent(TessdataType.TESSDATA_LSTM, fp), "No lstm component in " + label);
-                var entries = new List<TempMatrixEntry>();
-                Assert.True(TempNetworkReader.Read(fp, entries), "Could not read the network of " + label);
+                Network? network = Network.CreateFromFile(fp);
+                Assert.True(network != null, "Could not read the network of " + label);
+                var entries = new List<(int Type, string Name, string Role, WeightMatrix Matrix)>();
+                NetworkWalker.CollectMatrices(network!, entries);
                 Assert.Equal(expectedMatrices!.Count, entries.Count);
 
                 for (int i = 0; i < entries.Count; ++i)
                 {
                     string[] h = expectedMatrices[i].Header;
                     // MAT <index> <type> <name> <role> <int> <dim1> <dim2> <nscales> <sha_w> <sha_s>
-                    TempMatrixEntry entry = entries[i];
+                    (int Type, string Name, string Role, WeightMatrix Matrix) entry = entries[i];
                     WeightMatrix m = entry.Matrix;
                     string what = label + " matrix " + i + " (" + entry.Name + " " + entry.Role + ")";
                     int index = ParseInt(h[1]);
