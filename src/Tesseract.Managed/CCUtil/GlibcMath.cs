@@ -1,15 +1,18 @@
-// Port of glibc 2.39 sysdeps/ieee754/flt-32/e_expf.c and e_exp2f_data.c.
-// The x86_64 build uses the -mfma -mavx2 variant (e_expf-fma.c), so the
-// fused multiply-adds below match the reference exactly. Only double
-// arithmetic and bit operations are used, never System.Math for exp.
+// Port of Arm optimized-routines math/scalar/ha/expf.c and exp2f_data.c (N = 32),
+// commit 414526d7a12976a70f882082ed25d8c8752fea35, under the MIT license.
+// Copyright (c) 2017-2026, Arm Limited. See docs/licenses/Arm-expf-MIT.txt.
+// This is the algorithm and table used by glibc 2.39 e_expf.c/e_exp2f_data.c.
+// The fused multiply-adds below reproduce the x86_64 build with FMA (-mfma -mavx2),
+// where the compiler contracts z + SHIFT and z - kd into fused operations.
+// Only double arithmetic and bit operations are used, never System.Math for exp.
 using System;
 
 namespace Tesseract.CCUtil;
 
-/// <summary>Exact ports of glibc transcendental functions.</summary>
+/// <summary>Exact ports of the single-precision functions of glibc 2.39 (Arm optimized-routines algorithms).</summary>
 internal static partial class GlibcMath
 {
-    // e_exp2f_data.c: tab[i] = uint(2^(i/N)) - (i << 52-BITS).
+    // exp2f_data.c: tab[i] = uint(2^(i/N)) - (i << 52-BITS).
     private static readonly ulong[] Tab =
     {
         0x3ff0000000000000UL, 0x3fefd9b0d3158574UL, 0x3fefb5586cf9890fUL, 0x3fef9301d0125b51UL,
@@ -22,37 +25,37 @@ internal static partial class GlibcMath
         0x3fef5818dcfba487UL, 0x3fef7c97337b9b5fUL, 0x3fefa4afa2a490daUL, 0x3fefd0765b6e4540UL,
     };
 
-    // e_exp2f_data.c: shift = 0x1.8p+52.
+    // exp2f_data.c: shift = 0x1.8p+52.
     private const double Shift = 6755399441055744.0;
 
-    // e_exp2f_data.c: invln2_scaled = 0x1.71547652b82fep+0 * N.
+    // exp2f_data.c: invln2_scaled = 0x1.71547652b82fep+0 * N.
     private const double InvLn2Scaled = 46.16624130844683;
 
-    // e_exp2f_data.c: poly_scaled[0] = 0x1.c6af84b912394p-5 / N / N / N.
+    // exp2f_data.c: poly_scaled[0] = 0x1.c6af84b912394p-5 / N / N / N.
     private const double C0 = 1.6938359250920212e-06;
 
-    // e_exp2f_data.c: poly_scaled[1] = 0x1.ebfce50fac4f3p-3 / N / N.
+    // exp2f_data.c: poly_scaled[1] = 0x1.ebfce50fac4f3p-3 / N / N.
     private const double C1 = 0.00023459809789509004;
 
-    // e_exp2f_data.c: poly_scaled[2] = 0x1.62e42ff0c52d6p-1 / N.
+    // exp2f_data.c: poly_scaled[2] = 0x1.62e42ff0c52d6p-1 / N.
     private const double C2 = 0.021660849396613134;
 
-    // e_expf.c: top12.
+    // expf.c: top12.
     private static uint Top12(float x)
     {
         return (uint)BitConverter.SingleToInt32Bits(x) >> 20;
     }
 
-    // e_expf.c: top12(88.0f) & 0x7ff and top12(INFINITY) & 0x7ff.
+    // expf.c: top12(88.0f) & 0x7ff and top12(INFINITY) & 0x7ff.
     private const uint Top12ExpArg = (0x42b00000u >> 20) & 0x7ffu;
     private const uint Top12Inf = (0x7f800000u >> 20) & 0x7ffu;
 
-    // e_expf.c: log(0x1p128) and log(0x1p-150) as the float literals
+    // expf.c: log(0x1p128) and log(0x1p-150) as the float literals
     // 0x1.62e42ep6f and -0x1.9fe368p6f.
     private const float OverflowArg = 88.72283172607422f;
     private const float UnderflowArg = -103.97207641601562f;
 
-    // e_expf.c: __expf, FMA variant.
+    // expf.c: __expf, FMA variant.
     internal static float Expf(float x)
     {
         uint abstop = Top12(x) & 0x7ffu;

@@ -158,7 +158,7 @@ public sealed class FittingDifferentialTests
                               : scenario % 3 == 1 ? new FCOORD(0.0f, 1.0f)
                                                  : new FCOORD(1.0f, 2.0f);
         FCOORD mean = llsq.mean_point();
-        _ = llsq.vector_fit(); // Called by the native harness; only this libm-dependent result is not bit-serialized.
+        FCOORD fit = llsq.vector_fit();
         double rmsOrthogonal = llsq.rms_orth(orthogonal);
         StringBuilder line = new StringBuilder();
         line.Append("L ").Append(scenario.ToString(CultureInfo.InvariantCulture));
@@ -173,6 +173,8 @@ public sealed class FittingDifferentialTests
         AppendFloat(line, mean.x());
         AppendFloat(line, mean.y());
         AppendDouble(line, rmsOrthogonal);
+        AppendFloat(line, fit.x());
+        AppendFloat(line, fit.y());
         return line.ToString();
     }
 

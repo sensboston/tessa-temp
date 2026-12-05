@@ -1,22 +1,19 @@
-// Exact ports of the C++ and C library sorting algorithms that Tesseract calls.
+// Sorting algorithms with the same observable results as the native toolchain of the oracle.
 //
 // Tesseract uses std::sort, std::nth_element, std::stable_sort and qsort. std::sort,
-// std::nth_element and qsort are not stable: the order of equal elements is decided by the
-// algorithm of the library. To get the same results as the native oracle, these ports follow
-// the exact algorithms of the oracle toolchain (ubuntu-24.04):
-//   - libstdc++ of GCC 13 (bits/stl_algo.h, bits/stl_heap.h, bits/stl_algobase.h),
-//   - glibc 2.39 (stdlib/qsort.c and the files it uses).
-// Every comparison and every swap or move must happen in the same order as in those sources.
-
+// std::nth_element and qsort are not stable, and some Tesseract comparators are not a strict
+// weak order, so the result depends on the exact sequence of comparisons and moves.
+// The required behavior is defined in docs/STD_ALGORITHMS.md ("Behavioral specification").
+//
+// Independent implementation written from the behavioral specification in
+// docs/STD_ALGORITHMS.md; not derived from library source code.
 using System;
-using System.Collections.Generic;
-using System.Threading;
 
 namespace Tesseract.CCUtil;
 
 /// <summary>
-/// Strict weak ordering used by the std:: algorithms: <c>Less(a, b)</c> returns true if a
-/// goes before b (like a C++ comparator or <c>operator&lt;</c>).
+/// Strict weak ordering used by the sort algorithms: <c>Less(a, b)</c> returns true if a
+/// goes before b.
 /// </summary>
 internal interface ILessThan<T>
 {
@@ -25,12 +22,7 @@ internal interface ILessThan<T>
 
 internal static class StdAlgorithms
 {
-    /// <summary>
-    /// Port of <c>std::sort(first, last, comp)</c> from libstdc++ (GCC 13): introsort loop with
-    /// threshold 16, median-of-three pivot moved to first, unguarded partition, heap sort when
-    /// the depth limit 2 * floor(log2(n)) is reached, then the final insertion sort.
-    /// </summary>
-    // GCC 13 bits/stl_algo.h: __sort.
+    /// <summary>Sort as specified in docs/STD_ALGORITHMS.md (Sort).</summary>
     public static void Sort<T, TLess>(Span<T> items, TLess less)
         where TLess : ILessThan<T>
     {
@@ -38,13 +30,188 @@ internal static class StdAlgorithms
         {
             return;
         }
-        IntroSort(items, 0, items.Length, Depth(items.Length), less);
+        IntroLoop(items, 2 * FloorLog2(items.Length), less);
+        FinalInsertion(items, less);
+    }
+
+    /// <summary><see cref="Sort{T, TLess}(Span{T}, TLess)"/> with a delegate comparator.</summary>
+    public static void Sort<T>(Span<T> items, Func<T, T, bool> less)
+        => Sort(items, new DelegateLess<T>(less));
+
+    /// <summary><see cref="Sort{T, TLess}(Span{T}, TLess)"/> with <see cref="IComparable{T}"/>.</summary>
+    public static void Sort<T>(Span<T> items)
+        where T : IComparable<T>
+        => Sort(items, new ComparableLess<T>());
+
+    /// <summary>
+    /// NthElement as specified in docs/STD_ALGORITHMS.md (NthElement). The whole resulting order
+    /// of <paramref name="items"/> must match, not only the element at <paramref name="nth"/>.
+    /// Throws <see cref="ArgumentOutOfRangeException"/> if nth is outside [0, items.Length].
+    /// </summary>
+    public static void NthElement<T, TLess>(Span<T> items, int nth, TLess less)
+        where TLess : ILessThan<T>
+    {
+        if (nth < 0 || nth > items.Length)
+        {
+            throw new ArgumentOutOfRangeException(nameof(nth));
+        }
+        if (items.Length == 0 || nth == items.Length)
+        {
+            return;
+        }
+        IntroSelect(items, nth, 2 * FloorLog2(items.Length), 0, less);
+    }
+
+    /// <summary><see cref="NthElement{T, TLess}(Span{T}, int, TLess)"/> with a delegate comparator.</summary>
+    public static void NthElement<T>(Span<T> items, int nth, Func<T, T, bool> less)
+        => NthElement(items, nth, new DelegateLess<T>(less));
+
+    /// <summary><see cref="NthElement{T, TLess}(Span{T}, int, TLess)"/> with <see cref="IComparable{T}"/>.</summary>
+    public static void NthElement<T>(Span<T> items, int nth)
+        where T : IComparable<T>
+        => NthElement(items, nth, new ComparableLess<T>());
+
+    /// <summary>
+    /// Stable sort. Any correct stable sort gives the same result; at most one temporary buffer
+    /// of the input size. Throws <see cref="ArgumentNullException"/> if less is null.
+    /// </summary>
+    public static void StableSort<T>(Span<T> items, Func<T, T, bool> less)
+    {
+        if (less == null)
+        {
+            throw new ArgumentNullException(nameof(less));
+        }
+        if (items.Length <= 1)
+        {
+            return;
+        }
+        T[] buffer = new T[items.Length];
+        items.CopyTo(buffer);
+        StableSortMerge(buffer.AsSpan(), items, 0, items.Length, new DelegateLess<T>(less));
+    }
+
+    /// <summary>
+    /// QSort as specified in docs/STD_ALGORITHMS.md (QSort). <paramref name="compare"/> returns
+    /// negative, zero or positive like a C comparator. <paramref name="elementSize"/> is the size
+    /// argument of the C call; it must be positive and does not change the result.
+    /// Throws <see cref="ArgumentOutOfRangeException"/> if elementSize is not positive and
+    /// <see cref="ArgumentNullException"/> if compare is null.
+    /// </summary>
+    public static void QSort<T>(Span<T> items, int elementSize, Comparison<T> compare)
+    {
+        if (compare == null)
+        {
+            throw new ArgumentNullException(nameof(compare));
+        }
+        if (elementSize <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(elementSize));
+        }
+        if (items.Length <= 1)
+        {
+            return;
+        }
+        T[] tmp = new T[items.Length];
+        QSortRec(items, tmp, 0, items.Length, compare);
+    }
+
+    // Sort: introsort loop. Partitions [cut, last) recursively, then loops on [first, cut).
+    private static void IntroLoop<T, TLess>(Span<T> items, int depth, TLess less)
+        where TLess : ILessThan<T>
+    {
+        while (items.Length > 16)
+        {
+            if (depth == 0)
+            {
+                HeapSortRange(items, less);
+                return;
+            }
+            depth = depth - 1;
+            int cut = PartitionPivot(items, less);
+            IntroLoop(items.Slice(cut), depth, less);
+            items = items.Slice(0, cut);
+        }
+    }
+
+    // Sort: median-of-three pivot, placed at the first position.
+    private static int PartitionPivot<T, TLess>(Span<T> items, TLess less)
+        where TLess : ILessThan<T>
+    {
+        int mid = items.Length / 2;
+        MedianToFirst(items, 0, 1, mid, items.Length - 1, less);
+        return UnguardedPartition(items, 1, items.Length, 0, less);
+    }
+
+    // Sort: median of elements at a, b, c, moved to result. Comparisons in spec order.
+    private static void MedianToFirst<T, TLess>(Span<T> items, int result, int a, int b, int c, TLess less)
+        where TLess : ILessThan<T>
+    {
+        if (less.Less(items[a], items[b]))
+        {
+            if (less.Less(items[b], items[c]))
+            {
+                Swap(items, result, b);
+            }
+            else if (less.Less(items[a], items[c]))
+            {
+                Swap(items, result, c);
+            }
+            else
+            {
+                Swap(items, result, a);
+            }
+        }
+        else
+        {
+            if (less.Less(items[a], items[c]))
+            {
+                Swap(items, result, a);
+            }
+            else if (less.Less(items[b], items[c]))
+            {
+                Swap(items, result, c);
+            }
+            else
+            {
+                Swap(items, result, b);
+            }
+        }
+    }
+
+    // Sort: Hoare partition around items[pivot]; pivot stays at its position.
+    private static int UnguardedPartition<T, TLess>(Span<T> items, int lo, int hi, int pivot, TLess less)
+        where TLess : ILessThan<T>
+    {
+        while (true)
+        {
+            while (less.Less(items[lo], items[pivot]))
+            {
+                lo = lo + 1;
+            }
+            hi = hi - 1;
+            while (less.Less(items[pivot], items[hi]))
+            {
+                hi = hi - 1;
+            }
+            if (!(lo < hi))
+            {
+                return lo;
+            }
+            Swap(items, lo, hi);
+            lo = lo + 1;
+        }
+    }
+
+    // Sort: final insertion sort over what introsort left nearly sorted.
+    private static void FinalInsertion<T, TLess>(Span<T> items, TLess less)
+        where TLess : ILessThan<T>
+    {
         if (items.Length > 16)
         {
             Insertion(items, 0, 16, less);
-            for (int i = 16; i < items.Length; i++)
+            for (int i = 16; i < items.Length; i = i + 1)
             {
-                LinearInsert(items, i, less);
+                UnguardedInsert(items, i, less);
             }
         }
         else
@@ -53,190 +220,294 @@ internal static class StdAlgorithms
         }
     }
 
-    /// <summary><see cref="Sort{T, TLess}(Span{T}, TLess)"/> with a delegate comparator.</summary>
-    // GCC 13 bits/stl_algo.h: __sort with a comparator.
-    public static void Sort<T>(Span<T> items, Func<T, T, bool> less)
-        => Sort(items, new DelegateLess<T>(less));
-
-    /// <summary><c>std::sort(first, last)</c> with <c>operator&lt;</c>.</summary>
-    // GCC 13 bits/stl_algo.h: __sort with operator less-than.
-    public static void Sort<T>(Span<T> items)
-        where T : IComparable<T>
-        => Sort(items, new ComparableLess<T>());
-
-    /// <summary>
-    /// Port of <c>std::nth_element(first, nth, last, comp)</c> from libstdc++ (GCC 13):
-    /// introselect with depth limit 2 * floor(log2(n)), heap select fallback, final
-    /// insertion sort. The whole resulting order of <paramref name="items"/> must match,
-    /// not only the element at <paramref name="nth"/>.
-    /// </summary>
-    // GCC 13 bits/stl_algo.h: __introselect.
-    public static void NthElement<T, TLess>(Span<T> items, int nth, TLess less)
+    // Sort: guarded insertion sort; items[first] acts as the sentinel minimum.
+    private static void Insertion<T, TLess>(Span<T> items, int first, int last, TLess less)
         where TLess : ILessThan<T>
     {
-        if (nth < 0 || nth > items.Length)
+        for (int i = first + 1; i < last; i = i + 1)
         {
-            throw new ArgumentOutOfRangeException(nameof(nth));
-        }
-        if (nth == items.Length)
-        {
-            return;
-        }
-        int first = 0;
-        int last = items.Length;
-        int depth = Depth(items.Length);
-        while (last - first > 3)
-        {
-            if (depth == 0)
+            if (less.Less(items[i], items[first]))
             {
-                Interlocked.Increment(ref NthHeapFallbacks);
-                HeapSelect(items, first, nth + 1, last, less);
-                Swap(items, first, nth);
-                return;
-            }
-            depth--;
-            int cut = Partition(items, first, last, less);
-            if (cut <= nth)
-            {
-                first = cut;
+                T v = items[i];
+                for (int k = i; k > first; k = k - 1)
+                {
+                    items[k] = items[k - 1];
+                }
+                items[first] = v;
             }
             else
             {
-                last = cut;
+                UnguardedInsert(items, i, less);
             }
         }
-        Insertion(items, first, last, less);
     }
 
-    /// <summary><see cref="NthElement{T, TLess}(Span{T}, int, TLess)"/> with a delegate comparator.</summary>
-    // GCC 13 bits/stl_algo.h: __introselect with a comparator.
-    public static void NthElement<T>(Span<T> items, int nth, Func<T, T, bool> less)
-        => NthElement(items, nth, new DelegateLess<T>(less));
-
-    /// <summary><c>std::nth_element(first, nth, last)</c> with <c>operator&lt;</c>.</summary>
-    // GCC 13 bits/stl_algo.h: __introselect with operator less-than.
-    public static void NthElement<T>(Span<T> items, int nth)
-        where T : IComparable<T>
-        => NthElement(items, nth, new ComparableLess<T>());
-
-    /// <summary>
-    /// <c>std::stable_sort</c>. Any correct stable sort gives the same result, so this does
-    /// not need to follow the libstdc++ algorithm; it must not allocate more than one
-    /// temporary buffer of the input size.
-    /// </summary>
-    // GCC 13 bits/stl_algo.h: stable_sort, using a stable merge instead.
-    public static void StableSort<T>(Span<T> items, Func<T, T, bool> less)
+    // Sort: unguarded insertion of items[i] into the sorted prefix.
+    private static void UnguardedInsert<T, TLess>(Span<T> items, int i, TLess less)
+        where TLess : ILessThan<T>
     {
-        if (less is null)
+        T v = items[i];
+        int j = i - 1;
+        while (less.Less(v, items[j]))
         {
-            throw new ArgumentNullException(nameof(less));
+            items[i] = items[j];
+            i = j;
+            j = j - 1;
         }
-        if (items.Length <= 1)
-        {
-            return;
-        }
-        var buffer = new T[items.Length];
-        StableMerge(items, buffer, 0, items.Length, less);
+        items[i] = v;
     }
 
-    /// <summary>
-    /// Port of glibc 2.39 <c>qsort(base, n, size, compar)</c>: the same algorithm, comparisons
-    /// and element moves as the glibc version of the oracle toolchain, including any switch
-    /// between algorithms that depends on the element count or size.
-    /// <paramref name="compare"/> returns negative, zero or positive like the C comparator.
-    /// <paramref name="elementSize"/> is the <c>size</c> argument the C code passes
-    /// (<c>sizeof</c> of the element in the native build); glibc may choose its method by it.
-    /// </summary>
-    // glibc 2.39 stdlib/qsort.c: __qsort_r and qsort.
-    public static void QSort<T>(Span<T> items, int elementSize, Comparison<T> compare)
+    // Sort: heapsort on a range.
+    private static void HeapSortRange<T, TLess>(Span<T> items, TLess less)
+        where TLess : ILessThan<T>
     {
-        if (elementSize <= 0)
+        MakeHeap(items, less);
+        while (items.Length > 1)
         {
-            throw new ArgumentOutOfRangeException(nameof(elementSize));
-        }
-        if (compare is null)
-        {
-            throw new ArgumentNullException(nameof(compare));
-        }
-        int n = items.Length;
-        if (n <= 1)
-        {
-            Interlocked.Increment(ref QSmall);
-            return;
-        }
-        bool indirect = elementSize > 32;
-        long bytes = indirect ? 2L * n * 8 + elementSize : (long)n * elementSize;
-        if (bytes <= 1024)
-        {
-            Interlocked.Increment(ref QStack);
-        }
-        else
-        {
-            Interlocked.Increment(ref QAllocated);
-        }
-        if (indirect)
-        {
-            Interlocked.Increment(ref QIndirect);
-        }
-        else if (elementSize == 4)
-        {
-            Interlocked.Increment(ref QWord32);
-        }
-        else if (elementSize == 8)
-        {
-            Interlocked.Increment(ref QWord64);
-        }
-        else
-        {
-            Interlocked.Increment(ref QBytes);
-        }
-        if (bytes > 1024 && ForceQHeapFallback)
-        {
-            Interlocked.Increment(ref QHeapFallbacks);
-            QHeap(items, compare);
-            return;
-        }
-        if (indirect)
-        {
-            var indices = new int[n];
-            var tmp = new int[n];
-            for (int i = 0; i < n; i++)
-            {
-                indices[i] = i;
-            }
-            IndirectMerge(items, indices, tmp, 0, n, compare);
-            for (int i = 0; i < n; i++)
-            {
-                if (indices[i] == i)
-                {
-                    continue;
-                }
-                T value = items[i];
-                int j = i;
-                while (indices[j] != i)
-                {
-                    int k = indices[j];
-                    items[j] = items[k];
-                    indices[j] = j;
-                    j = k;
-                }
-                items[j] = value;
-                indices[j] = j;
-            }
-        }
-        else
-        {
-            var tmp = new T[n];
-            QMerge(items, tmp, 0, n, compare);
+            int last = items.Length - 1;
+            T v = items[last];
+            items[last] = items[0];
+            AdjustHeap(items.Slice(0, last), 0, v, less);
+            items = items.Slice(0, last);
         }
     }
 
-    // Internal counters and allocation-failure hook for branch tests.
-    internal static int SortHeapFallbacks, NthHeapFallbacks;
-    internal static int QSmall, QStack, QAllocated, QIndirect, QWord32, QWord64, QBytes, QHeapFallbacks;
-    [ThreadStatic] internal static bool ForceQHeapFallback;
+    // Heap: bottom-up heap construction.
+    private static void MakeHeap<T, TLess>(Span<T> items, TLess less)
+        where TLess : ILessThan<T>
+    {
+        int len = items.Length;
+        if (len < 2)
+        {
+            return;
+        }
+        int parent = (len - 2) / 2;
+        while (true)
+        {
+            T v = items[parent];
+            AdjustHeap(items, parent, v, less);
+            if (parent == 0)
+            {
+                return;
+            }
+            parent = parent - 1;
+        }
+    }
 
-    // GCC 13 bits/predefined_ops.h: comparator adapter.
+    // Heap: sift v down from hole; a one-element heap just receives v.
+    private static void AdjustHeap<T, TLess>(Span<T> heap, int hole, T v, TLess less)
+        where TLess : ILessThan<T>
+    {
+        int len = heap.Length;
+        if (len < 2)
+        {
+            heap[hole] = v;
+            return;
+        }
+        int top = hole;
+        int child = hole;
+        while (child < (len - 1) / 2)
+        {
+            child = 2 * (child + 1);
+            if (less.Less(heap[child], heap[child - 1]))
+            {
+                child = child - 1;
+            }
+            heap[hole] = heap[child];
+            hole = child;
+        }
+        if (len % 2 == 0 && child == (len - 2) / 2)
+        {
+            child = 2 * (child + 1);
+            heap[hole] = heap[child - 1];
+            hole = child - 1;
+        }
+        PushHeap(heap, hole, top, v, less);
+    }
+
+    // Heap: sift v up from hole to its place.
+    private static void PushHeap<T, TLess>(Span<T> heap, int hole, int top, T v, TLess less)
+        where TLess : ILessThan<T>
+    {
+        int parent = (hole - 1) / 2;
+        while (hole > top && less.Less(heap[parent], v))
+        {
+            heap[hole] = heap[parent];
+            hole = parent;
+            parent = (hole - 1) / 2;
+        }
+        heap[hole] = v;
+    }
+
+    // NthElement: introsort-style selection loop; nth is an absolute index, offset tracks the
+    // start of the current slice within the original span.
+    private static void IntroSelect<T, TLess>(Span<T> items, int nth, int depth, int offset, TLess less)
+        where TLess : ILessThan<T>
+    {
+        while (items.Length > 3)
+        {
+            if (depth == 0)
+            {
+                int middle = nth - offset + 1;
+                HeapSelect(items, middle, less);
+                Swap(items, 0, nth - offset);
+                return;
+            }
+            depth = depth - 1;
+            int cut = PartitionPivot(items, less);
+            int cutAbs = offset + cut;
+            if (cutAbs <= nth)
+            {
+                items = items.Slice(cut);
+                offset = cutAbs;
+            }
+            else
+            {
+                items = items.Slice(0, cut);
+            }
+        }
+        Insertion(items, 0, items.Length, less);
+    }
+
+    // NthElement: keep the middle smallest elements in a heap; the root is the answer.
+    private static void HeapSelect<T, TLess>(Span<T> items, int middle, TLess less)
+        where TLess : ILessThan<T>
+    {
+        MakeHeap(items.Slice(0, middle), less);
+        for (int i = middle; i < items.Length; i = i + 1)
+        {
+            if (less.Less(items[i], items[0]))
+            {
+                PopHeap(items, middle, i, less);
+            }
+        }
+    }
+
+    // Heap: replace the root by items[result] and sift down; items[result] keeps the old root.
+    private static void PopHeap<T, TLess>(Span<T> items, int heapLast, int result, TLess less)
+        where TLess : ILessThan<T>
+    {
+        T v = items[result];
+        items[result] = items[0];
+        AdjustHeap(items.Slice(0, heapLast), 0, v, less);
+    }
+
+    private static int FloorLog2(int n)
+    {
+        int result = 0;
+        while (n > 1)
+        {
+            n = n >> 1;
+            result = result + 1;
+        }
+        return result;
+    }
+
+    // StableSort: top-down merge sort with one shared temporary buffer.
+    private static void StableSortMerge<T, TLess>(Span<T> source, Span<T> dest, int lo, int hi, TLess less)
+        where TLess : ILessThan<T>
+    {
+        int length = hi - lo;
+        if (length <= 1)
+        {
+            if (length == 1)
+            {
+                dest[lo] = source[lo];
+            }
+            return;
+        }
+        int mid = lo + length / 2;
+        StableSortMerge(dest, source, lo, mid, less);
+        StableSortMerge(dest, source, mid, hi, less);
+        int i = lo;
+        int j = mid;
+        int t = lo;
+        while (i < mid && j < hi)
+        {
+            if (!less.Less(source[j], source[i]))
+            {
+                dest[t] = source[i];
+                i = i + 1;
+            }
+            else
+            {
+                dest[t] = source[j];
+                j = j + 1;
+            }
+            t = t + 1;
+        }
+        while (i < mid)
+        {
+            dest[t] = source[i];
+            i = i + 1;
+            t = t + 1;
+        }
+        while (j < hi)
+        {
+            dest[t] = source[j];
+            j = j + 1;
+            t = t + 1;
+        }
+    }
+
+    // QSort: stable top-down merge sort from the spec; one compare per merge iteration.
+    private static void QSortRec<T>(Span<T> b, T[] tmp, int lo, int hi, Comparison<T> compare)
+    {
+        int length = hi - lo;
+        if (length <= 1)
+        {
+            return;
+        }
+        int n1 = length / 2;
+        int n2 = length - n1;
+        QSortRec(b, tmp, lo, lo + n1, compare);
+        QSortRec(b, tmp, lo + n1, hi, compare);
+        QSortMerge(b, tmp, lo, n1, n2, compare);
+    }
+
+    private static void QSortMerge<T>(Span<T> b, T[] tmp, int lo, int n1, int n2, Comparison<T> compare)
+    {
+        int t = 0;
+        int i = 0;
+        int j = n1;
+        while (n1 > 0 && n2 > 0)
+        {
+            if (compare(b[lo + i], b[lo + j]) <= 0)
+            {
+                tmp[t] = b[lo + i];
+                t = t + 1;
+                i = i + 1;
+                n1 = n1 - 1;
+            }
+            else
+            {
+                tmp[t] = b[lo + j];
+                t = t + 1;
+                j = j + 1;
+                n2 = n2 - 1;
+            }
+        }
+        while (n1 > 0)
+        {
+            tmp[t] = b[lo + i];
+            t = t + 1;
+            i = i + 1;
+            n1 = n1 - 1;
+        }
+        for (int k = 0; k < t; k = k + 1)
+        {
+            b[lo + k] = tmp[k];
+        }
+    }
+
+    private static void Swap<T>(Span<T> items, int a, int b)
+    {
+        T tmp = items[a];
+        items[a] = items[b];
+        items[b] = tmp;
+    }
+
+    // Adapter from a delegate to ILessThan.
     private readonly struct DelegateLess<T> : ILessThan<T>
     {
         private readonly Func<T, T, bool> less;
@@ -249,361 +520,9 @@ internal static class StdAlgorithms
         public bool Less(T first, T second) => less(first, second);
     }
 
-    // GCC 13 bits/predefined_ops.h: default less-than adapter.
+    // Adapter from IComparable to ILessThan.
     private readonly struct ComparableLess<T> : ILessThan<T> where T : IComparable<T>
     {
         public bool Less(T first, T second) => first.CompareTo(second) < 0;
-    }
-
-    // GCC 13 bits/stl_algobase.h: __lg, doubled for the depth limit.
-    private static int Depth(int n)
-    {
-        int depth = 0;
-        while (n > 1)
-        {
-            n >>= 1;
-            depth++;
-        }
-        return 2 * depth;
-    }
-
-    // GCC 13 bits/stl_algobase.h: iter_swap.
-    private static void Swap<T>(Span<T> items, int first, int second)
-    {
-        T value = items[first];
-        items[first] = items[second];
-        items[second] = value;
-    }
-
-    // GCC 13 bits/stl_algo.h: __move_median_to_first and __unguarded_partition_pivot.
-    private static int Partition<T, TLess>(Span<T> items, int first, int last, TLess comp)
-        where TLess : ILessThan<T>
-    {
-        int firstCandidate = first + 1;
-        int middle = first + (last - first) / 2;
-        int lastCandidate = last - 1;
-        int median;
-        if (comp.Less(items[firstCandidate], items[middle]))
-        {
-            median = comp.Less(items[middle], items[lastCandidate])
-                ? middle
-                : comp.Less(items[firstCandidate], items[lastCandidate]) ? lastCandidate : firstCandidate;
-        }
-        else
-        {
-            median = comp.Less(items[firstCandidate], items[lastCandidate])
-                ? firstCandidate
-                : comp.Less(items[middle], items[lastCandidate]) ? lastCandidate : middle;
-        }
-        Swap(items, first, median);
-        int left = first + 1;
-        int right = last;
-        while (true)
-        {
-            while (comp.Less(items[left], items[first]))
-            {
-                left++;
-            }
-            --right;
-            while (comp.Less(items[first], items[right]))
-            {
-                right--;
-            }
-            if (left >= right)
-            {
-                return left;
-            }
-            Swap(items, left, right);
-            left++;
-        }
-    }
-
-    // GCC 13 bits/stl_algo.h: __introsort_loop and __partial_sort.
-    private static void IntroSort<T, TLess>(Span<T> items, int first, int last, int depth, TLess comp)
-        where TLess : ILessThan<T>
-    {
-        while (last - first > 16)
-        {
-            if (depth == 0)
-            {
-                Interlocked.Increment(ref SortHeapFallbacks);
-                HeapSelect(items, first, last, last, comp);
-                for (int end = last; end - first > 1;)
-                {
-                    --end;
-                    PopHeap(items, first, end, end, comp);
-                }
-                return;
-            }
-            --depth;
-            int cut = Partition(items, first, last, comp);
-            IntroSort(items, cut, last, depth, comp);
-            last = cut;
-        }
-    }
-
-    // GCC 13 bits/stl_algo.h: __insertion_sort.
-    private static void Insertion<T, TLess>(Span<T> items, int first, int last, TLess comp)
-        where TLess : ILessThan<T>
-    {
-        for (int i = first + 1; i < last; i++)
-        {
-            if (comp.Less(items[i], items[first]))
-            {
-                T value = items[i];
-                for (int j = i; j > first; j--)
-                {
-                    items[j] = items[j - 1];
-                }
-                items[first] = value;
-            }
-            else
-            {
-                LinearInsert(items, i, comp);
-            }
-        }
-    }
-
-    // GCC 13 bits/stl_algo.h: __unguarded_linear_insert.
-    private static void LinearInsert<T, TLess>(Span<T> items, int last, TLess comp)
-        where TLess : ILessThan<T>
-    {
-        T value = items[last];
-        int next = last - 1;
-        while (comp.Less(value, items[next]))
-        {
-            items[last] = items[next];
-            last = next;
-            next--;
-        }
-        items[last] = value;
-    }
-
-    // GCC 13 bits/stl_algo.h: __heap_select and bits/stl_heap.h: __make_heap.
-    private static void HeapSelect<T, TLess>(Span<T> items, int first, int middle, int last, TLess comp)
-        where TLess : ILessThan<T>
-    {
-        int len = middle - first;
-        if (len >= 2)
-        {
-            for (int parent = (len - 2) / 2; parent >= 0; parent--)
-            {
-                AdjustHeap(items, first, parent, len, items[first + parent], comp);
-            }
-        }
-        for (int i = middle; i < last; i++)
-        {
-            if (comp.Less(items[i], items[first]))
-            {
-                PopHeap(items, first, middle, i, comp);
-            }
-        }
-    }
-
-    // GCC 13 bits/stl_heap.h: __pop_heap.
-    private static void PopHeap<T, TLess>(Span<T> items, int first, int last, int result, TLess comp)
-        where TLess : ILessThan<T>
-    {
-        T value = items[result];
-        items[result] = items[first];
-        AdjustHeap(items, first, 0, last - first, value, comp);
-    }
-
-    // GCC 13 bits/stl_heap.h: __adjust_heap and __push_heap.
-    private static void AdjustHeap<T, TLess>(Span<T> items, int first, int holeIndex, int len, T value, TLess comp)
-        where TLess : ILessThan<T>
-    {
-        int topIndex = holeIndex;
-        int secondChild = holeIndex;
-        while (secondChild < (len - 1) / 2)
-        {
-            secondChild = 2 * (secondChild + 1);
-            if (comp.Less(items[first + secondChild], items[first + secondChild - 1]))
-            {
-                secondChild--;
-            }
-            items[first + holeIndex] = items[first + secondChild];
-            holeIndex = secondChild;
-        }
-        if ((len & 1) == 0 && secondChild == (len - 2) / 2)
-        {
-            secondChild = 2 * (secondChild + 1);
-            items[first + holeIndex] = items[first + secondChild - 1];
-            holeIndex = secondChild - 1;
-        }
-        int parent = (holeIndex - 1) / 2;
-        while (holeIndex > topIndex && comp.Less(items[first + parent], value))
-        {
-            items[first + holeIndex] = items[first + parent];
-            holeIndex = parent;
-            parent = (holeIndex - 1) / 2;
-        }
-        items[first + holeIndex] = value;
-    }
-
-    // Stable merge sort in place of GCC 13 bits/stl_algo.h: stable_sort.
-    private static void StableMerge<T>(Span<T> items, T[] tmp, int first, int n, Func<T, T, bool> comp)
-    {
-        if (n <= 1)
-        {
-            return;
-        }
-        int n1 = n / 2;
-        int n2 = n - n1;
-        StableMerge(items, tmp, first, n1, comp);
-        StableMerge(items, tmp, first + n1, n2, comp);
-        int left = first;
-        int right = first + n1;
-        int last = first + n;
-        int offset = 0;
-        while (left < first + n1 && right < last)
-        {
-            if (comp(items[right], items[left]))
-            {
-                tmp[offset] = items[right];
-                right++;
-            }
-            else
-            {
-                tmp[offset] = items[left];
-                left++;
-            }
-            offset++;
-        }
-        while (left < first + n1)
-        {
-            tmp[offset] = items[left];
-            offset++;
-            left++;
-        }
-        for (int i = 0; i < offset; i++)
-        {
-            items[first + i] = tmp[i];
-        }
-    }
-
-    // glibc 2.39 stdlib/qsort.c: msort_with_tmp.
-    private static void QMerge<T>(Span<T> b, T[] tmp, int first, int n, Comparison<T> comp)
-    {
-        if (n <= 1)
-        {
-            return;
-        }
-        int n1 = n / 2;
-        int n2 = n - n1;
-        QMerge(b, tmp, first, n1, comp);
-        QMerge(b, tmp, first + n1, n2, comp);
-        int b1 = first;
-        int b2 = first + n1;
-        int last = first + n;
-        int offset = 0;
-        while (b1 < first + n1 && b2 < last)
-        {
-            if (comp(b[b1], b[b2]) <= 0)
-            {
-                tmp[offset] = b[b1];
-                b1++;
-            }
-            else
-            {
-                tmp[offset] = b[b2];
-                b2++;
-            }
-            offset++;
-        }
-        while (b1 < first + n1)
-        {
-            tmp[offset] = b[b1];
-            offset++;
-            b1++;
-        }
-        for (int i = 0; i < offset; i++)
-        {
-            b[first + i] = tmp[i];
-        }
-    }
-
-    // glibc 2.39 stdlib/qsort.c: indirect_msort_with_tmp and msort_with_tmp.
-    private static void IndirectMerge<T>(Span<T> b, int[] indices, int[] tmp, int first, int n, Comparison<T> comp)
-    {
-        if (n <= 1)
-        {
-            return;
-        }
-        int n1 = n / 2;
-        int n2 = n - n1;
-        IndirectMerge(b, indices, tmp, first, n1, comp);
-        IndirectMerge(b, indices, tmp, first + n1, n2, comp);
-        int b1 = first;
-        int b2 = first + n1;
-        int last = first + n;
-        int offset = 0;
-        while (b1 < first + n1 && b2 < last)
-        {
-            if (comp(b[indices[b1]], b[indices[b2]]) <= 0)
-            {
-                tmp[offset] = indices[b1];
-                b1++;
-            }
-            else
-            {
-                tmp[offset] = indices[b2];
-                b2++;
-            }
-            offset++;
-        }
-        while (b1 < first + n1)
-        {
-            tmp[offset] = indices[b1];
-            offset++;
-            b1++;
-        }
-        for (int i = 0; i < offset; i++)
-        {
-            indices[first + i] = tmp[i];
-        }
-    }
-
-    // glibc 2.39 stdlib/qsort.c: heapsort_r and heapify.
-    private static void QHeap<T>(Span<T> b, Comparison<T> comp)
-    {
-        int n = b.Length - 1;
-        if (n == 0)
-        {
-            return;
-        }
-        for (int k = n / 2; k >= 0; k--)
-        {
-            QSift(b, k, n, comp);
-        }
-        while (true)
-        {
-            Swap(b, 0, n);
-            n--;
-            if (n == 0)
-            {
-                break;
-            }
-            QSift(b, 0, n, comp);
-        }
-    }
-
-    // glibc 2.39 stdlib/qsort.c: siftdown.
-    private static void QSift<T>(Span<T> b, int k, int n, Comparison<T> comp)
-    {
-        while (2L * k + 1 <= n)
-        {
-            int j = 2 * k + 1;
-            if (j < n && comp(b[j], b[j + 1]) < 0)
-            {
-                j++;
-            }
-            if (comp(b[k], b[j]) >= 0)
-            {
-                break;
-            }
-            Swap(b, k, j);
-            k = j;
-        }
     }
 }

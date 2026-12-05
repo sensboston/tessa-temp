@@ -162,9 +162,9 @@ void run_llsq(std::ofstream &output, int scenario) {
                      : scenario % 3 == 1 ? FCOORD(0.0f, 1.0f)
                                          : FCOORD(1.0f, 2.0f);
   FCOORD mean = llsq.mean_point();
-  // vector_fit is covered by LinLsqTests with a tolerance: atan2/sin/cos are platform libm
-  // calls here, while the native dump remains bit-exact for the arithmetic-only fields.
-  llsq.vector_fit();
+  // vector_fit calls glibc atan2, cos and sin; the C# port uses CoreMath (correctly rounded).
+  // The two float results are compared bit for bit.
+  FCOORD fit = llsq.vector_fit();
   std::ostringstream line;
   line << "L " << scenario << ' ' << llsq.count();
   put_double(line, gradient);
@@ -177,6 +177,8 @@ void run_llsq(std::ofstream &output, int scenario) {
   put_float(line, mean.x());
   put_float(line, mean.y());
   put_double(line, llsq.rms_orth(orthogonal));
+  put_float(line, fit.x());
+  put_float(line, fit.y());
   output << line.str() << '\n';
 }
 
