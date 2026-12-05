@@ -409,7 +409,7 @@ internal sealed class OldBasel
             && spline.segments >= 3        // or trivial
                                            // or too non-overlap
             && spline.xcoords![1] <= leftedge + MAXOVERLAP * (rightedge - leftedge)
-            && spline.xcoords[spline.segments - 1] >= rightedge - MAXOVERLAP * (rightedge - leftedge))
+            && spline.xcoords![spline.segments - 1] >= rightedge - MAXOVERLAP * (rightedge - leftedge))
         {
             baseline.operator_assign(spline); // copy it
             x = (float)((leftedge + rightedge) / 2.0);
