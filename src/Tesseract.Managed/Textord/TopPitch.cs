@@ -761,8 +761,8 @@ internal sealed class TopPitch
                 row.fixed_pitch = textord_min_xheight.Value;
             }
             row.kern_size = row.fixed_pitch / 4.0f;
-            row.min_space = (int)(row.fixed_pitch * 0.6f);
-            row.max_nonspace = (int)(row.fixed_pitch * 0.4f);
+            row.min_space = (int)(row.fixed_pitch * 0.6);
+            row.max_nonspace = (int)(row.fixed_pitch * 0.4);
             row.space_threshold = (row.min_space + row.max_nonspace) / 2;
             row.space_size = row.fixed_pitch;
             List<BLOBNBOX> rowBlobs = GetBlobs(row);
