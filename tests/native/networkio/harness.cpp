@@ -185,10 +185,10 @@ static void Scenario(int scenario, bool mode) {
   out << "ZERO\n";
   c.ZeroTimeStep(0);
   Dump(c);
+  out << "ALL\n";
+  c.CopyAll(a);
+  Dump(c);
   if (!mode) {
-    out << "ALL\n";
-    c.CopyAll(a);
-    Dump(c);
     out << "NORM\n";
     c.CopyWithNormalization(a, b);
     Dump(c);
@@ -245,10 +245,17 @@ static void Scenario(int scenario, bool mode) {
     scores.push_back(a.ScoreOfLabels(labels, 0));
     Values(scores);
   }
+  out << "RFLOAT\n";
+  b.ResizeFloat(a, features);
+  b.Zero();
+  Dump(b);
   out << "COMBINE\n";
   b.Resize(a, features + 1);
-  b.Zero();
-  b.CopyPacking(a, 0);
+  TRand combine_random;
+  combine_random.set_seed(84);
+  for (int t = 0; t < b.Width(); ++t) {
+    b.Randomize(t, 0, features + 1, &combine_random);
+  }
   c.CombineOutputs(a, b);
   Dump(c);
   // A 2-D buffer has no stride map, unlike ResizeToMap.
@@ -272,6 +279,26 @@ static void ImageScenario(Pix *pix, int id, bool mode, int variant) {
   randomizer.set_seed(42);
   io.FromPix(shape, pix, &randomizer);
   Dump(io);
+}
+
+static Pix *Synthetic(int id) {
+    int width = id == 3 ? 1 : (id == 4 ? 2 : 3 + id * 3);
+    int height = 3 + id;
+    bool color = id >= 12;
+    Pix *pix = pixCreate(width, height, color ? 32 : 8);
+    for (int y = 0; y < height; ++y) {
+      for (int x = 0; x < width; ++x) {
+        uint32_t pixel = (x * 37 + y * 19 + id * 11) % 256;
+        if (id == 5) {
+          pixel = 73;
+        }
+        if (color) {
+          pixel = (pixel << 24) | ((255 - pixel) << 16) | ((pixel / 2) << 8);
+        }
+        pixSetPixel(pix, x, y, pixel);
+      }
+    }
+    return pix;
 }
 
 int main(int argc, char **argv) {
@@ -318,28 +345,28 @@ int main(int argc, char **argv) {
     pixDestroy(&grey);
   }
   for (int id = 3; id < 15; ++id) {
-    int width = id == 3 ? 1 : (id == 4 ? 2 : 3 + id * 3);
-    int height = 3 + id;
-    bool color = id >= 12;
-    Pix *pix = pixCreate(width, height, color ? 32 : 8);
-    for (int y = 0; y < height; ++y) {
-      for (int x = 0; x < width; ++x) {
-        uint32_t pixel = (x * 37 + y * 19 + id * 11) % 256;
-        if (id == 5) {
-          pixel = 73;
-        }
-        if (color) {
-          pixel = (pixel << 24) | ((255 - pixel) << 16) | ((pixel / 2) << 8);
-        }
-        pixSetPixel(pix, x, y, pixel);
-      }
-    }
+    Pix *pix = Synthetic(id);
     for (bool mode : {false, true}) {
       for (int variant = 0; variant < (color ? 2 : 3); ++variant) {
         ImageScenario(pix, id, mode, variant);
       }
     }
     pixDestroy(&pix);
+  }
+  for (bool mode : {false, true}) {
+    out << "BATCH " << mode << '\n';
+    Pix *p = Synthetic(6);
+    Pix *q = Synthetic(7);
+    StaticShape shape;
+    shape.SetShape(2, 0, 0, 1);
+    NetworkIO io;
+    io.set_int_mode(mode);
+    TRand randomizer;
+    randomizer.set_seed(42);
+    io.FromPixes(shape, {Image(p), Image(q)}, &randomizer);
+    Dump(io);
+    pixDestroy(&p);
+    pixDestroy(&q);
   }
   out << "END\n";
   return out ? 0 : 5;

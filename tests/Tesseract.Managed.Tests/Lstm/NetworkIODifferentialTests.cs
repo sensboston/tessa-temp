@@ -347,13 +347,24 @@ public sealed class NetworkIODifferentialTests
                     vector = scores.ToArray();
                     break;
                 }
-                case "COMBINE":
-                    b.Resize(a, features + 1);
+                case "RFLOAT":
+                    b.ResizeFloat(a, features);
                     b.Zero();
-                    b.CopyPacking(a, 0);
+                    dump = b;
+                    break;
+                case "COMBINE":
+                {
+                    b.Resize(a, features + 1);
+                    var randomizer = new TRand();
+                    randomizer.set_seed(84);
+                    for (int t = 0; t < b.Width(); ++t)
+                    {
+                        b.Randomize(t, 0, features + 1, randomizer);
+                    }
                     c.CombineOutputs(a, b);
                     dump = c;
                     break;
+                }
                 case "R2":
                     c.Resize2d(a.int_mode, 3, features);
                     c.Zero();
@@ -398,6 +409,18 @@ public sealed class NetworkIODifferentialTests
                     ++images;
                     break;
                 }
+                case "BATCH":
+                {
+                    var io = new NetworkIO { int_mode = Int(fields[1]) != 0 };
+                    var shape = new StaticShape();
+                    shape.SetShape(2, 0, 0, 1);
+                    var randomizer = new TRand();
+                    randomizer.set_seed(42);
+                    io.FromPixes(shape, new[] { Image(6, corpus), Image(7, corpus) }, randomizer);
+                    dump = io;
+                    ++images;
+                    break;
+                }
                 case "END":
                     ended = true;
                     break;
@@ -408,7 +431,7 @@ public sealed class NetworkIODifferentialTests
         }
         Assert.True(ended, "Truncated native reference.");
         Assert.Equal(128, scenarios);
-        Assert.Equal(84, images);
+        Assert.Equal(86, images);
         Assert.Equal(100000, logs);
         Assert.True(operations > 7000, "Missing operation snapshots.");
     }

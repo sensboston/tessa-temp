@@ -13,6 +13,7 @@ g++ -DNDEBUG -O2 -ffp-contract=off -ffunction-sections -fdata-sections -std=c++1
     tests/native/networkio/harness.cpp \
     "$upstream/src/lstm/stridemap.cpp" "$upstream/src/lstm/networkio.cpp" \
     "$upstream/src/ccstruct/statistc.cpp" "$upstream/src/lstm/functions.cpp" \
+    "$upstream/src/lstm/weightmatrix.cpp" \
     "$upstream/src/arch/dotproduct.cpp" "$upstream/src/arch/intsimdmatrix.cpp" \
     "$upstream/src/arch/simddetect.cpp" "$upstream/src/ccutil/params.cpp" \
     "$upstream/src/ccutil/tprintf.cpp" "$upstream/src/ccutil/serialis.cpp" \
