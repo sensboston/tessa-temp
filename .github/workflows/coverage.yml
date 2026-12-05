@@ -30,6 +30,9 @@ jobs:
           sudo apt-get install -y --no-install-recommends libpng-dev libjpeg-dev libtiff-dev zlib1g-dev 2>&1 | tee -a ci-logs/apt.log
           python3 -m pip install --user gcovr==8.4 2>&1 | tee ci-logs/pip.log
 
+      - name: Test report generator
+        run: python3 tools/coverage/test_report.py
+
       - name: Build instrumented oracle
         shell: bash
         run: |
@@ -50,7 +53,7 @@ jobs:
           mkdir -p artifacts/coverage
           gcovr --root "$PWD/oracle-build/tesseract-src" --filter "$PWD/oracle-build/tesseract-src/(src|include)/" \
             --exclude '.*/(training|viewer)/' --json-pretty --json artifacts/coverage/gcovr.json \
-            --csv artifacts/coverage/gcovr.csv --print-summary oracle-build/tesseract-build 2>&1 | tee ci-logs/gcovr.log
+            --csv artifacts/coverage/gcovr.csv --print-summary oracle-build/tesseract-build/CMakeFiles/libtesseract.dir 2>&1 | tee ci-logs/gcovr.log
           python3 tools/coverage/report.py --source oracle-build/tesseract-src --data artifacts/coverage \
             --output artifacts/coverage/COVERAGE.md 2>&1 | tee ci-logs/report.log
 
