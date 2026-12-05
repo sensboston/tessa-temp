@@ -26,7 +26,9 @@ merge sort, with a 1024-byte stack buffer or a dynamically allocated buffer.
 Elements larger than 32 bytes are sorted indirectly. Direct merge has word-32,
 word-64 and byte-copy paths. If allocation fails, it uses heap sort. Managed
 code uses managed buffers for both stack and allocated cases and an internal
-allocation-failure hook to test the fallback. The harness intercepts malloc only
+allocation-failure hook to test the fallback. A real managed allocation failure
+propagates as OutOfMemoryException rather than selecting heap sort. The harness
+intercepts malloc only
 during selected qsort calls to exercise the real glibc allocation failure path;
 the resulting permutations are compared with the managed fallback. Word and byte copy variants have
 the same element comparison and ordering behavior.
