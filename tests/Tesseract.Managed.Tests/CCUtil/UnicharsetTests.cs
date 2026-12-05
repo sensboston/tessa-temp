@@ -61,7 +61,7 @@ public sealed class UnicharsetTests
         // With the fi ligature encoding fails without a pre-cleanup.
         var ligStr = "af\uFB01ne";
         Assert.False(u.encode_string(ligStr, true, labels, null, out _));
-        ligStr = Encoding.UTF8.GetString(UNICHARSET.CleanupString(ligStr));
+        ligStr = UNICHARSET.CleanupString(ligStr);
         Assert.True(u.encode_string(ligStr, true, labels, null, out _));
         Assert.Equal(new[] { 3, 4, 4, 5, 7, 6 }, labels);
     }
