@@ -152,7 +152,7 @@ internal sealed class TFile
     internal bool DeSerialize<T>(Span<T> values) where T : unmanaged
     {
         var bytes = MemoryMarshal.AsBytes(values);
-        var itemSize = sizeof(T);
+        var itemSize = SizeOf<T>();
         if (values.Length > RemainingBytes / itemSize)
         {
             offset = data.Length;
@@ -216,7 +216,7 @@ internal sealed class TFile
         return Skip((int)length * itemSize);
     }
 
-    /// <summary>DeSerialize(std::string&) from ccutil/serialis.cpp.</summary>
+    /// <summary>DeSerialize(std::string&amp;) from ccutil/serialis.cpp.</summary>
     internal bool DeSerialize(out string value)
     {
         value = string.Empty;
@@ -254,7 +254,7 @@ internal sealed class TFile
             return false;
         }
 
-        var itemSize = sizeof(T);
+        var itemSize = SizeOf<T>();
         if (count > RemainingBytes / itemSize)
         {
             return false;
@@ -391,6 +391,13 @@ internal sealed class TFile
         var buffer = new byte[bufferSize];
         var count = FGets(buffer);
         return count == 0 ? null : Encoding.UTF8.GetString(buffer, 0, count);
+    }
+
+    /// <summary>sizeof(T) from ccutil/serialis.h using managed span metadata.</summary>
+    private static int SizeOf<T>() where T : unmanaged
+    {
+        T value = default;
+        return MemoryMarshal.AsBytes(MemoryMarshal.CreateSpan(ref value, 1)).Length;
     }
 
     /// <summary>ReverseN from ccutil/helpers.h.</summary>
