@@ -1,0 +1,174 @@
+// Partial differential reference: exercises one iterator on one list at a time.
+// This does not yet cover the multi-list and sorting scenarios required by M0.6.
+#include "lsterr.h"
+#include "serialis.h"
+#include <algorithm>
+#include <cstdint>
+#include <cstdio>
+#include <fstream>
+#include <iostream>
+#include <unordered_map>
+#include <vector>
+
+// Expose fields for snapshots without changing the upstream list algorithms.
+#define private public
+#define class struct
+#include "elst.h"
+#include "elst2.h"
+#include "clst.h"
+#undef class
+#undef private
+
+struct ForwardItem : tesseract::IntrusiveForwardList<ForwardItem>::Link {
+  explicit ForwardItem(int value) : id(value) {}
+  int id;
+};
+struct DoublyItem : tesseract::IntrusiveList<DoublyItem>::Link {
+  explicit DoublyItem(int value) : id(value) {}
+  int id;
+};
+struct ConsItem {
+  explicit ConsItem(int value) : id(value) {}
+  int id;
+};
+
+static std::uint32_t random_next(std::uint64_t &state) {
+  state = state * UINT64_C(6364136223846793005) + UINT64_C(1442695040888963407);
+  return static_cast<std::uint32_t>(state >> 33);
+}
+
+template<typename Item> struct Traits;
+template<> struct Traits<ForwardItem> {
+  using List = tesseract::IntrusiveForwardList<ForwardItem>;
+  using Link = ForwardItem;
+  static int id(Link *link) { return link->id; }
+  static constexpr bool cons = false;
+};
+template<> struct Traits<DoublyItem> {
+  using List = tesseract::IntrusiveList<DoublyItem>;
+  using Link = DoublyItem;
+  static int id(Link *link) { return link->id; }
+  static constexpr bool cons = false;
+};
+template<> struct Traits<ConsItem> {
+  using List = tesseract::ConsList<ConsItem>;
+  using Link = List::Link;
+  static int id(Link *link) { return link->data->id; }
+  static constexpr bool cons = true;
+};
+
+template<typename Item>
+static void run_scenario(std::ostream &out, int scenario) {
+  using Trait = Traits<Item>;
+  using List = typename Trait::List;
+  using Link = typename Trait::Link;
+  using Iterator = typename List::Iterator;
+  std::unordered_map<Link *, int> ids;
+  std::vector<Item *> detached;
+  std::vector<Item *> cons_items;
+  std::uint64_t state = static_cast<std::uint64_t>(scenario) + 1;
+  int operations = 50 + static_cast<int>(random_next(state) % 151);
+  {
+    List list;
+    Iterator it(&list);
+    for (int step = 0; step < operations; ++step) {
+      auto choice = random_next(state) % 11;
+      if (list.empty()) {
+        it.set_to_list(&list);
+        choice %= 4;
+      } else if (it.current_extracted()) {
+        choice = 4;
+      }
+      int result = -1;
+      if (choice < 4) {
+        auto *item = new Item(step + 1);
+        if constexpr (Trait::cons) {
+          cons_items.push_back(item);
+        }
+        switch (choice) {
+          case 0: it.add_after_then_move(item); break;
+          case 1: it.add_before_then_move(item); break;
+          case 2: it.add_after_stay_put(item); break;
+          default: it.add_before_stay_put(item); break;
+        }
+      } else if (choice == 4) {
+        it.forward();
+      } else if (choice == 5) {
+        auto *item = it.extract();
+        if constexpr (!Trait::cons) {
+          detached.push_back(item);
+        }
+      } else if (choice == 6) {
+        it.move_to_first();
+      } else if (choice == 7) {
+        it.move_to_last();
+      } else if (choice == 8) {
+        it.mark_cycle_pt();
+      } else if (choice == 9) {
+        result = it.data_relative(-1)->id;
+      } else {
+        result = it.data_relative(2)->id;
+      }
+      out << scenario << ' ' << step << ' ' << choice << ' ';
+      if (list.last != nullptr) {
+        Link *link = list.last->next;
+        do {
+          ids[link] = Trait::id(link);
+          out << Trait::id(link) << ',';
+          link = link->next;
+        } while (link != list.last->next);
+      }
+      auto emit = [&](Link *link) {
+        if (link == nullptr) {
+          out << '-';
+        } else {
+          auto found = ids.find(link);
+          if (found == ids.end()) {
+            std::cerr << "Unknown iterator link\n";
+            std::exit(2);
+          }
+          out << found->second;
+        }
+      };
+      out << '|'; emit(it.prev);
+      out << ','; emit(it.current);
+      out << ','; emit(it.next);
+      out << ','; emit(it.cycle_pt);
+      out << '|' << it.ex_current_was_last << it.ex_current_was_cycle_pt << it.started_cycling;
+      out << '|' << it.at_first() << it.at_last() << it.cycled_list() << it.current_extracted() << '|';
+      if (result < 0) {
+        out << '-';
+      } else {
+        out << result;
+      }
+      out << '\n';
+    }
+  }
+  for (auto *item : detached) {
+    delete item;
+  }
+  for (auto *item : cons_items) {
+    delete item;
+  }
+}
+
+int main(int argc, char **argv) {
+  if (argc != 2) {
+    std::cerr << "Usage: harness output-file\n";
+    return 2;
+  }
+  std::ofstream out(argv[1]);
+  if (!out) {
+    return 2;
+  }
+  for (int scenario = 0; scenario < 3000; ++scenario) {
+    if (scenario % 3 == 0) {
+      run_scenario<ForwardItem>(out, scenario);
+    } else if (scenario % 3 == 1) {
+      run_scenario<DoublyItem>(out, scenario);
+    } else {
+      run_scenario<ConsItem>(out, scenario);
+    }
+  }
+  return out ? 0 : 2;
+}

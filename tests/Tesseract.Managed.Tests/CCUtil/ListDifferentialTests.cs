@@ -1,0 +1,355 @@
+// Partial differential test. Multi-list, sort and copy scenarios remain to be added.
+using System;
+using System.IO;
+using System.Text;
+using Tesseract.CCUtil;
+using Xunit;
+using Xunit.Abstractions;
+
+namespace Tesseract.Tests.CCUtil;
+
+public sealed class ListDifferentialTests
+{
+    private readonly ITestOutputHelper output;
+
+    public ListDifferentialTests(ITestOutputHelper output)
+    {
+        this.output = output;
+    }
+
+    private sealed class ForwardItem : IntrusiveForwardList<ForwardItem>.Link
+    {
+        public ForwardItem(int id) { Id = id; }
+        public int Id { get; }
+    }
+
+    private sealed class DoublyItem : IntrusiveList<DoublyItem>.Link
+    {
+        public DoublyItem(int id) { Id = id; }
+        public int Id { get; }
+    }
+
+    private sealed class ConsItem
+    {
+        public ConsItem(int id) { Id = id; }
+        public int Id { get; }
+    }
+
+    private interface IScenario
+    {
+        bool Empty();
+        bool CurrentExtracted();
+        void Reset();
+        void Add(int choice, int id);
+        void Forward();
+        void Extract();
+        void MoveToFirst();
+        void MoveToLast();
+        void MarkCyclePt();
+        int DataRelative(int offset);
+        string Snapshot(int scenario, int step, int choice, int result);
+    }
+
+    private sealed class ForwardScenario : IScenario
+    {
+        private readonly IntrusiveForwardList<ForwardItem> list = new IntrusiveForwardList<ForwardItem>();
+        private readonly IntrusiveForwardList<ForwardItem>.Iterator it;
+
+        public ForwardScenario()
+        {
+            it = new IntrusiveForwardList<ForwardItem>.Iterator(list);
+        }
+
+        public bool Empty() => list.Empty();
+        public bool CurrentExtracted() => it.CurrentExtracted();
+        public void Reset() => it.SetToList(list);
+        public void Forward() => it.Forward();
+        public void Extract() => it.Extract();
+        public void MoveToFirst() => it.MoveToFirst();
+        public void MoveToLast() => it.MoveToLast();
+        public void MarkCyclePt() => it.MarkCyclePt();
+        public int DataRelative(int offset) => it.DataRelative(offset).Id;
+
+        public void Add(int choice, int id)
+        {
+            ForwardItem item = new ForwardItem(id);
+            switch (choice)
+            {
+                case 0:
+                    it.AddAfterThenMove(item);
+                    break;
+                case 1:
+                    it.AddBeforeThenMove(item);
+                    break;
+                case 2:
+                    it.AddAfterStayPut(item);
+                    break;
+                default:
+                    it.AddBeforeStayPut(item);
+                    break;
+            }
+        }
+
+        private static string Id(ForwardItem? link)
+        {
+            return link == null ? "-" : link.Id.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        public string Snapshot(int scenario, int step, int choice, int result)
+        {
+            StringBuilder line = new StringBuilder();
+            line.Append(scenario).Append(' ').Append(step).Append(' ').Append(choice).Append(' ');
+            if (list.last != null)
+            {
+                ForwardItem? first = list.last.next;
+                ForwardItem? link = first;
+                do
+                {
+                    line.Append(Id(link)).Append(',');
+                    link = link!.next;
+                }
+                while (link != first);
+            }
+            line.Append('|').Append(Id(it.prev)).Append(',').Append(Id(it.current)).Append(',');
+            line.Append(Id(it.next)).Append(',').Append(Id(it.cycle_pt)).Append('|');
+            line.Append(it.ex_current_was_last ? '1' : '0');
+            line.Append(it.ex_current_was_cycle_pt ? '1' : '0');
+            line.Append(it.started_cycling ? '1' : '0').Append('|');
+            line.Append(it.AtFirst() ? '1' : '0');
+            line.Append(it.AtLast() ? '1' : '0');
+            line.Append(it.CycledList() ? '1' : '0');
+            line.Append(it.CurrentExtracted() ? '1' : '0').Append('|');
+            line.Append(result < 0 ? "-" : result.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            return line.ToString();
+        }
+    }
+
+    private sealed class DoublyScenario : IScenario
+    {
+        private readonly IntrusiveList<DoublyItem> list = new IntrusiveList<DoublyItem>();
+        private readonly IntrusiveList<DoublyItem>.Iterator it;
+
+        public DoublyScenario()
+        {
+            it = new IntrusiveList<DoublyItem>.Iterator(list);
+        }
+
+        public bool Empty() => list.Empty();
+        public bool CurrentExtracted() => it.CurrentExtracted();
+        public void Reset() => it.SetToList(list);
+        public void Forward() => it.Forward();
+        public void Extract() => it.Extract();
+        public void MoveToFirst() => it.MoveToFirst();
+        public void MoveToLast() => it.MoveToLast();
+        public void MarkCyclePt() => it.MarkCyclePt();
+        public int DataRelative(int offset) => it.DataRelative(offset).Id;
+
+        public void Add(int choice, int id)
+        {
+            DoublyItem item = new DoublyItem(id);
+            switch (choice)
+            {
+                case 0:
+                    it.AddAfterThenMove(item);
+                    break;
+                case 1:
+                    it.AddBeforeThenMove(item);
+                    break;
+                case 2:
+                    it.AddAfterStayPut(item);
+                    break;
+                default:
+                    it.AddBeforeStayPut(item);
+                    break;
+            }
+        }
+
+        private static string Id(DoublyItem? link)
+        {
+            return link == null ? "-" : link.Id.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        public string Snapshot(int scenario, int step, int choice, int result)
+        {
+            StringBuilder line = new StringBuilder();
+            line.Append(scenario).Append(' ').Append(step).Append(' ').Append(choice).Append(' ');
+            if (list.last != null)
+            {
+                DoublyItem? first = list.last.next;
+                DoublyItem? link = first;
+                do
+                {
+                    line.Append(Id(link)).Append(',');
+                    link = link!.next;
+                }
+                while (link != first);
+            }
+            line.Append('|').Append(Id(it.prev)).Append(',').Append(Id(it.current)).Append(',');
+            line.Append(Id(it.next)).Append(',').Append(Id(it.cycle_pt)).Append('|');
+            line.Append(it.ex_current_was_last ? '1' : '0');
+            line.Append(it.ex_current_was_cycle_pt ? '1' : '0');
+            line.Append(it.started_cycling ? '1' : '0').Append('|');
+            line.Append(it.AtFirst() ? '1' : '0');
+            line.Append(it.AtLast() ? '1' : '0');
+            line.Append(it.CycledList() ? '1' : '0');
+            line.Append(it.CurrentExtracted() ? '1' : '0').Append('|');
+            line.Append(result < 0 ? "-" : result.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            return line.ToString();
+        }
+    }
+
+    private sealed class ConsScenario : IScenario
+    {
+        private readonly ConsList<ConsItem> list = new ConsList<ConsItem>();
+        private readonly ConsList<ConsItem>.Iterator it;
+
+        public ConsScenario()
+        {
+            it = new ConsList<ConsItem>.Iterator(list);
+        }
+
+        public bool Empty() => list.Empty();
+        public bool CurrentExtracted() => it.CurrentExtracted();
+        public void Reset() => it.SetToList(list);
+        public void Forward() => it.Forward();
+        public void Extract() => it.Extract();
+        public void MoveToFirst() => it.MoveToFirst();
+        public void MoveToLast() => it.MoveToLast();
+        public void MarkCyclePt() => it.MarkCyclePt();
+        public int DataRelative(int offset) => it.DataRelative(offset).Id;
+
+        public void Add(int choice, int id)
+        {
+            ConsItem item = new ConsItem(id);
+            switch (choice)
+            {
+                case 0:
+                    it.AddAfterThenMove(item);
+                    break;
+                case 1:
+                    it.AddBeforeThenMove(item);
+                    break;
+                case 2:
+                    it.AddAfterStayPut(item);
+                    break;
+                default:
+                    it.AddBeforeStayPut(item);
+                    break;
+            }
+        }
+
+        private static string Id(ConsList<ConsItem>.Link? link)
+        {
+            return link == null ? "-" : link.data!.Id.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        public string Snapshot(int scenario, int step, int choice, int result)
+        {
+            StringBuilder line = new StringBuilder();
+            line.Append(scenario).Append(' ').Append(step).Append(' ').Append(choice).Append(' ');
+            if (list.last != null)
+            {
+                ConsList<ConsItem>.Link? first = list.last.next;
+                ConsList<ConsItem>.Link? link = first;
+                do
+                {
+                    line.Append(Id(link)).Append(',');
+                    link = link!.next;
+                }
+                while (link != first);
+            }
+            line.Append('|').Append(Id(it.prev)).Append(',').Append(Id(it.current)).Append(',');
+            line.Append(Id(it.next)).Append(',').Append(Id(it.cycle_pt)).Append('|');
+            line.Append(it.ex_current_was_last ? '1' : '0');
+            line.Append(it.ex_current_was_cycle_pt ? '1' : '0');
+            line.Append(it.started_cycling ? '1' : '0').Append('|');
+            line.Append(it.AtFirst() ? '1' : '0');
+            line.Append(it.AtLast() ? '1' : '0');
+            line.Append(it.CycledList() ? '1' : '0');
+            line.Append(it.CurrentExtracted() ? '1' : '0').Append('|');
+            line.Append(result < 0 ? "-" : result.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            return line.ToString();
+        }
+    }
+
+    private static uint Next(ref ulong state)
+    {
+        state = unchecked(state * 6364136223846793005UL + 1442695040888963407UL);
+        return (uint)(state >> 33);
+    }
+
+    [Fact]
+    public void PartialNativeScenariosMatch()
+    {
+        string? path = Environment.GetEnvironmentVariable("TESS_LISTS_EXPECTED");
+        if (string.IsNullOrEmpty(path))
+        {
+            Assert.False(string.Equals(Environment.GetEnvironmentVariable("CI"), "true", StringComparison.OrdinalIgnoreCase),
+                "TESS_LISTS_EXPECTED is required in CI.");
+            output.WriteLine("TESS_LISTS_EXPECTED is not set; native list comparison was not run.");
+            return;
+        }
+        using StreamReader expected = new StreamReader(path);
+        for (int scenario = 0; scenario < 3000; scenario++)
+        {
+            IScenario world = (scenario % 3) switch
+            {
+                0 => new ForwardScenario(),
+                1 => new DoublyScenario(),
+                _ => new ConsScenario(),
+            };
+            ulong state = (ulong)scenario + 1;
+            int operations = 50 + (int)(Next(ref state) % 151);
+            for (int step = 0; step < operations; step++)
+            {
+                int choice = (int)(Next(ref state) % 11);
+                if (world.Empty())
+                {
+                    world.Reset();
+                    choice %= 4;
+                }
+                else if (world.CurrentExtracted())
+                {
+                    choice = 4;
+                }
+                int result = -1;
+                if (choice < 4)
+                {
+                    world.Add(choice, step + 1);
+                }
+                else
+                {
+                    switch (choice)
+                    {
+                        case 4:
+                            world.Forward();
+                            break;
+                        case 5:
+                            world.Extract();
+                            break;
+                        case 6:
+                            world.MoveToFirst();
+                            break;
+                        case 7:
+                            world.MoveToLast();
+                            break;
+                        case 8:
+                            world.MarkCyclePt();
+                            break;
+                        case 9:
+                            result = world.DataRelative(-1);
+                            break;
+                        default:
+                            result = world.DataRelative(2);
+                            break;
+                    }
+                }
+                string actual = world.Snapshot(scenario, step, choice, result);
+                string? reference = expected.ReadLine();
+                Assert.True(actual == reference,
+                    $"Scenario {scenario}, operation {step}:\nExpected: {reference ?? "<end of file>"}\nActual:   {actual}");
+            }
+        }
+        Assert.Null(expected.ReadLine());
+    }
+}

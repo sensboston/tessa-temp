@@ -32,6 +32,26 @@ jobs:
           ldd --version
           g++ -std=c++17 -O2 tests/native/stdalgo/harness.cpp -o /tmp/stdalgo-harness
           /tmp/stdalgo-harness "$RUNNER_TEMP/stdalgo-expected.txt"
+      - name: Build partial list reference
+        shell: bash
+        run: |
+          git clone --depth 1 --branch 5.5.5 https://github.com/tesseract-ocr/tesseract "$RUNNER_TEMP/tesseract"
+          test "$(git -C "$RUNNER_TEMP/tesseract" rev-parse HEAD)" = 4292f6890aa86ef64eba32090358f40f69dd6d28
+          mkdir -p "$RUNNER_TEMP/tess-generated/tesseract"
+          sed -e 's/@GENERIC_MAJOR_VERSION@/5/g' -e 's/@GENERIC_MINOR_VERSION@/5/g' \
+              -e 's/@GENERIC_MICRO_VERSION@/5/g' -e 's/@PACKAGE_VERSION@/5.5.5/g' \
+              "$RUNNER_TEMP/tesseract/include/tesseract/version.h.in" > "$RUNNER_TEMP/tess-generated/tesseract/version.h"
+          g++ -DNDEBUG -O2 -std=c++17 -I "$RUNNER_TEMP/tess-generated" \
+              -I "$RUNNER_TEMP/tesseract/src/ccutil" -I "$RUNNER_TEMP/tesseract/include" \
+              tests/native/lists/harness.cpp "$RUNNER_TEMP/tesseract/src/ccutil/errcode.cpp" \
+              -o "$RUNNER_TEMP/lists-harness"
+          "$RUNNER_TEMP/lists-harness" "$RUNNER_TEMP/lists-expected.txt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lists-reference
+          path: ${{ runner.temp }}/lists-expected.txt
+          if-no-files-found: error
+          retention-days: 1
       - uses: actions/upload-artifact@v4
         with:
           name: stdalgo-reference
@@ -56,6 +76,11 @@ jobs:
           name: stdalgo-reference
           path: stdalgo-reference
 
+      - uses: actions/download-artifact@v4
+        with:
+          name: lists-reference
+          path: lists-reference
+
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: |
@@ -73,6 +98,7 @@ jobs:
         shell: bash
         env:
           TESS_STDALGO_EXPECTED: ${{ github.workspace }}/stdalgo-reference/stdalgo-expected.txt
+          TESS_LISTS_EXPECTED: ${{ github.workspace }}/lists-reference/lists-expected.txt
         run: |
           set -o pipefail
           mkdir -p ci-logs
