@@ -110,6 +110,23 @@ public sealed class OldBaselDifferentialTests
         RunOldBl(output, "ob_two", pg, 3, MR.kNoSettings);
         RunOldBl(output, "ob_v1", pg, 0, MR.kVar1);
         RunOldBl(output, "ob_v3", pg, 0, MR.kVar3);
+        output.Add("ENDIMAGE");
+        return output;
+    }
+
+    // The x-height variants (the second pass of the harness, after every default scenario).
+    private static List<string> RunImageXh(string key, Pix bin)
+    {
+        List<string> output = new List<string>();
+        MR.Pages pg = new MR.Pages();
+        pg.bin = bin;
+        pg.img = new Image(bin);
+        pg.w = bin.Width;
+        pg.h = bin.Height;
+        pg.grey = MR.MakeGrey(bin);
+        pg.thr_half = MR.MakeThresholds(pg.w, pg.h, 2);
+        pg.thr_same = MR.MakeThresholds(pg.w, pg.h, 1);
+        output.Add("I " + key + " " + MR.N(pg.w) + " " + MR.N(pg.h));
         RunOldBl(output, "ob_xh", pg, 0, kOldXh);
         RunOldBl(output, "ob_xh_two", pg, 3, kOldXh);
         RunOldBl(output, "ob_rxh", pg, 0, kReallyOld);
@@ -394,10 +411,16 @@ public sealed class OldBaselDifferentialTests
         int corpusImages = 0;
         long lines = 0;
         bool ended = false;
+        bool xhPass = false;
         while (pos < expected.Length && !ended)
         {
             string line = expected[pos];
-            if (line.StartsWith("I ", StringComparison.Ordinal))
+            if (line == "XHPASS")
+            {
+                pos++;
+                xhPass = true;
+            }
+            else if (line.StartsWith("I ", StringComparison.Ordinal))
             {
                 string[] t = line.Split(' ');
                 string key = t[1];
@@ -405,7 +428,10 @@ public sealed class OldBaselDifferentialTests
                 if (key.StartsWith("binarize/", StringComparison.Ordinal))
                 {
                     binPath = Path.Combine(binarize, key.Substring("binarize/".Length));
-                    corpusImages++;
+                    if (!xhPass)
+                    {
+                        corpusImages++;
+                    }
                 }
                 else
                 {
@@ -416,10 +442,13 @@ public sealed class OldBaselDifferentialTests
                 Assert.Equal(1, bin.Depth);
                 Assert.Equal(int.Parse(t[2], CultureInfo.InvariantCulture), bin.Width);
                 Assert.Equal(int.Parse(t[3], CultureInfo.InvariantCulture), bin.Height);
-                List<string> actual = RunImage(key, bin);
+                List<string> actual = xhPass ? RunImageXh(key, bin) : RunImage(key, bin);
                 lines += actual.Count;
                 MR.Compare(actual, expected, ref pos, key);
-                images++;
+                if (!xhPass)
+                {
+                    images++;
+                }
             }
             else if (line == "SUITES")
             {

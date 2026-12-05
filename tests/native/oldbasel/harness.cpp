@@ -776,6 +776,21 @@ void run_image(std::ostream &out, const std::string &key, Pix *bin) {
   run_oldbl(out, "ob_two", pg, 3, kNoSettings);
   run_oldbl(out, "ob_v1", pg, 0, kVar1);
   run_oldbl(out, "ob_v3", pg, 0, kVar3);
+  out << "ENDIMAGE\n";
+}
+
+// The x-height variants run in their own pass, after every default scenario of every image, so the
+// settings cannot reach the default results.
+void run_image_xh(std::ostream &out, const std::string &key, Pix *bin) {
+  Pages pg;
+  pg.bin = bin;
+  pg.img = Image(bin);
+  pg.w = pixGetWidth(bin);
+  pg.h = pixGetHeight(bin);
+  pg.grey = make_grey(bin);
+  pg.thr_half = make_thresholds(pg.w, pg.h, 2);
+  pg.thr_same = make_thresholds(pg.w, pg.h, 1);
+  out << "I " << key << ' ' << pg.w << ' ' << pg.h << '\n';
   run_oldbl(out, "ob_xh", pg, 0, kOldXh);
   run_oldbl(out, "ob_xh_two", pg, 3, kOldXh);
   run_oldbl(out, "ob_rxh", pg, 0, kReallyOld);
@@ -1083,8 +1098,10 @@ int main(int argc, char **argv) {
   std::ofstream out(out_dir / "oldbasel-expected.txt");
 
   int images = 0;
+  std::vector<std::string> synth_names;
   std::vector<Synthetic> synthetic = make_synthetic();
   for (Synthetic &s : synthetic) {
+    synth_names.push_back(s.name);
     std::string path = (out_dir / "synthetic" / (s.name + ".pnm")).string();
     pixWrite(path.c_str(), s.bin, IFF_PNM);
     Pix *bin = pixRead(path.c_str());
@@ -1118,6 +1135,24 @@ int main(int argc, char **argv) {
     ++images;
   }
 
+  out << "XHPASS\n";
+  for (const std::string &name : synth_names) {
+    std::string path = (out_dir / "synthetic" / (name + ".pnm")).string();
+    Pix *bin = pixRead(path.c_str());
+    if (bin == nullptr || pixGetDepth(bin) != 1) {
+      std::cerr << "cannot reread synthetic image " << name << '\n';
+      return 1;
+    }
+    run_image_xh(out, "synthetic/" + name + ".pnm", bin);
+  }
+  for (const std::string &name : names) {
+    Pix *bin = pixRead((binarize / name).string().c_str());
+    if (bin == nullptr || pixGetDepth(bin) != 1) {
+      std::cerr << "cannot read " << name << '\n';
+      return 1;
+    }
+    run_image_xh(out, "binarize/" + name, bin);
+  }
   out << "SUITES\n";
   run_suites(out);
   out << "END " << images << '\n';
