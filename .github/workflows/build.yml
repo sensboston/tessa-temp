@@ -293,7 +293,11 @@ jobs:
           set -euo pipefail
           mkdir -p ci-logs
           {
-            if [ ! -x artifacts/oracle/bin/tesseract ]; then
+            # The native oracle is a Linux build; test jobs only read reference artifacts,
+            # so other runners skip it (tar cannot create its symlinks on Windows).
+            if [ "$RUNNER_OS" != "Linux" ]; then
+              echo "Native oracle not needed on $RUNNER_OS."
+            elif [ ! -x artifacts/oracle/bin/tesseract ]; then
               tools/oracle/fetch.sh
             else
               echo "Using cached native oracle."
