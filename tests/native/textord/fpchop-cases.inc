@@ -11,6 +11,13 @@ struct ChopBoundary {
   float pitch_error;
 };
 
+void trace_fpchop(const std::string &message) {
+  const char *enabled = std::getenv("TESS_FPCHOP_TRACE");
+  if (enabled != nullptr && enabled[0] != '\0') {
+    std::cerr << "fpchop trace: " << message << '\n';
+  }
+}
+
 const std::vector<ChopShape> &chop_shapes() {
   static const std::vector<ChopShape> shapes = {
       {"rectangle", {{{2, 0}, {10, 0}, {10, 8}, {2, 8}}}},
@@ -209,6 +216,7 @@ int chop_coordinate(const ChopBoundary &boundary) {
 
 void run_fixed_chop_coutline_case(std::ostream &out, const ChopShape &shape,
                                   const ChopBoundary &boundary) {
+  trace_fpchop("CHOP " + chop_case_name(shape, boundary));
   C_BLOB *blob = chop_blob(shape);
   C_OUTLINE_IT source_it(blob->out_list());
   C_OUTLINE *source = source_it.data();
@@ -227,6 +235,7 @@ void run_fixed_chop_coutline_case(std::ostream &out, const ChopShape &shape,
 
 void run_fixed_split_coutline_case(std::ostream &out, const ChopShape &shape,
                                    const ChopBoundary &boundary) {
+  trace_fpchop("SPLIT " + chop_case_name(shape, boundary));
   C_BLOB *blob = chop_blob(shape);
   C_OUTLINE *source = extract_root_outline(blob);
   C_OUTLINE_LIST left;
@@ -246,6 +255,7 @@ void run_fixed_split_coutline_case(std::ostream &out, const ChopShape &shape,
 
 void run_fixed_chop_cblob_case(std::ostream &out, const ChopShape &shape,
                                const ChopBoundary &boundary) {
+  trace_fpchop("CBLOB " + chop_case_name(shape, boundary));
   C_BLOB *blob = chop_blob(shape);
   C_OUTLINE_LIST left;
   C_OUTLINE_LIST right;
@@ -261,6 +271,7 @@ void run_fixed_chop_cblob_case(std::ostream &out, const ChopShape &shape,
 
 void run_split_to_blob_case(std::ostream &out, const ChopShape &shape,
                             const ChopBoundary &boundary) {
+  trace_fpchop("SPLIT_TO_BLOB " + chop_case_name(shape, boundary));
   C_OUTLINE_LIST left;
   C_OUTLINE_LIST right;
   split_to_blob(new BLOBNBOX(chop_blob(shape)), static_cast<int16_t>(chop_coordinate(boundary)),
@@ -361,6 +372,7 @@ void run_touching_rows(std::ostream &out) {
       {"touching_runs", {{{2, 0}, {14, 0}, {14, 2}, {8, 2}, {8, 4}, {14, 4}, {14, 6}, {2, 6}}}},
   };
   for (const ChopShape &shape : rows) {
+    trace_fpchop("MONO " + shape.name);
     TO_ROW to_row;
     to_row.fixed_pitch = 4.0f;
     BLOBNBOX_IT blob_it(to_row.blob_list());
@@ -379,6 +391,7 @@ void run_touching_rows(std::ostream &out) {
 }
 
 void run_fpchop_cases(std::ostream &out) {
+  trace_fpchop("BEGIN");
   out << "DIRECT 1\n";
   for (const ChopShape &shape : chop_shapes()) {
     for (const ChopBoundary &boundary : chop_boundaries()) {

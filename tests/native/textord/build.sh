@@ -29,7 +29,11 @@ g++ -DNDEBUG -DGRAPHICS_DISABLED -DDISABLED_LEGACY_ENGINE -O2 -ffp-contract=off 
     -L "$TESS_ORACLE_DIR/lib" -Wl,-rpath,"$TESS_ORACLE_DIR/lib" \
     -Wl,--gc-sections -lleptonica -pthread -o "$RUNNER_TEMP/textord-harness"
 mkdir -p "$output"
-"$RUNNER_TEMP/textord-harness" "$binarize" "$output" 2> "$RUNNER_TEMP/textord-harness.err"
+if ! TESS_FPCHOP_TRACE=1 "$RUNNER_TEMP/textord-harness" "$binarize" "$output" \
+    2> "$RUNNER_TEMP/textord-harness.err"; then
+  cat "$RUNNER_TEMP/textord-harness.err" >&2
+  exit 1
+fi
 sort "$RUNNER_TEMP/textord-harness.err" | uniq -c | head -20
 wc -l "$output"/*-expected.txt
 grep -q '^END 15$' "$output/blkocc-expected.txt"
