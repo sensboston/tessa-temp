@@ -366,6 +366,8 @@ public sealed class ListDifferentialTests
         void Reset(int index, int list);
         void Last(int index);
         void Forward(int index);
+        void Mark(int index);
+        bool Cycled(int index);
         void Exchange(int first, int second);
         void AddBefore(int index, int source);
         void AddAfter(int index, int source);
@@ -389,6 +391,8 @@ public sealed class ListDifferentialTests
         public void Reset(int index, int list) => its[index].SetToList(lists[list]);
         public void Last(int index) => its[index].MoveToLast();
         public void Forward(int index) => its[index].Forward();
+        public void Mark(int index) => its[index].MarkCyclePt();
+        public bool Cycled(int index) => its[index].CycledList();
         public void Exchange(int first, int second) => its[first].Exchange(its[second]);
         public void AddBefore(int index, int source) => its[index].AddListBefore(lists[source]);
         public void AddAfter(int index, int source) => its[index].AddListAfter(lists[source]);
@@ -448,6 +452,8 @@ public sealed class ListDifferentialTests
         public void Reset(int index, int list) => its[index].SetToList(lists[list]);
         public void Last(int index) => its[index].MoveToLast();
         public void Forward(int index) => its[index].Forward();
+        public void Mark(int index) => its[index].MarkCyclePt();
+        public bool Cycled(int index) => its[index].CycledList();
         public void Exchange(int first, int second) => its[first].Exchange(its[second]);
         public void AddBefore(int index, int source) => its[index].AddListBefore(lists[source]);
         public void AddAfter(int index, int source) => its[index].AddListAfter(lists[source]);
@@ -507,6 +513,8 @@ public sealed class ListDifferentialTests
         public void Reset(int index, int list) => its[index].SetToList(lists[list]);
         public void Last(int index) => its[index].MoveToLast();
         public void Forward(int index) => its[index].Forward();
+        public void Mark(int index) => its[index].MarkCyclePt();
+        public bool Cycled(int index) => its[index].CycledList();
         public void Exchange(int first, int second) => its[first].Exchange(its[second]);
         public void AddBefore(int index, int source) => its[index].AddListBefore(lists[source]);
         public void AddAfter(int index, int source) => its[index].AddListAfter(lists[source]);
@@ -614,6 +622,25 @@ public sealed class ListDifferentialTests
         Check("reset2");
         world.AddAfter(0, 1);
         Check("after1");
+        world.Reset(0, 0);
+        Check("reset0");
+        world.Reset(1, 0);
+        Check("reset1");
+        world.Forward(1);
+        Check("forward1");
+        world.Forward(1);
+        Check("forward1");
+        world.Exchange(0, 1);
+        Check("exchange_nonadjacent");
+        world.Reset(0, 0);
+        Check("reset0");
+        world.Mark(0);
+        Check("mark0");
+        while (!world.Cycled(0))
+        {
+            world.Forward(0);
+            Check("forward0");
+        }
         world.Reset(0, 0);
         Check("reset0");
         world.Reset(1, 0);

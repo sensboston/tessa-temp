@@ -317,6 +317,16 @@ static void run_multi(std::ostream &out, int scenario) {
     first.add_list_after(&lists[1]); snapshot("after1");
     first.set_to_list(&lists[0]); snapshot("reset0");
     second.set_to_list(&lists[0]); snapshot("reset1");
+    second.forward(); snapshot("forward1");
+    second.forward(); snapshot("forward1");
+    first.exchange(&second); snapshot("exchange_nonadjacent");
+    first.set_to_list(&lists[0]); snapshot("reset0");
+    first.mark_cycle_pt(); snapshot("mark0");
+    while (!first.cycled_list()) {
+      first.forward(); snapshot("forward0");
+    }
+    first.set_to_list(&lists[0]); snapshot("reset0");
+    second.set_to_list(&lists[0]); snapshot("reset1");
     second.move_to_last(); snapshot("last1");
     if constexpr (!std::is_same_v<Item, DoublyItem>) {
       lists[1].assign_to_sublist(&first, &second); snapshot("sublist");
