@@ -32,8 +32,8 @@ internal sealed class ICOORDELT : IntrusiveForwardList<ICOORDELT>.Link
     internal ICOORDELT() { }
 
     // ICOORDELT::deep_copy, points.h.
-    internal static ICOORDELT? deep_copy(ICOORDELT? source)
+    internal static ICOORDELT deep_copy(ICOORDELT source)
     {
-        return source is null ? null : new ICOORDELT(source.coord);
+        return new ICOORDELT(source.coord);
     }
 }

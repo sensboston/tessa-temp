@@ -20,6 +20,15 @@ public sealed class PointsTests
         Assert.Equal(11, a % b);
         Assert.Equal(2, a * b);
         Assert.Equal(new ICOORD(0, 0), default(ICOORD));
+        ICOORD c = new(1, 1);
+        c += a;
+        Assert.Equal(new ICOORD(4, 5), c);
+        c -= b;
+        Assert.Equal(new ICOORD(3, 3), c);
+        c *= 2;
+        Assert.Equal(new ICOORD(6, 6), c);
+        c /= 2;
+        Assert.Equal(new ICOORD(3, 3), c);
     }
 
     // points.h: coordinate operations narrow to TDimension.
