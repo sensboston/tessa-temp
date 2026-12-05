@@ -35,10 +35,32 @@ public sealed class GeometryReferenceTests
             short y3 = Next();
             short x4 = Next();
             short y4 = Next();
+            if (i % 97 == 0)
+            {
+                x1 = short.MinValue;
+                y1 = short.MaxValue;
+            }
+            if (i % 101 == 0)
+            {
+                x2 = 0;
+                y2 = 0;
+            }
             ICOORD a = new(x1, y1);
             ICOORD b = new(x2, y2);
             FCOORD f = new(x3 / 16.0f, y3 / 16.0f);
             FCOORD g = new(x4 / 16.0f, y4 / 16.0f);
+            if (i % 103 == 0)
+            {
+                f = new FCOORD(-1.0f, 0.0f);
+            }
+            if (i % 107 == 0)
+            {
+                f = new FCOORD(-1.0f, -0.0000001f);
+            }
+            if (i % 109 == 0)
+            {
+                f = new FCOORD(1.0f, 0.0000001f);
+            }
             TBOX p = new(new ICOORD(x1, y1), new ICOORD(x2, y2));
             TBOX q = new(new ICOORD(x3, y3), new ICOORD(x4, y4));
             if (i % 31 == 0)
@@ -140,6 +162,51 @@ public sealed class GeometryReferenceTests
             c.move(a);
             Float(c.b);
             Float(c.c);
+            Number(f.to_direction());
+            IntCoord(a * (short)3);
+            IntCoord(a / (short)3);
+            ICOORD ir = a;
+            ir.rotate(new FCOORD(0.6f, 0.8f));
+            IntCoord(ir);
+            ICOORD shrink = default;
+            shrink.set_with_shrink(x1 * 7, y1 * 7);
+            IntCoord(shrink);
+            FloatCoord(f * 0.5f);
+            FloatCoord(f / 2.0f);
+            Float(f.pt_to_pt_sqdist(g));
+            Float(f.pt_to_pt_dist(g));
+            Number(p.x_middle());
+            Number(p.y_middle());
+            Bool(p.contains(f));
+            Bool(p.x_almost_equal(q, 100));
+            Bool(p.almost_equal(q, 100));
+            TBOX moved = p;
+            moved.move(new ICOORD(3, -4));
+            Box(moved);
+            moved = p;
+            moved.move(new FCOORD(0.25f, -0.25f));
+            Box(moved);
+            moved = p;
+            moved.scale(0.5f);
+            Box(moved);
+            moved = p;
+            moved.scale(new FCOORD(0.5f, 0.25f));
+            Box(moved);
+            moved = p;
+            moved.pad(3, -2);
+            Box(moved);
+            moved = p;
+            moved.rotate(new FCOORD(0.6f, 0.8f));
+            Box(moved);
+            moved = p;
+            moved.rotate_large(new FCOORD(0.6f, 0.8f));
+            Box(moved);
+            moved = p;
+            moved.move_bottom_edge(-1);
+            moved.move_left_edge(2);
+            moved.move_right_edge(3);
+            moved.move_top_edge(-4);
+            Box(moved);
             Assert.Equal(lines[i], s.ToString());
         }
     }

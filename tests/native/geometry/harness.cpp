@@ -23,8 +23,13 @@ int main(int argc, char **argv) {
   for (int i = 0; i < 10000; ++i) {
     int16_t x1 = coord(), y1 = coord(), x2 = coord(), y2 = coord();
     int16_t x3 = coord(), y3 = coord(), x4 = coord(), y4 = coord();
+    if (i % 97 == 0) { x1 = INT16_MIN; y1 = INT16_MAX; }
+    if (i % 101 == 0) { x2 = 0; y2 = 0; }
     ICOORD a(x1, y1), b(x2, y2);
     FCOORD f(x3 / 16.0f, y3 / 16.0f), g(x4 / 16.0f, y4 / 16.0f);
+    if (i % 103 == 0) f = FCOORD(-1.0f, 0.0f);
+    if (i % 107 == 0) f = FCOORD(-1.0f, -0.0000001f);
+    if (i % 109 == 0) f = FCOORD(1.0f, 0.0000001f);
     TBOX p(ICOORD(x1, y1), ICOORD(x2, y2));
     TBOX q(ICOORD(x3, y3), ICOORD(x4, y4));
     if (i % 31 == 0) p = TBOX(x1, y1, x1, y1);
@@ -47,6 +52,22 @@ int main(int argc, char **argv) {
     out(s, p.intersection(q)); out(s, p.bounding_union(q));
     TBOX u = p; u += q; out(s, u); u = p; u &= q; out(s, u);
     QUAD_COEFFS c(0.125, 0.25f, -3.0f); s << ' ' << bits(c.y(f.x())); c.move(a); s << ' ' << bits(c.b) << ' ' << bits(c.c);
+    s << ' ' << static_cast<int>(f.to_direction());
+    out(s, a * static_cast<int16_t>(3)); out(s, a / static_cast<int16_t>(3));
+    ICOORD ir = a; ir.rotate(FCOORD(0.6f, 0.8f)); out(s, ir);
+    ICOORD shrink; shrink.set_with_shrink(static_cast<int>(x1) * 7, static_cast<int>(y1) * 7); out(s, shrink);
+    out(s, f * 0.5f); out(s, f / 2.0f);
+    s << ' ' << bits(f.pt_to_pt_sqdist(g)) << ' ' << bits(f.pt_to_pt_dist(g));
+    s << ' ' << p.x_middle() << ' ' << p.y_middle() << ' ' << p.contains(f);
+    s << ' ' << p.x_almost_equal(q, 100) << ' ' << p.almost_equal(q, 100);
+    TBOX moved = p; moved.move(ICOORD(3, -4)); out(s, moved);
+    moved = p; moved.move(FCOORD(0.25f, -0.25f)); out(s, moved);
+    moved = p; moved.scale(0.5f); out(s, moved);
+    moved = p; moved.scale(FCOORD(0.5f, 0.25f)); out(s, moved);
+    moved = p; moved.pad(3, -2); out(s, moved);
+    moved = p; moved.rotate(FCOORD(0.6f, 0.8f)); out(s, moved);
+    moved = p; moved.rotate_large(FCOORD(0.6f, 0.8f)); out(s, moved);
+    moved = p; moved.move_bottom_edge(-1); moved.move_left_edge(2); moved.move_right_edge(3); moved.move_top_edge(-4); out(s, moved);
     s << '\n';
   }
 }

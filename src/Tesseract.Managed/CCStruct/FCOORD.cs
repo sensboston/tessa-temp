@@ -36,6 +36,18 @@ internal struct FCOORD : IEquatable<FCOORD>
     // FCOORD::pt_to_pt_dist, points.h.
     internal readonly float pt_to_pt_dist(FCOORD pt) => MathF.Sqrt(pt_to_pt_sqdist(pt));
 
+    // FCOORD::to_direction, points.cpp.
+    internal readonly byte to_direction() => binary_angle_plus_pi(angle());
+
+    // FCOORD::binary_angle_plus_pi, points.cpp.
+    internal static byte binary_angle_plus_pi(double radians)
+    {
+        return (byte)Helpers.Modulo(Helpers.IntCastRounded((radians + Math.PI) * 128.0 / Math.PI), 256);
+    }
+
+    // FCOORD::angle_from_direction, points.cpp.
+    internal static double angle_from_direction(byte direction) => direction * Math.PI / 128.0 - Math.PI;
+
     // FCOORD::normalise, points.cpp.
     internal bool normalise()
     {
