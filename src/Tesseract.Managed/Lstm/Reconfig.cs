@@ -1,14 +1,13 @@
-// Port of Tesseract 5.5.5 src/lstm/reconfig.h and src/lstm/reconfig.cpp (M1.5: the graph
-// without the forward pass).
+// Port of Tesseract 5.5.5 src/lstm/reconfig.h and src/lstm/reconfig.cpp.
 //
 // Ported: the constructor, OutputShape, spec, XScaleFactor, DeSerialize (with the
-// parameter and overflow checks).
+// parameter and overflow checks), Forward.
 //
 // Not ported:
 // - Serialize, Backward.
-// - Forward: throws until M1.6.
 using System;
 using Tesseract.CCUtil;
+using static Tesseract.Lstm.FlexDimensions;
 
 namespace Tesseract.Lstm;
 
@@ -94,10 +93,29 @@ internal class Reconfig : Network
     }
 
     // reconfig.cpp: Reconfig::Forward. Runs forward propagation of activations on the
-    // input line. See Network for a detailed discussion of the arguments. Ported in M1.6.
+    // input line. See Network for a detailed discussion of the arguments.
     internal override void Forward(bool debug, NetworkIO input, TransposedArray? input_transpose,
                                    NetworkScratch scratch, NetworkIO output)
     {
-        throw new NotImplementedException("Reconfig::Forward is ported in M1.6.");
+        output.ResizeScaled(input, x_scale_, y_scale_, no_);
+        StrideMap.Index destIndex = new StrideMap.Index(output.stride_map);
+        do
+        {
+            int outT = destIndex.t;
+            StrideMap.Index srcIndex = new StrideMap.Index(input.stride_map,
+                destIndex.index(FD_BATCH), destIndex.index(FD_HEIGHT) * y_scale_,
+                destIndex.index(FD_WIDTH) * x_scale_);
+            for (int x = 0; x < x_scale_; ++x)
+            {
+                for (int y = 0; y < y_scale_; ++y)
+                {
+                    StrideMap.Index srcXY = srcIndex;
+                    if (srcXY.AddOffset(x, FD_WIDTH) && srcXY.AddOffset(y, FD_HEIGHT))
+                    {
+                        output.CopyTimeStepGeneral(outT, (x * y_scale_ + y) * ni_, ni_, input, srcXY.t, 0);
+                    }
+                }
+            }
+        } while (destIndex.Increment());
     }
 }

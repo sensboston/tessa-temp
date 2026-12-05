@@ -1,13 +1,12 @@
-// Port of Tesseract 5.5.5 src/lstm/convolve.h and src/lstm/convolve.cpp (M1.5: the graph
-// without the forward pass).
+// Port of Tesseract 5.5.5 src/lstm/convolve.h and src/lstm/convolve.cpp.
 //
-// Ported: the constructor, spec, DeSerialize (with the parameter and overflow checks).
+// Ported: the constructor, spec, DeSerialize (with the parameter and overflow checks), Forward.
 //
 // Not ported:
 // - Serialize, Backward.
-// - Forward: throws until M1.6.
 using System;
 using Tesseract.CCUtil;
+using static Tesseract.Lstm.FlexDimensions;
 
 namespace Tesseract.Lstm;
 
@@ -78,10 +77,43 @@ internal sealed class Convolve : Network
     }
 
     // convolve.cpp: Convolve::Forward. Runs forward propagation of activations on the
-    // input line. See Network for a detailed discussion of the arguments. Ported in M1.6.
+    // input line. See Network for a detailed discussion of the arguments.
     internal override void Forward(bool debug, NetworkIO input, TransposedArray? input_transpose,
                                    NetworkScratch scratch, NetworkIO output)
     {
-        throw new NotImplementedException("Convolve::Forward is ported in M1.6.");
+        output.Resize(input, no_);
+        int yScale = 2 * half_y_ + 1;
+        StrideMap.Index destIndex = new StrideMap.Index(output.stride_map);
+        do
+        {
+            int t = destIndex.t;
+            int outIx = 0;
+            for (int x = -half_x_; x <= half_x_; ++x, outIx += yScale * ni_)
+            {
+                StrideMap.Index xIndex = destIndex;
+                if (!xIndex.AddOffset(x, FD_WIDTH))
+                {
+                    output.Randomize(t, outIx, yScale * ni_,
+                        randomizer_ ?? throw new InvalidOperationException("Convolve requires a network randomizer for padding."));
+                }
+                else
+                {
+                    int outIy = outIx;
+                    for (int y = -half_y_; y <= half_y_; ++y, outIy += ni_)
+                    {
+                        StrideMap.Index yIndex = xIndex;
+                        if (!yIndex.AddOffset(y, FD_HEIGHT))
+                        {
+                            output.Randomize(t, outIy, ni_,
+                                randomizer_ ?? throw new InvalidOperationException("Convolve requires a network randomizer for padding."));
+                        }
+                        else
+                        {
+                            output.CopyTimeStepGeneral(t, outIy, ni_, input, yIndex.t, 0);
+                        }
+                    }
+                }
+            }
+        } while (destIndex.Increment());
     }
 }

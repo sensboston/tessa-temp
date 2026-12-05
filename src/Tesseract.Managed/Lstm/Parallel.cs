@@ -1,11 +1,9 @@
-// Port of Tesseract 5.5.5 src/lstm/parallel.h and src/lstm/parallel.cpp (M1.5: the graph
-// without the forward pass).
+// Port of Tesseract 5.5.5 src/lstm/parallel.h and src/lstm/parallel.cpp.
 //
-// Ported: the constructor, OutputShape, spec.
+// Ported: the constructor, OutputShape, spec, inference Forward.
 //
 // Not ported:
 // - Backward (training).
-// - Forward: throws until M1.6.
 using System;
 using System.Text;
 using Tesseract.CCUtil;
@@ -79,10 +77,73 @@ internal sealed class Parallel : Plumbing
     }
 
     // parallel.cpp: Parallel::Forward. Runs forward propagation of activations on the
-    // input line. See Network for a detailed discussion of the arguments. Ported in M1.6.
+    // input line. See Network for a detailed discussion of the arguments. Upstream passes
+    // nullptr as the transposed input to the children, except for a replicated parallel in
+    // training, whose transposed copy is only used by the backward pass of FullyConnected;
+    // the children of a recognizer get nullptr here as well. debug only selects the
+    // DisplayForward of the GRAPHICS_DISABLED build, which is not ported.
     internal override void Forward(bool debug, NetworkIO input, TransposedArray? input_transpose,
                                    NetworkScratch scratch, NetworkIO output)
     {
-        throw new NotImplementedException("Parallel::Forward is ported in M1.6.");
+        // parallel_debug of upstream only selects the DisplayForward of the container (not
+        // ported); the children never get the debug flag of a container that is not a
+        // plain NT_PARALLEL.
+        if (debug && type_ != NetworkType.NT_PARALLEL)
+        {
+            debug = false;
+        }
+        int stackSize = stack_.Count;
+        if (type_ == NetworkType.NT_PAR_2D_LSTM)
+        {
+            // Special case. We need to split the input into the 4 children, and the
+            // children run in parallel upstream (OpenMP) into separate outputs.
+            NetworkScratch.IO[] results = new NetworkScratch.IO[stackSize];
+            try
+            {
+                for (int i = 0; i < stackSize; ++i)
+                {
+                    results[i].Resize(input, stack_[i].NumOutputs(), scratch);
+                }
+                for (int i = 0; i < stackSize; ++i)
+                {
+                    stack_[i].Forward(debug, input, null, scratch, results[i].get);
+                }
+                // Now pack all the results (serially) into the output.
+                int out_offset = 0;
+                output.Resize(results[0].get, NumOutputs());
+                for (int i = 0; i < stackSize; ++i)
+                {
+                    out_offset = output.CopyPacking(results[i].get, out_offset);
+                }
+            }
+            finally
+            {
+                for (int i = 0; i < stackSize; ++i)
+                {
+                    results[i].Dispose();
+                }
+            }
+        }
+        else
+        {
+            // Computes the output of each child, one after the other, with the same input.
+            using NetworkScratch.IO result = new NetworkScratch.IO(input, scratch);
+            // Run each network, putting the outputs into result.
+            int outOffset = 0;
+            for (int i = 0; i < stackSize; ++i)
+            {
+                stack_[i].Forward(debug, input, null, scratch, result.get);
+                // All networks must have the same output width.
+                if (i == 0)
+                {
+                    output.Resize(result.get, NumOutputs());
+                }
+                else if (result.get.Width() != output.Width())
+                {
+                    throw new TessErrorException("ASSERT_HOST(result->Width() == output->Width()) in Parallel::Forward");
+                }
+                outOffset = output.CopyPacking(result.get, outOffset);
+            }
+        }
     }
 }

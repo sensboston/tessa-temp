@@ -16,6 +16,7 @@ internal sealed partial class NetworkIO
     internal bool int_mode;
     internal StrideMap stride_map { get; } = new();
     internal Generic2DArray<float> float_array => f_;
+    internal Generic2DArray<sbyte> int_array => i_;
 
     // networkio.h: NetworkIO::NetworkIO.
     public NetworkIO()
@@ -240,13 +241,19 @@ internal sealed partial class NetworkIO
                 if (i_[dest_t][j] < src.i_[src_t][j])
                 {
                     i_[dest_t][j] = src.i_[src_t][j];
-                    max_line[j] = src_t;
+                    if (max_line.Length != 0)
+                    {
+                        max_line[j] = src_t;
+                    }
                 }
             }
             else if (f_[dest_t][j] < src.f_[src_t][j])
             {
                 f_[dest_t][j] = src.f_[src_t][j];
-                max_line[j] = src_t;
+                if (max_line.Length != 0)
+                {
+                    max_line[j] = src_t;
+                }
             }
         }
     }

@@ -1,17 +1,17 @@
-// Port of Tesseract 5.5.5 src/lstm/fullyconnected.h and src/lstm/fullyconnected.cpp (M1.5:
-// the graph without the forward pass).
+// Port of Tesseract 5.5.5 src/lstm/fullyconnected.h and src/lstm/fullyconnected.cpp.
 //
 // Ported: the constructor, OutputShape, spec, ChangeType, SetEnableTraining (the state
 // machine; the InitBackward call of the transition to training is not available),
-// DeSerialize (with the dimension check of the weight matrix).
+// DeSerialize (with the dimension check of the weight matrix), inference Forward, SetupForward,
+// the activation helpers and the int8/float ForwardTimeStep paths.
 //
 // Not ported:
 // - Training: InitWeights, RemapOutputs, ConvertToInt, Update, CountAlternators, Backward,
 //   BackwardTimeStep, FinishBackward, and the source_t_ and external_source_ members.
 // - Serialize, DebugWeights.
-// - Forward, SetupForward, the ForwardTimeStep overloads and the acts_ and int_mode_
-//   members: M1.6. Forward throws until then.
+// - Training-only activation storage, transposed source and backward helpers.
 using System;
+using System.Diagnostics;
 using Tesseract.CCUtil;
 
 namespace Tesseract.Lstm;
@@ -30,6 +30,10 @@ internal sealed class FullyConnected : Network
 
     // fullyconnected.h: weights_, read access for the LSTM, the tests and the dumps.
     internal WeightMatrix Weights => weights_;
+
+    // fullyconnected.h: int_mode_. The input mode saved by SetupForward.
+    private bool int_mode_;
+
 
     // fullyconnected.cpp: FullyConnected::OutputShape. Returns the shape output from the
     // network given an input shape (which may be partially unknown ie zero).
@@ -156,6 +160,94 @@ internal sealed class FullyConnected : Network
     internal override void Forward(bool debug, NetworkIO input, TransposedArray? input_transpose,
                                    NetworkScratch scratch, NetworkIO output)
     {
-        throw new NotImplementedException("FullyConnected::Forward is ported in M1.6.");
+        int width = input.Width();
+        if (type_ == NetworkType.NT_SOFTMAX)
+        {
+            output.ResizeFloat(input, no_);
+        }
+        else if (weights_.IsIntMode && !input.int_mode)
+        {
+            output.ResizeToMap(true, input.stride_map, no_);
+            weights_.InitFloatFromInt();
+        }
+        else
+        {
+            output.Resize(input, no_);
+        }
+
+        SetupForward(input, input_transpose);
+        using NetworkScratch.FloatVec tempLine = new NetworkScratch.FloatVec(no_, scratch);
+        using NetworkScratch.FloatVec currentInput = new NetworkScratch.FloatVec(ni_, scratch);
+        Span<float> temp = tempLine.get;
+        Span<float> floatInput = currentInput.get;
+        for (int t = 0; t < width; ++t)
+        {
+            if (input.int_mode)
+            {
+                ForwardTimeStep(input.i(t), temp);
+            }
+            else
+            {
+                input.ReadTimeStep(t, floatInput);
+                ForwardTimeStep(floatInput, t, temp);
+            }
+            output.WriteTimeStep(t, temp);
+        }
+        output.ZeroInvalidElements();
     }
+    // fullyconnected.cpp: FullyConnected::SetupForward. Saves the input mode for reusable forward steps.
+    internal void SetupForward(NetworkIO input, TransposedArray? inputTranspose)
+    {
+        int_mode_ = input.int_mode;
+    }
+
+    // fullyconnected.cpp: FullyConnected::ForwardTimeStep(const TFloat*, int, TFloat*).
+    internal void ForwardTimeStep(ReadOnlySpan<float> input, int time, Span<float> outputLine)
+    {
+        Debug.Assert(!int_mode_);
+        weights_.MatrixDotVector(input, outputLine);
+        ForwardTimeStep(outputLine);
+    }
+
+    // fullyconnected.cpp: FullyConnected::ForwardTimeStep(const int8_t*, TFloat*).
+    internal void ForwardTimeStep(ReadOnlySpan<sbyte> input, Span<float> outputLine)
+    {
+        Debug.Assert(int_mode_);
+        weights_.MatrixDotVector(input, outputLine);
+        ForwardTimeStep(outputLine);
+    }
+
+    // fullyconnected.cpp: FullyConnected::ForwardTimeStep(TFloat*). Applies the configured activation.
+    internal void ForwardTimeStep(Span<float> outputLine)
+    {
+        if (type_ == NetworkType.NT_TANH)
+        {
+            Functions.FuncInplaceGFunc(outputLine);
+        }
+        else if (type_ == NetworkType.NT_LOGISTIC)
+        {
+            Functions.FuncInplaceFFunc(outputLine);
+        }
+        else if (type_ == NetworkType.NT_POSCLIP)
+        {
+            Functions.FuncInplace(outputLine, Functions.ClipFFunc);
+        }
+        else if (type_ == NetworkType.NT_SYMCLIP)
+        {
+            Functions.FuncInplace(outputLine, Functions.ClipGFunc);
+        }
+        else if (type_ == NetworkType.NT_RELU)
+        {
+            Functions.FuncInplace(outputLine, Functions.Relu);
+        }
+        else if (type_ == NetworkType.NT_SOFTMAX || type_ == NetworkType.NT_SOFTMAX_NO_CTC)
+        {
+            Functions.SoftmaxInPlace(outputLine);
+        }
+        else if (type_ != NetworkType.NT_LINEAR)
+        {
+            throw new TessErrorException("Invalid fully-connected type.");
+        }
+    }
+
 }

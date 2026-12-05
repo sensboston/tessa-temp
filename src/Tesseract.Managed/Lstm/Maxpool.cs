@@ -1,13 +1,12 @@
-// Port of Tesseract 5.5.5 src/lstm/maxpool.h and src/lstm/maxpool.cpp (M1.5: the graph
-// without the forward pass).
+// Port of Tesseract 5.5.5 src/lstm/maxpool.h and src/lstm/maxpool.cpp.
 //
-// Ported: the constructor, spec, DeSerialize.
+// Ported: the constructor, spec, DeSerialize, Forward.
 //
 // Not ported:
-// - Backward and the maxes_ and back_map_ members it needs (training).
-// - Forward: throws until M1.6.
+// - Backward and its max-index map (training).
 using System;
 using Tesseract.CCUtil;
+using static Tesseract.Lstm.FlexDimensions;
 
 namespace Tesseract.Lstm;
 
@@ -38,10 +37,31 @@ internal sealed class Maxpool : Reconfig
     }
 
     // maxpool.cpp: Maxpool::Forward. Runs forward propagation of activations on the input
-    // line. See Network for a detailed discussion of the arguments. Ported in M1.6.
+    // line. See Network for a detailed discussion of the arguments.
     internal override void Forward(bool debug, NetworkIO input, TransposedArray? input_transpose,
                                    NetworkScratch scratch, NetworkIO output)
     {
-        throw new NotImplementedException("Maxpool::Forward is ported in M1.6.");
+        output.ResizeScaled(input, x_scale_, y_scale_, no_);
+        StrideMap.Index destIndex = new StrideMap.Index(output.stride_map);
+        do
+        {
+            int outT = destIndex.t;
+            StrideMap.Index srcIndex = new StrideMap.Index(input.stride_map,
+                destIndex.index(FD_BATCH), destIndex.index(FD_HEIGHT) * y_scale_,
+                destIndex.index(FD_WIDTH) * x_scale_);
+            int inT = srcIndex.t;
+            output.CopyTimeStepFrom(outT, input, inT);
+            for (int x = 0; x < x_scale_; ++x)
+            {
+                for (int y = 0; y < y_scale_; ++y)
+                {
+                    StrideMap.Index srcXY = srcIndex;
+                    if (srcXY.AddOffset(x, FD_WIDTH) && srcXY.AddOffset(y, FD_HEIGHT))
+                    {
+                        output.MaxpoolTimeStep(outT, input, srcXY.t, Span<int>.Empty);
+                    }
+                }
+            }
+        } while (destIndex.Increment());
     }
 }

@@ -9,8 +9,8 @@
 // header and dispatches to the layer DeSerialize).
 //
 // Not ported:
-// - Forward is declared (the M1.6 and M1.7 contract) and every layer throws
-//   NotImplementedException until those tasks land.
+// - Forward is declared here; non-LSTM inference layers are implemented in M1.6.
+//   LSTM::Forward remains a NotImplementedException until M1.7.
 // - Training: InitWeights, RemapOutputs, ConvertToInt, Update, CountAlternators, Backward,
 //   Random. Recognition models are loaded, never trained or converted here.
 // - Serialize: models are not written.
@@ -296,8 +296,8 @@ internal abstract class Network
     // The output array will be resized as needed so that its 1st dimension is
     // equal to the input, and the 2nd dimension is equal to NumOutputs().
     // The input_transpose is only used by FullyConnected (and so by LSTM) during
-    // training. Every layer throws NotImplementedException until M1.6 (non-LSTM
-    // layers) and M1.7 (LSTM) port the bodies.
+    // training. Non-LSTM inference layers are implemented in M1.6; LSTM::Forward
+    // remains unimplemented until M1.7.
     internal abstract void Forward(bool debug, NetworkIO input, TransposedArray? input_transpose,
                                    NetworkScratch scratch, NetworkIO output);
 
