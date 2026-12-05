@@ -1001,7 +1001,7 @@ index 00000000..d1555ee3
 +} // namespace tesseract
 +#endif
 diff --git a/src/lstm/lstmrecognizer.cpp b/src/lstm/lstmrecognizer.cpp
-index defbbe76..a34a1928 100644
+index defbbe76..66a8f295 100644
 --- a/src/lstm/lstmrecognizer.cpp
 +++ b/src/lstm/lstmrecognizer.cpp
 @@ -29,6 +29,7 @@
@@ -1012,15 +1012,14 @@ index defbbe76..a34a1928 100644
  #include "normalis.h"
  #include "pageres.h"
  #include "plumbing.h"
-@@ -396,6 +397,7 @@ bool LSTMRecognizer::RecognizeLine(const ImageData &image_data,
-                                    float invert_threshold, bool debug,
-                                    bool re_invert, bool upside_down, float *scale_factor,
-                                    NetworkIO *inputs, NetworkIO *outputs) {
+@@ -414,12 +415,15 @@ bool LSTMRecognizer::RecognizeLine(const ImageData &image_data,
+   if (upside_down) {
+     pixRotate180(pix, pix);
+   }
++  // Only start a trace after image preparation has succeeded.
 +  LSTMDump dump(image_data, *network_);
-   // This ensures consistent recognition results.
-   SetRandomSeed();
-   int min_width = network_->XScaleFactor();
-@@ -419,7 +421,8 @@ bool LSTMRecognizer::RecognizeLine(const ImageData &image_data,
+   // Reduction factor from image to coords.
+   *scale_factor = min_width / *scale_factor;
    inputs->set_int_mode(IntInput());
    SetRandomSeed();
    Input::PreparePixInput(network_->InputShape(), pix, &randomizer_, inputs);
@@ -1030,7 +1029,7 @@ index defbbe76..a34a1928 100644
    // Check for auto inversion.
    if (invert_threshold > 0.0f) {
      float pos_min, pos_mean, pos_sd;
-@@ -431,7 +434,8 @@ bool LSTMRecognizer::RecognizeLine(const ImageData &image_data,
+@@ -431,7 +435,8 @@ bool LSTMRecognizer::RecognizeLine(const ImageData &image_data,
        SetRandomSeed();
        pixInvert(pix, pix);
        Input::PreparePixInput(network_->InputShape(), pix, &randomizer_, &inv_inputs);
@@ -1040,7 +1039,7 @@ index defbbe76..a34a1928 100644
        float inv_min, inv_mean, inv_sd;
        OutputStats(inv_outputs, &inv_min, &inv_mean, &inv_sd);
        if (inv_mean > pos_mean) {
-@@ -446,11 +450,26 @@ bool LSTMRecognizer::RecognizeLine(const ImageData &image_data,
+@@ -446,11 +451,26 @@ bool LSTMRecognizer::RecognizeLine(const ImageData &image_data,
          // Inverting was not an improvement, so undo and run again, so the
          // outputs match the best forward result.
          SetRandomSeed();

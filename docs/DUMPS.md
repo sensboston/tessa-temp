@@ -442,7 +442,7 @@ The first weighted layer uses float input even in this int8 model; an int8
 model is therefore not guaranteed to have bit-identical auto and generic output.
 CI records the full per-model counts on each run.
 
-The archive contains generic traces only. All 331 lines are run with each of
+The archive contains generic traces only. All 323 lines are run with each of
 eng, deu, ara and hin fast; best is capped at 16 per model, chosen round-robin
 by source. Russian and Chinese models use three Latin lines as loading smoke
 tests because the pinned corpus has no suitable source pages. Auto and generic

@@ -28,7 +28,8 @@ def make_lines(corpus, tesseract, output, manifest):
     source_manifest = Path(__file__).resolve().parents[2] / "corpus/manifest.tsv"
     with source_manifest.open(newline="", encoding="utf-8") as f:
         sources = sorted(row["path"] for row in csv.DictReader(f, delimiter="\t")
-                         if row["set"] in ("blocks", "pages"))
+                         if row["set"] in ("blocks", "pages")
+                         and row["path"] != "pages/phototestrot.tif")
     for source in sources:
         lang = LANGUAGES.get(source, "eng")
         psm = 3 if source.startswith("pages/") else 6

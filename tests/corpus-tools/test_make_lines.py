@@ -20,7 +20,8 @@ class MakeLinesTests(unittest.TestCase):
             corpus = base / "corpus"
             with (ROOT / "corpus/manifest.tsv").open(newline="") as f:
                 sources = [row["path"] for row in csv.DictReader(f, delimiter="\t")
-                           if row["set"] in ("pages", "blocks")]
+                           if row["set"] in ("pages", "blocks")
+                           and row["path"] != "pages/phototestrot.tif"]
             for source in sources:
                 path = corpus / source
                 path.parent.mkdir(parents=True, exist_ok=True)

@@ -22,7 +22,7 @@ The `test` revision is the submodule revision used by Tesseract 5.5.5.
 | `models` | 12 | Fast and best models for English, German, Russian, Arabic, Hindi and Simplified Chinese. |
 | `blocks` | 8 | Small or single-block samples, including Latin, Arabic RTL, Devanagari, slanted text and synthetic font samples. |
 | `pages` | 7 | Single-column printed pages, varied Latin text, a multi-column page with a picture, rotated text and scanned pages. |
-| `lines` | 331 | Generated grayscale textline crops from pages and blocks; see `corpus/lines.tsv`. |
+| `lines` | 323 | Generated grayscale textline crops from pages and blocks; see `corpus/lines.tsv`. |
 
 ### Models
 
@@ -121,7 +121,11 @@ python3 tools/corpus/make_lines.py --corpus artifacts/corpus \
 python3 -m unittest discover -s tests/corpus-tools -v
 ```
 
-The pinned list contains 305 English, 12 German, 1 Arabic and 13 Hindi source
+The rotated page `phototestrot.tif` is excluded: PSM 3 returns vertical crops
+that are not horizontal raw text lines for PSM 13. It remains in `pages` for
+later layout work.
+
+The pinned list contains 297 English, 12 German, 1 Arabic and 13 Hindi source
 lines. The full list and crop hashes are in `corpus/lines.tsv`. Oracle CI
 regenerates the set twice, checks both manifests against each other and against
 the committed file, and uploads the crops without committing image files.

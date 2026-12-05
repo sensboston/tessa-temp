@@ -197,9 +197,15 @@ def main():
                         trace = target / 'lstm'
                         indexes = list(trace.rglob('index.tsv')) if trace.exists() else []
                         if not indexes:
-                            raise RuntimeError(f'no network trace for {quality}/{lang}/{row["path"]}/{mode}')
+                            raise RuntimeError(f'no network trace for {quality}/{lang}/{row["path"]}/{mode}\n'
+                                               f'{result.stderr.decode(errors="replace")}')
                         for index in indexes:
-                            text = validate_index(index)
+                            try:
+                                text = validate_index(index)
+                            except ValueError as error:
+                                raise ValueError(f'{quality}/{lang}/{row["path"]}/{mode}: {error}\n'
+                                                 f'{index.read_text()}\nstderr: '
+                                                 f'{result.stderr.decode(errors="replace")}') from error
                             if '\nlayer\t' not in text or '\noutput\t' not in text or '\nlabels' not in text:
                                 raise RuntimeError(f'incomplete network trace: {index}')
                             if mode == 'generic' and row is chosen[0]:
