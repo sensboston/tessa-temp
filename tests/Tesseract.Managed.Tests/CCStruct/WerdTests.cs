@@ -262,10 +262,30 @@ public sealed class WerdTests
     }
 
     [Fact]
-    public void RowFromTextordRowNeedsBlobbox()
+    public void RowFromTextordRowCopiesTheLineStatistics()
     {
-        NotImplementedException e = Assert.Throws<NotImplementedException>(() => new ROW(new object(), 1, 1));
-        Assert.Contains("M3.4", e.Message);
+        TO_ROW to_row = new TO_ROW();
+        to_row.xheight = 12.5f;
+        to_row.body_size = 20.0f;
+        to_row.ascrise = 6.5f;
+        to_row.descdrop = -4.0f;
+        to_row.baseline = new QSPLINE(1, new[] { 0, 100 }, new[] { 0.0, 0.5, 4.0 });
+        ROW row = new ROW(to_row, 3, 11);
+        Assert.Equal(3, row.kern());
+        Assert.Equal(11, row.space());
+        Assert.Equal(12.5f, row.x_height());
+        Assert.Equal(20.0f, row.body_size());
+        Assert.Equal(6.5f, row.ascenders());
+        Assert.Equal(-4.0f, row.descenders());
+        Assert.Equal(24.0f, row.base_line(40.0f));
+        Assert.Null(row.para());
+        Assert.False(row.has_drop_cap());
+        Assert.Equal(0, row.lmargin());
+        Assert.Equal(0, row.rmargin());
+        Assert.True(row.word_list().Empty());
+        // The spline is copied, not shared.
+        to_row.baseline.move(new ICOORD(10, 10));
+        Assert.Equal(24.0f, row.base_line(40.0f));
     }
 
     [Fact]
