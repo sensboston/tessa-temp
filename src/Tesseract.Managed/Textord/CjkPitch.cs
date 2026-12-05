@@ -1423,8 +1423,7 @@ internal static class CjkPitch
         {
             foreach (FPRow row in rows_)
             {
-                // Mutation B: the estimations are not written to the rows.
-                _ = row;
+                row.OutputEstimations();
             }
 
             // Don't we need page-level estimation of gaps/spaces? (as upstream)
