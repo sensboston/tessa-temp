@@ -259,6 +259,9 @@ static void run_multi(std::ostream &out, int scenario) {
   for (int i = 0; i < 3; ++i) {
     sizes[i] = 2 + static_cast<int>(random_next(state) % 3);
   }
+  if (scenario % 4 == 0) {
+    sizes[2] = 0;
+  }
   {
     List lists[3];
     Iterator first(&lists[0]);
@@ -339,7 +342,7 @@ static void run_multi(std::ostream &out, int scenario) {
     while (!first.cycled_list()) {
       first.forward(); snapshot("forward0");
     }
-    for (int i = 0; i < 8; ++i) {
+    for (int i = 0; i < 12; ++i) {
       first.forward(); snapshot("forward0");
     }
     first.set_to_list(&lists[0]); snapshot("reset0");
@@ -371,8 +374,17 @@ static void run_multi(std::ostream &out, int scenario) {
       }
       snapshot("clear2");
     }
+    if constexpr (Trait::cons) {
+      Item *existing = lists[1].last->next->data;
+      lists[2].add_sorted(compare_item<Item>, false, existing); snapshot("same_data_first");
+      lists[2].add_sorted(compare_item<Item>, false, existing); snapshot("same_data_second");
+      lists[2].shallow_clear(); snapshot("clear2");
+    }
     lists[2].shallow_copy(&lists[1]); snapshot("shallow");
     if constexpr (Trait::cons) {
+      Item *existing = lists[1].last->next->data;
+      bool added = lists[1].add_sorted(compare_item<Item>, true, existing);
+      snapshot(added ? "duplicate_added" : "duplicate_rejected");
       lists[0].set_subtract(compare_item<Item>, false, &lists[1], &lists[2]); snapshot("subtract_all");
     }
     // Avoid destroying the aliased nodes twice; shallow_copy shares the ring.

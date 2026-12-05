@@ -379,6 +379,8 @@ public sealed class ListDifferentialTests
         void PartialSublist();
         void Clear2();
         void SubtractAll();
+        void AddSameData();
+        bool AddExistingUnique();
         string Snapshot(int scenario, int step, string operation);
     }
 
@@ -407,6 +409,8 @@ public sealed class ListDifferentialTests
         public void PartialSublist() => lists[2].AssignToSublist(its[0], its[1]);
         public void Clear2() => lists[2].Clear();
         public void SubtractAll() => throw new InvalidOperationException();
+        public void AddSameData() => throw new InvalidOperationException();
+        public bool AddExistingUnique() => throw new InvalidOperationException();
         private static string Id(ForwardItem? link)
         {
             return link == null ? "-" : link.Id.ToString(System.Globalization.CultureInfo.InvariantCulture);
@@ -471,6 +475,8 @@ public sealed class ListDifferentialTests
         public void PartialSublist() => throw new InvalidOperationException();
         public void Clear2() => lists[2].Clear();
         public void SubtractAll() => throw new InvalidOperationException();
+        public void AddSameData() => throw new InvalidOperationException();
+        public bool AddExistingUnique() => throw new InvalidOperationException();
         private static string Id(DoublyItem? link)
         {
             return link == null ? "-" : link.Id.ToString(System.Globalization.CultureInfo.InvariantCulture);
@@ -535,6 +541,8 @@ public sealed class ListDifferentialTests
         public void PartialSublist() => lists[2].AssignToSublist(its[0], its[1]);
         public void Clear2() => lists[2].ShallowClear();
         public void SubtractAll() => lists[0].SetSubtract((a, b) => (a.Id % 5).CompareTo(b.Id % 5), false, lists[1], lists[2]);
+        public void AddSameData() => lists[2].AddSorted((a, b) => (a.Id % 5).CompareTo(b.Id % 5), false, lists[1].last!.next!.data!);
+        public bool AddExistingUnique() => lists[1].AddSorted((a, b) => (a.Id % 5).CompareTo(b.Id % 5), true, lists[1].last!.next!.data!);
         private static string Id(ConsList<ConsItem>.Link? link)
         {
             return link == null ? "-" : link.data!.Id.ToString(System.Globalization.CultureInfo.InvariantCulture);
@@ -619,6 +627,10 @@ public sealed class ListDifferentialTests
         {
             sizes[i] = 2 + (int)(Next(ref state) % 3);
         }
+        if (scenario % 4 == 0)
+        {
+            sizes[2] = 0;
+        }
         IMulti world = kind switch
         {
             0 => new ForwardMulti(),
@@ -697,7 +709,7 @@ public sealed class ListDifferentialTests
             world.Forward(0);
             Check("forward0");
         }
-        for (int i = 0; i < 8; i++)
+        for (int i = 0; i < 12; i++)
         {
             world.Forward(0);
             Check("forward0");
@@ -744,10 +756,21 @@ public sealed class ListDifferentialTests
             world.Clear2();
             Check("clear2");
         }
+        if (kind == 2)
+        {
+            world.AddSameData();
+            Check("same_data_first");
+            world.AddSameData();
+            Check("same_data_second");
+            world.Clear2();
+            Check("clear2");
+        }
         world.ShallowCopy();
         Check("shallow");
         if (kind == 2)
         {
+            bool added = world.AddExistingUnique();
+            Check(added ? "duplicate_added" : "duplicate_rejected");
             world.SubtractAll();
             Check("subtract_all");
         }
