@@ -354,4 +354,67 @@ public sealed class UnicharsetTests
         // CHAR_FRAGMENT::to_string returns just the unichar when total is 1.
         Assert.Equal("Broken", Encoding.UTF8.GetString(fragment!.to_string()));
     }
+
+    // encode_string keeps the first segmentation that reaches the
+    // longest prefix. "abc" also segments as [ab,c] and [a,bc], and
+    // "ffi" as [f,fi], [ff,i] and [ffi], but the unknown '#' stops the
+    // encoding at the same offset for every segmentation, so the
+    // strict > in the recursive best-so-far update decides: the
+    // first-found segmentation ([a,b,c], [f,f,i]) must be reported,
+    // not a later equal-length one.
+    [Fact]
+    public void EncodeAmbiguousPrefixKeepsFirstSegmentation()
+    {
+        var amb = SyntheticUnicharsets.BuildAmb1();
+        var labels = new List<int>();
+        var lengths = new List<byte>();
+        Assert.False(amb.encode_string(Encoding.UTF8.GetBytes("abc#").AsSpan(), true, labels, lengths, out var encodedLength));
+        Assert.Equal(3u, encodedLength);
+        Assert.Equal(new[] { 3, 4, 5 }, labels);
+        Assert.Equal(new byte[] { 1, 1, 1 }, lengths);
+        Assert.Equal(1, amb.step(Encoding.UTF8.GetBytes("abc#").AsSpan()));
+
+        var ffi = SyntheticUnicharsets.BuildFfi1();
+        var ffiLabels = new List<int>();
+        var ffiLengths = new List<byte>();
+        Assert.False(ffi.encode_string(Encoding.UTF8.GetBytes("ffi#").AsSpan(), true, ffiLabels, ffiLengths, out encodedLength));
+        Assert.Equal(3u, encodedLength);
+        Assert.Equal(new[] { 3, 3, 4 }, ffiLabels);
+        Assert.Equal(new byte[] { 1, 1, 1 }, ffiLengths);
+        Assert.Equal(1, ffi.step(Encoding.UTF8.GetBytes("ffi#").AsSpan()));
+    }
+
+    // PartialSetPropertiesFromOther falls back to the character itself
+    // (other_case = ch) when the counterpart is absent from the
+    // target, for both other_case and mirror.
+    [Fact]
+    public void SetPropertiesFallsBackToSelfWhenCounterpartAbsent()
+    {
+        var target = SyntheticUnicharsets.BuildSetPropsTarget();
+        target.SetPropertiesFromOther(SyntheticUnicharsets.BuildSetPropsSource());
+        var aId = target.unichar_to_id("a");
+        var capitalAId = target.unichar_to_id("A");
+        var bId = target.unichar_to_id("b");
+        var parenId = target.unichar_to_id("(");
+        Assert.Equal(capitalAId, target.get_other_case(aId));
+        Assert.Equal(aId, target.get_other_case(capitalAId));
+        // 'B' is not in the target: b falls back to itself.
+        Assert.Equal(bId, target.get_other_case(bId));
+        // ')' is not in the target: '(' falls back to itself as mirror.
+        Assert.Equal(parenId, target.get_mirror(parenId));
+    }
+
+    // The same fallback through AppendOtherUnicharset: the appended Ä
+    // points at the source's U+FB01 ligature, which the base absorbed
+    // into its ASCII "fi" entry, so Ä falls back to itself.
+    [Fact]
+    public void AppendOtherFallsBackToSelfWhenCounterpartAbsent()
+    {
+        var baseSet = SyntheticUnicharsets.BuildAppendBase();
+        baseSet.AppendOtherUnicharset(SyntheticUnicharsets.BuildAppendSrc());
+        var aDiaeresisId = baseSet.unichar_to_id(SyntheticUnicharsets.CapitalADiaeresis.AsSpan());
+        Assert.True(aDiaeresisId >= 0);
+        Assert.Equal(aDiaeresisId, baseSet.get_other_case(aDiaeresisId));
+        Assert.Equal(aDiaeresisId, baseSet.get_mirror(aDiaeresisId));
+    }
 }

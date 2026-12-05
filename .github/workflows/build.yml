@@ -247,6 +247,16 @@ jobs:
             test "$(find "$reference/encode" -name '*.txt' | wc -l)" -eq 12
             head -1 "$reference/dumps/tessdata_fast/eng.unicharset.txt"
             wc -l "$reference/encode/tessdata_fast_eng.txt"
+            mkdir -p "$reference/synthetic"
+            "$RUNNER_TEMP/unicharset-harness" --synthetic \
+              > "$reference/synthetic/encode.txt" || { echo "FAIL: synthetic harness rc=$?"; exit 1; }
+            echo "  synthetic encode ok: $(wc -l < "$reference/synthetic/encode.txt") lines"
+            "$RUNNER_TEMP/unicharset-harness" --ops "$extraction" \
+              > "$reference/synthetic/ops.txt" || { echo "FAIL: ops harness rc=$?"; exit 1; }
+            echo "  ops ok: $(grep -c '^OP ' "$reference/synthetic/ops.txt") operations"
+            test -s "$reference/synthetic/encode.txt"
+            test -s "$reference/synthetic/ops.txt"
+            test "$(grep -c '^OP ' "$reference/synthetic/ops.txt")" -eq 22
           } 2>&1 | tee ci-logs/unicharset-reference.log
 
       - name: Report reference failure to PR
