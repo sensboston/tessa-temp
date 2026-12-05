@@ -1,4 +1,4 @@
-// Tests of CoreMath.Sin, Cos and Atan2 (ports of CORE-MATH, correctly rounded).
+// Tests of CoreMath.Sin, Cos, Atan2 and Tan (ports of CORE-MATH, correctly rounded).
 //
 // The differential test compares bit for bit with the real CORE-MATH C sources built by
 // tests/native/coremath/harness.c in the CI reference job. The harness writes one FNV-1a hash
@@ -74,6 +74,12 @@ public sealed class CoreMathTests
         new("expsweep", 4, 1000000), new("special", 5, 0),
     };
 
+    private static readonly SetInfo[] TanSets =
+    {
+        new("bits", 21, 2000000), new("wide4pi", 22, 1000000), new("halfpi", 23, 1000000),
+        new("small", 24, 1000000), new("expsweep", 25, 1000000), new("special", 26, 0),
+    };
+
     private static readonly SetInfo[] Atan2Sets =
     {
         new("bits", 11, 2000000), new("coord", 12, 1000000), new("variance", 13, 1000000),
@@ -91,6 +97,12 @@ public sealed class CoreMathTests
             case 3: return Uniform(r, -Pi / 2.0, Pi / 2.0);
             case 4: return Sized(r, Rnd(s.Salt, i, 1), 1023 - 40, 1023 + 45);
             case 5: return FromBits(special[i]);
+            case 21: return FromBits(r);
+            case 22: return Uniform(r, -4.0 * Pi, 4.0 * Pi);
+            case 23: return Uniform(r, -Pi / 2.0, Pi / 2.0);
+            case 24: return Uniform(r, -0.2, 0.2);
+            case 25: return Sized(r, Rnd(s.Salt, i, 1), 1023 - 40, 1023 + 45);
+            case 26: return FromBits(special[i]);
         }
         throw new InvalidOperationException();
     }
@@ -228,7 +240,7 @@ public sealed class CoreMathTests
         ulong total = 0;
         foreach (SetInfo set in sets)
         {
-            ulong count = set.Salt == 5 ? (ulong)special.Length
+            ulong count = (set.Salt == 5 || set.Salt == 26) ? (ulong)special.Length
                 : set.Salt == 17 ? (ulong)special.Length * (ulong)special.Length : set.Count;
             Assert.True(reference.Counts.TryGetValue((func, set.Name), out ulong refCount), "no reference for " + func + " " + set.Name);
             Assert.Equal(count, refCount);
@@ -285,7 +297,7 @@ public sealed class CoreMathTests
         }
         a = Gen1(set, i, special);
         b = 0;
-        return func == "sin" ? CoreMath.Sin(a) : CoreMath.Cos(a);
+        return func == "sin" ? CoreMath.Sin(a) : func == "cos" ? CoreMath.Cos(a) : CoreMath.Tan(a);
     }
 
     [Fact]
@@ -296,6 +308,9 @@ public sealed class CoreMathTests
 
     [Fact]
     public void Atan2MatchesCoreMath() => RunFunction("atan2", Atan2Sets);
+
+    [Fact]
+    public void TanMatchesCoreMath() => RunFunction("tan", TanSets);
 
     // The explicit special-value results of the reference, with the input in the message.
     [Fact]
@@ -310,7 +325,7 @@ public sealed class CoreMathTests
         foreach (var (func, input, expected) in reference.SinCosSpecial)
         {
             double x = FromBits(input);
-            ulong actual = Canon(func == "sin" ? CoreMath.Sin(x) : CoreMath.Cos(x));
+            ulong actual = Canon(func == "sin" ? CoreMath.Sin(x) : func == "cos" ? CoreMath.Cos(x) : CoreMath.Tan(x));
             Assert.True(expected == actual,
                 string.Format(CultureInfo.InvariantCulture, "{0}({1:x16}): expected {2:x16}, got {3:x16}", func, input, expected, actual));
         }
@@ -325,6 +340,8 @@ public sealed class CoreMathTests
     {
         Assert.Equal(0x3FEAED548F090CEEUL, B(CoreMath.Sin(1.0)));
         Assert.Equal(0x3FE14A280FB5068CUL, B(CoreMath.Cos(1.0)));
+        Assert.Equal(0x3FF8EB245CBEE3A6UL, B(CoreMath.Tan(1.0)));
+        Assert.Equal(0xBFF8EB245CBEE3A6UL, B(CoreMath.Tan(-1.0)));
         Assert.Equal(0x3FE921FB54442D18UL, B(CoreMath.Atan2(1.0, 1.0)));
         Assert.Equal(0x400921FB54442D18UL, B(CoreMath.Atan2(0.0, -1.0)));
         Assert.Equal(0xC00921FB54442D18UL, B(CoreMath.Atan2(-0.0, -1.0)));
@@ -341,6 +358,11 @@ public sealed class CoreMathTests
         Assert.Equal(0x8000000000000000UL, B(CoreMath.Sin(-0.0)));
         Assert.Equal(0x3FF0000000000000UL, B(CoreMath.Cos(0.0)));
         Assert.Equal(0x3FF0000000000000UL, B(CoreMath.Cos(-0.0)));
+        Assert.Equal(0x0000000000000000UL, B(CoreMath.Tan(0.0)));
+        Assert.Equal(0x8000000000000000UL, B(CoreMath.Tan(-0.0)));
+        Assert.True(double.IsNaN(CoreMath.Tan(double.PositiveInfinity)));
+        Assert.True(double.IsNaN(CoreMath.Tan(double.NegativeInfinity)));
+        Assert.True(double.IsNaN(CoreMath.Tan(double.NaN)));
         Assert.Equal(0x7FF8000000000000UL, B(CoreMath.Sin(double.PositiveInfinity)));
         Assert.Equal(0x7FF8000000000000UL, B(CoreMath.Sin(double.NaN)) & 0x7FFFFFFFFFFFFFFFUL);
         // cos keeps the sign and payload of a NaN and sets the quiet bit.
@@ -406,6 +428,9 @@ public sealed class CoreMathTests
             double x = Uniform(Rnd(99, i, 0), -100.0, 100.0);
             Assert.True(Ulps(CoreMath.Sin(x), Math.Sin(x)) <= 1, "sin " + x.ToString("R", CultureInfo.InvariantCulture));
             Assert.True(Ulps(CoreMath.Cos(x), Math.Cos(x)) <= 1, "cos " + x.ToString("R", CultureInfo.InvariantCulture));
+            // The tan of the macOS libm is less accurate than 1 ulp (it is not the reference here: the bit
+            // for bit comparison with CORE-MATH is TanMatchesCoreMath); a gross error is far above 4 ulps.
+            Assert.True(Ulps(CoreMath.Tan(x), Math.Tan(x)) <= 4, "tan " +x.ToString("R", CultureInfo.InvariantCulture));
             double y = Uniform(Rnd(99, i, 1), -1000.0, 1000.0);
             double z = Uniform(Rnd(99, i, 2), -1000.0, 1000.0);
             Assert.True(Ulps(CoreMath.Atan2(y, z), Math.Atan2(y, z)) <= 1,

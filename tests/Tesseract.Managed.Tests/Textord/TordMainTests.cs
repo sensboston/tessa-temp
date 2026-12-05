@@ -187,20 +187,28 @@ public sealed class TordMainTests
     }
 
     [Theory]
-    [InlineData(5, "BaselineDetect")]
-    [InlineData(6, "BaselineDetect")]
-    [InlineData(7, "BaselineDetect")]
-    [InlineData(8, "BaselineDetect")]
-    [InlineData(10, "BaselineDetect")]
-    [InlineData(13, "BaselineDetect")]
+    [InlineData(5, "compute_fixed_pitch")]
+    [InlineData(6, "compute_fixed_pitch")]
+    [InlineData(7, "compute_fixed_pitch")]
+    [InlineData(8, "")]
+    [InlineData(10, "")]
+    [InlineData(13, "")]
     public void SegmentPageStopsAtTheFirstStageThatIsPortedLater(int psm, string stage)
     {
         Pix page = MakePage(120, 90);
         TesseractEngine tess = MakeEngine(page, psm.ToString());
         BLOCK_LIST blocks = new BLOCK_LIST();
-        NotImplementedException ex = Assert.Throws<NotImplementedException>(
-            () => tess.SegmentPage(null, blocks, null, null));
-        Assert.StartsWith(stage + " ", ex.Message);
+        if (stage.Length == 0)
+        {
+            // PSM 8, 10 and 13 make a single word (make_single_word is ported), so they reach the end.
+            tess.SegmentPage(null, blocks, null, null);
+        }
+        else
+        {
+            NotImplementedException ex = Assert.Throws<NotImplementedException>(
+                () => tess.SegmentPage(null, blocks, null, null));
+            Assert.StartsWith(stage + " ", ex.Message);
+        }
         // One block over the whole image was made, and the page was thresholded into one TO_BLOCK.
         Assert.Equal(1, blocks.Length());
         BLOCK block = blocks.First()!;
@@ -284,7 +292,8 @@ public sealed class TordMainTests
         cleaned.Pix.GetPixel(32, 40, out uint box);
         Assert.Equal(1u, box);
         // SegmentPage replaces its image by the cleaned one.
-        Assert.Throws<NotImplementedException>(() => tess.SegmentPage(null, new BLOCK_LIST(), null, null));
+        // (PSM 9 makes a single word, a stage that is ported, so the page layout runs to its end.)
+        tess.SegmentPage(null, new BLOCK_LIST(), null, null);
         Assert.NotSame(before, tess.pix_binary_);
     }
 
@@ -304,7 +313,7 @@ public sealed class TordMainTests
             BLOCK_LIST blocks = new BLOCK_LIST();
             ex = Assert.Throws<NotImplementedException>(
                 () => tess.SegmentPage(System.IO.Path.Combine(dir, "other.tif"), blocks, null, null));
-            Assert.StartsWith("BaselineDetect", ex.Message);
+            Assert.StartsWith("compute_fixed_pitch", ex.Message);
         }
         finally
         {

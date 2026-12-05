@@ -22,10 +22,6 @@
 // of the native page have one without a model. Nothing that is compared depends on it except pm (whether a PARA and
 // a model exist), which is not compared; the paragraph information is compared when the native PARA has no model
 // (the values are then the defaults) and skipped otherwise.
-//
-// For the models with a Devanagari split strategy (hin) the page layout of upstream splits the shiro rekha off the
-// image (ShiroRekhaSplitter, M3.14); the managed layout runs without the split. The result of the comparison of
-// these cases is reported in the test output together with the fields that differ.
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -625,11 +621,6 @@ public sealed class IteratorsReferenceTests
         return result;
     }
 
-    // The fields that depend on the bounding boxes of the words of the layout, and so on the page layout of upstream
-    // that splits the shiro rekha off the image of a Devanagari model (ShiroRekhaSplitter, M3.14), which is not
-    // ported: the managed layout runs without the split.
-    private static readonly HashSet<string> kSplitDependent = new HashSet<string> { "bb", "bp", "bi", "bl", "img" };
-
     private sealed class Totals
     {
         internal int Runs;
@@ -637,9 +628,6 @@ public sealed class IteratorsReferenceTests
         internal int Positions;
         internal readonly List<string> Failures = new List<string>();
         internal readonly SortedDictionary<string, int> Fields = new SortedDictionary<string, int>();
-        internal readonly SortedDictionary<string, int> SplitDifferences = new SortedDictionary<string, int>();
-        internal readonly List<string> SplitNotes = new List<string>();
-        internal int SplitRuns;
     }
 
     // Recognizes the case with the managed engine and dumps the iterators; compares with the reference of the run.
@@ -659,14 +647,8 @@ public sealed class IteratorsReferenceTests
         int recognizeRc = -1;
         var actual = new List<string>();
         int words = 0;
-        bool split = false;
         if (rc == 0)
         {
-            split = api.DisableDevanagariSplit();
-            if (split)
-            {
-                ++totals.SplitRuns;
-            }
             api.SetPageSegMode(PageSegMode.PSM_RAW_LINE);
             string imagePath = Path.Combine(reference, "images", c.Image);
             Assert.True(File.Exists(imagePath), "Missing image " + imagePath);
@@ -715,17 +697,6 @@ public sealed class IteratorsReferenceTests
             string[] head = data.Lines[i].Split('\t');
             foreach ((string name, string detail) in differences)
             {
-                if (split && kSplitDependent.Contains(name))
-                {
-                    // Known: the layout of this model is not the one of upstream (see kSplitDependent).
-                    totals.SplitDifferences[name] = totals.SplitDifferences.GetValueOrDefault(name) + 1;
-                    if (totals.SplitNotes.Count < 12)
-                    {
-                        totals.SplitNotes.Add(label + ": line " + i + " (" + string.Join(" ", head.Take(4)) + ") " +
-                                              detail);
-                    }
-                    continue;
-                }
                 totals.Fields[name] = totals.Fields.GetValueOrDefault(name) + 1;
                 totals.Failures.Add(label + ": line " + i + " (" + string.Join(" ", head.Take(4)) + ") differs in " +
                                     detail);
@@ -757,13 +728,7 @@ public sealed class IteratorsReferenceTests
         }
         output.WriteLine(totals.Runs + " runs, " + totals.Positions + " iterator positions, " + totals.Lines +
                          " dumped lines compared; fields that differ: " +
-                         string.Join(", ", totals.Fields.Select(p => p.Key + " x" + p.Value)) + "; " + totals.SplitRuns +
-                         " runs with a Devanagari split strategy, fields that differ because of the layout: " +
-                         string.Join(", ", totals.SplitDifferences.Select(p => p.Key + " x" + p.Value)));
-        foreach (string note in totals.SplitNotes)
-        {
-            output.WriteLine("layout: " + note);
-        }
+                         string.Join(", ", totals.Fields.Select(p => p.Key + " x" + p.Value)));
         foreach (string failure in totals.Failures.Take(30))
         {
             output.WriteLine(failure);

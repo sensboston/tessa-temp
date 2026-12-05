@@ -10,8 +10,8 @@
 // real renderers (the renderers write files that the harness reads back).
 //
 // For every case of cases.tsv (the line images of the tessclass reference, the sub-language cases and the edge cases)
-// the harness makes one TessBaseAPI, Init (OEM_LSTM_ONLY, dotproduct=generic, and the Devanagari split strategies set to
-// NO_SPLIT: the splitter is M3.14 and is not ported) and runs the variants below on it: main for every case, the others
+// the harness makes one TessBaseAPI, Init (OEM_LSTM_ONLY, dotproduct=generic; the Devanagari split strategies are the
+// ones of the language config) and runs the variants below on it: main for every case, the others
 // for the first two cases of every (quality, language) only (each needs a recognition). Every variant sets what it
 // needs and dumps what the API returns (see Dump).
 //
@@ -400,9 +400,8 @@ int main(int argc, char **argv) {
         int seen = per_model[c.quality + "|" + c.lang]++;
         bool extended = seen < 2;
         std::string datapath = std::string(argv[1]) + "/tessdata_" + c.quality;
-        std::vector<std::string> vars = {"dotproduct", "ocr_devanagari_split_strategy",
-                                         "pageseg_devanagari_split_strategy"};
-        std::vector<std::string> vals = {"generic", "0", "0"};
+        std::vector<std::string> vars = {"dotproduct"};
+        std::vector<std::string> vals = {"generic"};
         TessBaseAPI api;
         int init_rc = api.Init(datapath.c_str(), c.lang.c_str(), OEM_LSTM_ONLY, nullptr, 0, &vars, &vals, false);
         // SIMD settings might be overridden by config variable (tesseract.cpp does this after Init).

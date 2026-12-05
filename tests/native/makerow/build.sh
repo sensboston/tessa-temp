@@ -54,6 +54,8 @@ for sym in _ZN9tesseract9make_rowsENS_6ICOORDEPNS_13TO_BLOCK_LISTE \
 done
 nm "$objdir/textord_makerow.o" > "$objdir/makerow.nm"
 grep -q " U _ZN9tesseract7Textord18make_old_baselinesEPNS_8TO_BLOCKEf\$" "$objdir/makerow.nm"
+nm "$objdir/textord_wordseg.o" > "$objdir/wordseg.nm"
+grep -q " U _ZN9tesseract19compute_fixed_pitchENS_6ICOORDEPNS_13TO_BLOCK_LISTEfb\$" "$objdir/wordseg.nm"
 
 g++ "${cflags[@]}" tests/native/makerow/harness.cpp -c -o "$objdir/harness.o"
 g++ "$objdir"/*.o \
@@ -63,6 +65,7 @@ g++ "$objdir"/*.o \
     -Wl,--wrap=_ZN9tesseract15make_single_rowEbPNS_8TO_BLOCKEPNS_13TO_BLOCK_LISTE \
     -Wl,--wrap=_ZN9tesseract14BaselineDetectC1EiRKNS_6FCOORDEPNS_13TO_BLOCK_LISTE \
     -Wl,--wrap=_ZN9tesseract7Textord18make_old_baselinesEPNS_8TO_BLOCKEf \
+    -Wl,--wrap=_ZN9tesseract19compute_fixed_pitchENS_6ICOORDEPNS_13TO_BLOCK_LISTEfb \
     -lleptonica -o "$RUNNER_TEMP/makerow-harness"
 mkdir -p "$output"
 # Leptonica and the harness report problems on stderr; summarize instead of flooding the log.

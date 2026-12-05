@@ -349,6 +349,31 @@ public sealed class WerdTests
         Assert.True(word.cblob_list().Empty());
     }
 
+    // A word without a matching new blob keeps its blobs when the list of not found blobs is null (as upstream
+    // passes nullptr), and loses them to the list when one is passed (the blobs are appended to it).
+    [Fact]
+    public void RefreshWordBlobsWithoutAMatchKeepsTheBlobsWhenNoListIsGiven()
+    {
+        foreach (bool withList in new[] { false, true })
+        {
+            BLOCK block = new BLOCK("text", true, 2, 9, 0, 0, 100, 100);
+            ROW row = new ROW(1, new[] { 0, 100 }, new[] { 0.0, 0.0, 10.0 }, 8.0f, 3.0f, -2.0f, 1, 6);
+            new WERD_IT(row.word_list()).AddToEnd(Word("w", Blob(10, 10, 30, 20)));
+            row.recalc_bounding_box();
+            new ROW_IT(block.row_list()).AddToEnd(row);
+            BLOCK_LIST blocks = new BLOCK_LIST();
+            new BLOCK_IT(blocks).AddToEnd(block);
+
+            C_BLOB_LIST fresh = new C_BLOB_LIST();
+            new C_BLOB_IT(fresh).AddToEnd(Blob(60, 60, 70, 70));
+            C_BLOB_LIST notFound = new C_BLOB_LIST();
+            OcrBlock.RefreshWordBlobsFromNewBlobs(blocks, fresh, withList ? notFound : null);
+            WERD word = row.word_list().First()!;
+            Assert.Equal(withList ? 0 : 1, word.cblob_list().Length());
+            Assert.Equal(withList ? 1 : 0, notFound.Length());
+        }
+    }
+
     [Fact]
     public void ParagraphModelMovesTheSmallerIndentIntoTheMargin()
     {
