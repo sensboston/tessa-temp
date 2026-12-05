@@ -45,7 +45,7 @@ TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TMP_DIR"' EXIT
 
 log "Downloading $ARCHIVE_NAME from release $RELEASE"
-gh release download "$RELEASE" "$ARCHIVE_NAME" "${REPO_ARGS[@]}" --dir "$TMP_DIR"
+gh release download "$RELEASE" --pattern "$ARCHIVE_NAME" "${REPO_ARGS[@]}" --dir "$TMP_DIR"
 
 log "Unpacking to $DEST"
 rm -rf "$DEST"
