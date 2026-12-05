@@ -780,6 +780,7 @@ public sealed class ListDifferentialTests
                 _ => new ConsScenario(),
             };
             bool need_reset = false;
+            bool empty_ready = true;
             ulong state = (ulong)scenario + 1;
             int operations = 50 + (int)(Next(ref state) % 151);
             for (int step = 0; step < operations; step++)
@@ -792,8 +793,14 @@ public sealed class ListDifferentialTests
                 }
                 else if (world.Empty())
                 {
-                    world.Reset();
-                    choice %= 4;
+                    if (empty_ready)
+                    {
+                        choice %= 4;
+                    }
+                    else
+                    {
+                        choice = 20;
+                    }
                 }
                 else if (world.CurrentExtracted())
                 {
@@ -867,8 +874,13 @@ public sealed class ListDifferentialTests
                             break;
                         default:
                             world.Reset();
+                            empty_ready = true;
                             break;
                     }
+                }
+                if ((choice == 5 || choice == 17) && world.Empty())
+                {
+                    empty_ready = false;
                 }
                 string actual = world.Snapshot(scenario, step, choice, result);
                 string? reference = expected.ReadLine();

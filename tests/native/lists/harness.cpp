@@ -75,6 +75,7 @@ static void run_scenario(std::ostream &out, int scenario) {
   std::vector<Item *> detached;
   std::vector<Item *> cons_items;
   bool need_reset = false;
+  bool empty_ready = true;
   std::uint64_t state = static_cast<std::uint64_t>(scenario) + 1;
   int operations = 50 + static_cast<int>(random_next(state) % 151);
   {
@@ -86,8 +87,11 @@ static void run_scenario(std::ostream &out, int scenario) {
         choice = 20;
         need_reset = false;
       } else if (list.empty()) {
-        it.set_to_list(&list);
-        choice %= 4;
+        if (empty_ready) {
+          choice %= 4;
+        } else {
+          choice = 20;
+        }
       } else if (it.current_extracted()) {
         choice = 4;
       }
@@ -187,6 +191,10 @@ static void run_scenario(std::ostream &out, int scenario) {
         need_reset = true;
       } else {
         it.set_to_list(&list);
+        empty_ready = true;
+      }
+      if ((choice == 5 || choice == 17) && list.empty()) {
+        empty_ready = false;
       }
       out << scenario << ' ' << step << ' ' << choice << ' ';
       if (list.last != nullptr) {
