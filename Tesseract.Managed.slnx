@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Tesseract.Managed/Tesseract.Managed.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Tesseract.Managed.Tests/Tesseract.Managed.Tests.csproj" />
+  </Folder>
+</Solution>

@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFrameworks>net8.0;net10.0</TargetFrameworks>
+    <RootNamespace>Tesseract</RootNamespace>
+    <IsAotCompatible>true</IsAotCompatible>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <PackageId>Tesseract.Managed</PackageId>
+    <Description>A fully managed C# implementation of the Tesseract OCR engine (LSTM). No native binaries.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Leptonica.Managed" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Tesseract.Managed.Tests" />
+  </ItemGroup>
+
+</Project>
