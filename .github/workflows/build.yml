@@ -218,6 +218,7 @@ jobs:
                 "$RUNNER_TEMP/tesseract/src/ccutil/tprintf.cpp" \
                 "$RUNNER_TEMP/tesseract/src/ccutil/params.cpp" \
                 -o "$RUNNER_TEMP/unicharset-harness"
+            echo "Unicharset harness built."
             reference="$RUNNER_TEMP/unicharset-reference"
             extraction="$RUNNER_TEMP/unicharset-extraction"
             mkdir -p "$reference/dumps" "$reference/encode" "$extraction"
@@ -225,13 +226,15 @@ jobs:
               relative="${model#"$TESS_CORPUS_DIR/"}"
               set_name="$(basename "$(dirname "$relative")")"
               lang="$(basename "${model%.traineddata}")"
+              echo "Model $relative"
               mkdir -p "$reference/dumps/$set_name"
               "$TESS_ORACLE_DIR/bin/tessdump" unicharset "$TESS_CORPUS_DIR/models/$set_name" "$lang" \
-                > "$reference/dumps/$set_name/$lang.unicharset.txt" 2> "$RUNNER_TEMP/tessdump-stderr.log"
+                > "$reference/dumps/$set_name/$lang.unicharset.txt"
               prefix="$extraction/$set_name.$lang."
               "$TESS_ORACLE_DIR/bin/combine_tessdata" -u "$model" "$prefix" > /dev/null
+              test -f "$prefix.lstm-unicharset"
               "$RUNNER_TEMP/unicharset-harness" "$prefix.lstm-unicharset" \
-                > "$reference/encode/$set_name_$lang.txt"
+                > "$reference/encode/${set_name}_${lang}.txt"
             done
             test "$(find "$reference/dumps" -name '*.unicharset.txt' | wc -l)" -eq 12
             test "$(find "$reference/encode" -name '*.txt' | wc -l)" -eq 12
