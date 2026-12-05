@@ -30,6 +30,7 @@ internal static class StdAlgorithms
     /// threshold 16, median-of-three pivot moved to first, unguarded partition, heap sort when
     /// the depth limit 2 * floor(log2(n)) is reached, then the final insertion sort.
     /// </summary>
+    // GCC 13 bits/stl_algo.h: __sort.
     public static void Sort<T, TLess>(Span<T> items, TLess less)
         where TLess : ILessThan<T>
     {
@@ -44,10 +45,12 @@ internal static class StdAlgorithms
     }
 
     /// <summary><see cref="Sort{T, TLess}(Span{T}, TLess)"/> with a delegate comparator.</summary>
+    // GCC 13 bits/stl_algo.h: __sort with a comparator.
     public static void Sort<T>(Span<T> items, Func<T, T, bool> less)
         => Sort(items, new DelegateLess<T>(less));
 
     /// <summary><c>std::sort(first, last)</c> with <c>operator&lt;</c>.</summary>
+    // GCC 13 bits/stl_algo.h: __sort with operator less-than.
     public static void Sort<T>(Span<T> items)
         where T : IComparable<T>
         => Sort(items, new ComparableLess<T>());
@@ -58,6 +61,7 @@ internal static class StdAlgorithms
     /// insertion sort. The whole resulting order of <paramref name="items"/> must match,
     /// not only the element at <paramref name="nth"/>.
     /// </summary>
+    // GCC 13 bits/stl_algo.h: __introselect.
     public static void NthElement<T, TLess>(Span<T> items, int nth, TLess less)
         where TLess : ILessThan<T>
     {
@@ -80,10 +84,12 @@ internal static class StdAlgorithms
     }
 
     /// <summary><see cref="NthElement{T, TLess}(Span{T}, int, TLess)"/> with a delegate comparator.</summary>
+    // GCC 13 bits/stl_algo.h: __introselect with a comparator.
     public static void NthElement<T>(Span<T> items, int nth, Func<T, T, bool> less)
         => NthElement(items, nth, new DelegateLess<T>(less));
 
     /// <summary><c>std::nth_element(first, nth, last)</c> with <c>operator&lt;</c>.</summary>
+    // GCC 13 bits/stl_algo.h: __introselect with operator less-than.
     public static void NthElement<T>(Span<T> items, int nth)
         where T : IComparable<T>
         => NthElement(items, nth, new ComparableLess<T>());
@@ -93,6 +99,7 @@ internal static class StdAlgorithms
     /// not need to follow the libstdc++ algorithm; it must not allocate more than one
     /// temporary buffer of the input size.
     /// </summary>
+    // GCC 13 bits/stl_algo.h: stable_sort, using a stable merge instead.
     public static void StableSort<T>(Span<T> items, Func<T, T, bool> less)
     {
         if (less is null) throw new ArgumentNullException(nameof(less));
@@ -109,6 +116,7 @@ internal static class StdAlgorithms
     /// <paramref name="elementSize"/> is the <c>size</c> argument the C code passes
     /// (<c>sizeof</c> of the element in the native build); glibc may choose its method by it.
     /// </summary>
+    // glibc 2.39 stdlib/qsort.c: __qsort_r and qsort.
     public static void QSort<T>(Span<T> items, int elementSize, Comparison<T> compare)
     {
         if (elementSize <= 0) throw new ArgumentOutOfRangeException(nameof(elementSize));

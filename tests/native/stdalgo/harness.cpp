@@ -79,6 +79,20 @@ template<class T> static int cmp_sized(const void *a, const void *b) {
     return (x > y) - (x < y);
 }
 
+static void qsort_4(const std::vector<Item> &input, std::vector<int> &ids, bool fail = false) {
+    std::vector<std::uint32_t> values;
+    for (const auto &x : input) values.push_back((static_cast<std::uint32_t>(x.key) << 16) | x.id);
+    int failures_before = failed_allocations;
+    fail_malloc = fail;
+    std::qsort(values.data(), values.size(), sizeof(std::uint32_t), cmp_4);
+    fail_malloc = false;
+    if (fail && failed_allocations == failures_before) {
+        std::cerr << "qsort did not attempt an allocation\n";
+        std::exit(1);
+    }
+    for (auto x : values) ids.push_back(static_cast<int>(x & 0xffff));
+}
+
 template<class T> static void qsort_sized(const std::vector<Item> &input, std::vector<int> &ids, bool fail = false) {
     std::vector<T> values(input.size());
     for (std::size_t i = 0; i < input.size(); ++i) {
@@ -181,10 +195,7 @@ int main(int argc, char **argv) {
                     for (int size : {4, 8, 16, 24, 40}) {
                         std::vector<int> ids;
                         if (size == 4) {
-                            std::vector<std::uint32_t> values;
-                            for (const auto &x : input) values.push_back((static_cast<std::uint32_t>(x.key) << 16) | x.id);
-                            std::qsort(values.data(), values.size(), sizeof(values[0]), cmp_4);
-                            for (auto x : values) ids.push_back(static_cast<int>(x & 0xffff));
+                            qsort_4(input, ids);
                         } else if (size == 8) {
                             auto values = input;
                             std::qsort(values.data(), values.size(), sizeof(Item), cmp_item);
@@ -209,9 +220,10 @@ int main(int argc, char **argv) {
     for (int n : {257, 1000, 5000}) for (int range : {1, 2, 3, 10, n / 4, n})
         for (int shape = 0; shape < 5; ++shape) for (int seed = 1; seed <= 5; ++seed) {
             auto input = make_input(n, range, shape, seed);
-            for (int size : {8, 16, 24, 40}) {
+            for (int size : {4, 8, 16, 24, 40}) {
                 std::vector<int> ids;
-                if (size == 8) qsort_sized<Item>(input, ids, true);
+                if (size == 4) qsort_4(input, ids, true);
+                else if (size == 8) qsort_sized<Item>(input, ids, true);
                 else if (size == 16) qsort_sized<Item16>(input, ids, true);
                 else if (size == 24) qsort_sized<Item24>(input, ids, true);
                 else qsort_sized<Item40>(input, ids, true);
