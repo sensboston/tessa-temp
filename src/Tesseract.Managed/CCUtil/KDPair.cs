@@ -19,10 +19,16 @@ internal struct KDPair<TKey, TData> : IEquatable<KDPair<TKey, TData>>
     }
 
     // kdpair.h: KDPair::data.
-    public ref TData data() => ref Data;
+    public TData data() => Data;
+
+    // kdpair.h: KDPair::data.
+    public void data(TData value) => Data = value;
 
     // kdpair.h: KDPair::key.
-    public ref TKey key() => ref Key;
+    public TKey key() => Key;
+
+    // kdpair.h: KDPair::key.
+    public void key(TKey value) => Key = value;
 
     // kdpair.h: KDPair::operator==.
     public readonly bool Equals(KDPair<TKey, TData> other) => Key.CompareTo(other.Key) == 0;
@@ -55,10 +61,16 @@ internal struct KDPairInc<TKey, TData> : IComparable<KDPairInc<TKey, TData>>, IE
     }
 
     // kdpair.h: KDPair::data.
-    public ref TData data() => ref Data;
+    public TData data() => Data;
+
+    // kdpair.h: KDPair::data.
+    public void data(TData value) => Data = value;
 
     // kdpair.h: KDPair::key.
-    public ref TKey key() => ref Key;
+    public TKey key() => Key;
+
+    // kdpair.h: KDPair::key.
+    public void key(TKey value) => Key = value;
 
     // kdpair.h: KDPairInc::operator<.
     public readonly int CompareTo(KDPairInc<TKey, TData> other) => Key.CompareTo(other.Key);
