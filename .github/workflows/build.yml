@@ -425,6 +425,24 @@ jobs:
             echo "Native params oracle reference: 6 langs, 27 configs, 6 tessconfigs, 1 combo."
           } 2>&1 | tee ci-logs/params-reference.log
 
+      - name: Build dawg reference
+        shell: bash
+        env:
+          TESS_ORACLE_DIR: ${{ github.workspace }}/artifacts/oracle
+          TESS_CORPUS_DIR: ${{ github.workspace }}/artifacts/corpus
+        run: |
+          set -euo pipefail
+          mkdir -p ci-logs
+          {
+            # Upstream 5.5.5 and the generated version.h come from the list reference step.
+            TESS_SRC="$RUNNER_TEMP/tesseract" \
+            TESS_GENERATED="$RUNNER_TEMP/tess-generated" \
+            OUT="$RUNNER_TEMP/dawg-reference" \
+            WORK="$RUNNER_TEMP/dawg-work" \
+              bash tests/native/dawg/reference.sh
+            du -sh "$RUNNER_TEMP/dawg-reference"/*
+          } 2>&1 | tee ci-logs/dawg-reference.log
+
       - name: Report reference failure to PR
         if: failure() && github.event_name == 'pull_request'
         shell: bash
@@ -434,7 +452,7 @@ jobs:
           mkdir -p ci-logs
           {
             echo "### Reference CI failure (commit ${GITHUB_SHA::8})"
-            for f in ci-logs/fetch-data.log ci-logs/native-reference.log ci-logs/tessdata-reference.log ci-logs/lists-reference.log ci-logs/geometry-reference.log ci-logs/containers-reference.log ci-logs/functions-reference.log ci-logs/weightmatrix-reference.log ci-logs/logf-reference.log ci-logs/networkio-reference.log ci-logs/unicharset-reference.log ci-logs/params-reference.log ci-logs/native-ocr.log ci-logs/native-ocr-stderr.log; do
+            for f in ci-logs/fetch-data.log ci-logs/native-reference.log ci-logs/tessdata-reference.log ci-logs/lists-reference.log ci-logs/geometry-reference.log ci-logs/containers-reference.log ci-logs/functions-reference.log ci-logs/weightmatrix-reference.log ci-logs/logf-reference.log ci-logs/networkio-reference.log ci-logs/unicharset-reference.log ci-logs/params-reference.log ci-logs/dawg-reference.log ci-logs/native-ocr.log ci-logs/native-ocr-stderr.log; do
               [ -f "$f" ] || continue
               echo
               echo "#### $f"
@@ -545,6 +563,12 @@ jobs:
           path: ${{ runner.temp }}/params-oracle-reference
           if-no-files-found: error
           retention-days: 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dawg-reference
+          path: ${{ runner.temp }}/dawg-reference
+          if-no-files-found: error
+          retention-days: 1
 
   test:
     needs: reference
@@ -652,6 +676,11 @@ jobs:
           name: params-oracle-reference
           path: params-oracle-reference
 
+      - uses: actions/download-artifact@v4
+        with:
+          name: dawg-reference
+          path: dawg-reference
+
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: |
@@ -679,6 +708,7 @@ jobs:
           TESS_UNICHARSET_REFERENCE: ${{ github.workspace }}/unicharset-reference
           TESS_PARAMS_EXPECTED: ${{ github.workspace }}/params-reference/params-expected.txt
           TESS_PARAMS_ORACLE_REFERENCE: ${{ github.workspace }}/params-oracle-reference
+          TESS_DAWG_REFERENCE: ${{ github.workspace }}/dawg-reference
           TESS_TESSDATA_REFERENCE: ${{ github.workspace }}/tessdata-reference
           TESS_ORACLE_DIR: ${{ github.workspace }}/artifacts/oracle
           TESS_CORPUS_DIR: ${{ github.workspace }}/artifacts/corpus
@@ -790,7 +820,7 @@ jobs:
           set -o pipefail
           mkdir -p ci-logs
           dotnet test tests/Tesseract.Managed.Tests -c Release -f ${{ matrix.tfm }} --no-build \
-            --filter "FullyQualifiedName~Tesseract.Tests.Lstm.WeightMatrix|FullyQualifiedName~Tesseract.Tests.CCStruct.MatrixDeserializeSizeTests|FullyQualifiedName~Tesseract.Tests.CCStruct.GeometryReferenceTests|FullyQualifiedName~Tesseract.Tests.CCStruct.PointsTests|FullyQualifiedName~Tesseract.Tests.CCStruct.RectTests|FullyQualifiedName~Tesseract.Tests.CCUtil.GlibcMathTests|FullyQualifiedName~Tesseract.Tests.CCUtil.GlibcPrintfTests|FullyQualifiedName~Tesseract.Tests.CCUtil.UnicharTests|FullyQualifiedName~Tesseract.Tests.CCUtil.UnicharsetTests|FullyQualifiedName~Tesseract.Tests.CCUtil.UnicharCompressTests.RecodedCharIdSetTruncateEqualityAndHashMatchUpstream|FullyQualifiedName~Tesseract.Tests.CCUtil.UnicharCompressTests.MalformedRecoderDataReturnsFalse|FullyQualifiedName~Tesseract.Tests.Lstm.FunctionsTests|FullyQualifiedName~Tesseract.Tests.Arch.ArchTests|FullyQualifiedName~Tesseract.Tests.Lstm.StrideMapTests|FullyQualifiedName~Tesseract.Tests.Lstm.NetworkIOTests|FullyQualifiedName~Tesseract.Tests.Lstm.NetworkScratchTests|FullyQualifiedName~Tesseract.Tests.CCUtil.ScanUtilsTests|(FullyQualifiedName~Tesseract.Tests.CCUtil.ParamsTests&FullyQualifiedName!~OracleTessdumpParamsMatchesByteForByte)" \
+            --filter "FullyQualifiedName~Tesseract.Tests.Lstm.WeightMatrix|FullyQualifiedName~Tesseract.Tests.CCStruct.MatrixDeserializeSizeTests|FullyQualifiedName~Tesseract.Tests.CCStruct.GeometryReferenceTests|FullyQualifiedName~Tesseract.Tests.CCStruct.PointsTests|FullyQualifiedName~Tesseract.Tests.CCStruct.RectTests|FullyQualifiedName~Tesseract.Tests.CCUtil.GlibcMathTests|FullyQualifiedName~Tesseract.Tests.CCUtil.GlibcPrintfTests|FullyQualifiedName~Tesseract.Tests.CCUtil.UnicharTests|FullyQualifiedName~Tesseract.Tests.CCUtil.UnicharsetTests|FullyQualifiedName~Tesseract.Tests.CCUtil.UnicharCompressTests.RecodedCharIdSetTruncateEqualityAndHashMatchUpstream|FullyQualifiedName~Tesseract.Tests.CCUtil.UnicharCompressTests.MalformedRecoderDataReturnsFalse|FullyQualifiedName~Tesseract.Tests.Lstm.FunctionsTests|FullyQualifiedName~Tesseract.Tests.Arch.ArchTests|FullyQualifiedName~Tesseract.Tests.Lstm.StrideMapTests|FullyQualifiedName~Tesseract.Tests.Lstm.NetworkIOTests|FullyQualifiedName~Tesseract.Tests.Lstm.NetworkScratchTests|FullyQualifiedName~Tesseract.Tests.CCUtil.ScanUtilsTests|FullyQualifiedName~Tesseract.Tests.Dict.DawgTests|FullyQualifiedName~Tesseract.Tests.Dict.TrieTests|(FullyQualifiedName~Tesseract.Tests.CCUtil.ParamsTests&FullyQualifiedName!~OracleTessdumpParamsMatchesByteForByte)" \
             --blame-hang-timeout 20m \
             --logger "trx;LogFileName=results.trx" --logger "console;verbosity=normal" \
             --results-directory TestResults 2>&1 | tee ci-logs/test.log
