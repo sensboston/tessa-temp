@@ -255,6 +255,7 @@ static void run_multi(std::ostream &out, int scenario) {
   using Link = typename Trait::Link;
   using Iterator = typename List::Iterator;
   std::vector<Item *> cons_items;
+  std::vector<Item *> detached;
   std::unordered_map<Link *, int> ids;
   std::uint64_t state = static_cast<std::uint64_t>(scenario) + 5001;
   int base = static_cast<int>(random_next(state) % 100) * 100;
@@ -332,6 +333,16 @@ static void run_multi(std::ostream &out, int scenario) {
     first.exchange(&second); snapshot("exchange_adjacent");
     first.set_to_list(&lists[0]); snapshot("reset0");
     second.set_to_list(&lists[0]); snapshot("reset1");
+    if (scenario % 5 == 0 && sizes[0] + sizes[1] + sizes[2] >= 5) {
+      if (scenario % 2 == 0) {
+        first.move_to_last(); snapshot("last0");
+      }
+      Item *item = first.extract();
+      if constexpr (!Trait::cons) {
+        detached.push_back(item);
+      }
+      snapshot("extract0");
+    }
     first.add_list_before(&lists[2]); snapshot("before2");
     third.set_to_list(&lists[2]); snapshot("reset2");
     first.add_list_after(&lists[1]); snapshot("after1");
@@ -392,6 +403,9 @@ static void run_multi(std::ostream &out, int scenario) {
     }
     // Avoid destroying the aliased nodes twice; shallow_copy shares the ring.
     lists[2].last = nullptr;
+  }
+  for (auto *item : detached) {
+    delete item;
   }
   for (auto *item : cons_items) {
     delete item;

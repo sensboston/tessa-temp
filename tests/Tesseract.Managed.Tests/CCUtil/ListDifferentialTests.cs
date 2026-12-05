@@ -369,6 +369,7 @@ public sealed class ListDifferentialTests
         void Add(int index, int id);
         void Reset(int index, int list);
         void Last(int index);
+        void Extract(int index);
         void Forward(int index);
         void Mark(int index);
         bool Cycled(int index);
@@ -399,6 +400,7 @@ public sealed class ListDifferentialTests
         public void Add(int index, int id) => its[index].AddToEnd(new ForwardItem(id));
         public void Reset(int index, int list) => its[index].SetToList(lists[list]);
         public void Last(int index) => its[index].MoveToLast();
+        public void Extract(int index) => its[index].Extract();
         public void Forward(int index) => its[index].Forward();
         public void Mark(int index) => its[index].MarkCyclePt();
         public bool Cycled(int index) => its[index].CycledList();
@@ -465,6 +467,7 @@ public sealed class ListDifferentialTests
         public void Add(int index, int id) => its[index].AddToEnd(new DoublyItem(id));
         public void Reset(int index, int list) => its[index].SetToList(lists[list]);
         public void Last(int index) => its[index].MoveToLast();
+        public void Extract(int index) => its[index].Extract();
         public void Forward(int index) => its[index].Forward();
         public void Mark(int index) => its[index].MarkCyclePt();
         public bool Cycled(int index) => its[index].CycledList();
@@ -531,6 +534,7 @@ public sealed class ListDifferentialTests
         public void Add(int index, int id) => its[index].AddToEnd(new ConsItem(id));
         public void Reset(int index, int list) => its[index].SetToList(lists[list]);
         public void Last(int index) => its[index].MoveToLast();
+        public void Extract(int index) => its[index].Extract();
         public void Forward(int index) => its[index].Forward();
         public void Mark(int index) => its[index].MarkCyclePt();
         public bool Cycled(int index) => its[index].CycledList();
@@ -688,6 +692,16 @@ public sealed class ListDifferentialTests
         Check("reset0");
         world.Reset(1, 0);
         Check("reset1");
+        if (scenario % 5 == 0 && sizes[0] + sizes[1] + sizes[2] >= 5)
+        {
+            if (scenario % 2 == 0)
+            {
+                world.Last(0);
+                Check("last0");
+            }
+            world.Extract(0);
+            Check("extract0");
+        }
         world.AddBefore(0, 2);
         Check("before2");
         world.Reset(2, 2);
