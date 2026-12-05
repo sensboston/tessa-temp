@@ -6,9 +6,25 @@
 // dotproduct=generic). No copies and no reimplementations: the harness only runs the real functions and
 // prints what they return. -fno-access-control lets it read the private lattice (beam_,
 // secondary_beam_) and call the private ExtractBestPaths and ExtractPathAsUnicharIds, which are the first
-// half of the public ExtractBestPathAsWords (the second half builds WERD_RES, which is not linked).
+// half of the public ExtractBestPathAsWords.
 //
-// Usage: recodebeam-harness <tessdata-root> <cases.tsv> <image-dir> <output-file>
+// The words: for every case the harness also calls the real LSTMRecognizer::RecognizeLine that fills a
+// PointerVector<WERD_RES> (ExtractBestPathAsWords, InitializeWord and the lstm_choice_mode part), see
+// RunWords, and dumps every WERD_RES (DumpWord) to the second output file (words-file):
+//   HARNESS words 1
+//   WV <case> <variant> <mode> <ok 0|1> <width>      the network run of the variant (B or R) and mode
+//   WS <p> <line box> <number of words>              <p> = <case> <variant> <mode> <lstm_choice_mode>
+//   WD <p> <k> <fields of word k>                    the WERD (box, blobs), best_choice, raw_choice, the
+//                                                    cooked choices, reject map, flags, numbers
+//   WM <p> <k> <dimension> <bandwidth> <cells>       the ratings matrix, every cell with its BLOB_CHOICEs
+//   WT <p> <k> <timesteps> <hash> <segmented> <hash> <symbol choices> <hash>
+//   WE <p>
+//   DONE <cases> <runs>
+// The real RecognizeLine runs the network itself with upside_down false: variant R rotates the image by 180
+// degrees before (and uses invert_threshold 0.0), variant B is invert_threshold 0.7. The line box moves with
+// the index of the case (LineBox). lstm_choice_mode and lstm_choice_amount: 0/5, 1/3 and 2/5.
+//
+// Usage: recodebeam-harness <tessdata-root> <cases.tsv> <image-dir> <output-file> <words-file>
 //
 // The cases are the ones of the recognize reference (id, quality, lang, image). For every model two
 // recognizers are loaded from the same traineddata: "nodict" (Load with an empty lang, dict_ is null) and
@@ -62,6 +78,8 @@
 
 #include <allheaders.h>
 
+#include "boxword.h"
+#include "coutln.h"
 #include "dict.h"
 #include "image.h"
 #include "imagedata.h"
@@ -69,11 +87,16 @@
 #include "intsimdmatrix.h"
 #include "lstmrecognizer.h"
 #include "networkio.h"
+#include "pageres.h"
 #include "params.h"
+#include "ratngs.h"
 #include "recodebeam.h"
+#include "rejctmap.h"
 #include "serialis.h"
+#include "stepblob.h"
 #include "simddetect.h"
 #include "tessdatamanager.h"
+#include "werd.h"
 
 using namespace tesseract;
 
@@ -388,6 +411,250 @@ static void RunBeam(LSTMRecognizer &rec, std::unique_ptr<RecodeBeamSearch> &sear
     search->excludedUnichars.clear();
 }
 
+// ---- the words of the first RecognizeLine overload ------------------------------------------------
+
+static std::string N(long long v) {
+    return std::to_string(v);
+}
+
+static std::string BoxText(const tesseract::TBOX &b) {
+    return N(b.left()) + "," + N(b.bottom()) + "," + N(b.right()) + "," + N(b.top());
+}
+
+static std::string RejText(const REJ &r) {
+    std::string s;
+    for (int f = R_TESS_FAILURE; f <= R_MINIMAL_REJ_ACCEPT; ++f) {
+        s += r.flag(static_cast<REJ_FLAGS>(f)) ? '1' : '0';
+    }
+    s += r.display_char();
+    s += r.perm_rejected() ? 'p' : '-';
+    s += r.rejected() ? 'r' : '-';
+    s += r.accept_if_good_quality() ? 'g' : '-';
+    s += r.recoverable() ? 'v' : '-';
+    return s;
+}
+
+static std::string RejmapText(const REJMAP &m) {
+    std::string s = N(m.length()) + "/" + N(m.accept_count()) + "/" + N(m.reject_count()) + "/" +
+                    (m.recoverable_rejects() ? "1" : "0") + (m.quality_recoverable_rejects() ? "1" : "0");
+    for (unsigned i = 0; i < m.length(); ++i) {
+        s += " " + RejText(m[i]);
+    }
+    return s;
+}
+
+static std::string ChoiceText(const WERD_CHOICE *c) {
+    if (c == nullptr) {
+        return "null";
+    }
+    std::string s = "len=" + N(c->length()) + " r=" + Bits(c->rating()) + " c=" + Bits(c->certainty()) +
+                    " p=" + N(c->permuter()) + " af=" + Bits(c->adjust_factor()) +
+                    " da=" + N(c->dangerous_ambig_found() ? 1 : 0) +
+                    " so=" + N(c->unichars_in_script_order() ? 1 : 0) + " xh=" + Bits(c->min_x_height()) + "," +
+                    Bits(c->max_x_height()) + " ids=";
+    for (unsigned i = 0; i < c->length(); ++i) {
+        s += (i ? "," : "") + N(c->unichar_id(i));
+    }
+    s += " st=";
+    for (unsigned i = 0; i < c->length(); ++i) {
+        s += (i ? "," : "") + N(c->state(i));
+    }
+    s += " ce=";
+    for (unsigned i = 0; i < c->length(); ++i) {
+        s += (i ? "," : "") + Bits(c->certainty(i));
+    }
+    s += " sp=";
+    for (unsigned i = 0; i < c->length(); ++i) {
+        s += (i ? "," : "") + N(c->BlobPosition(i));
+    }
+    s += " u=" + Hex(c->unichar_string());
+    return s;
+}
+
+static std::string BlobChoiceText(BLOB_CHOICE *b) {
+    return N(b->unichar_id()) + ":" + Bits(b->rating()) + ":" + Bits(b->certainty()) + ":" + N(b->fontinfo_id()) +
+           ":" + N(b->fontinfo_id2()) + ":" + N(b->script_id()) + ":" + N(b->matrix_cell().col) + "/" +
+           N(b->matrix_cell().row) + ":" + Bits(b->min_xheight()) + ":" + Bits(b->max_xheight()) + ":" +
+           Bits(b->yshift()) + ":" + N(b->classifier());
+}
+
+static std::string BoxWordText(const BoxWord *b) {
+    if (b == nullptr) {
+        return "null";
+    }
+    std::string s = N(b->length()) + ":" + BoxText(b->bounding_box());
+    for (unsigned i = 0; i < b->length(); ++i) {
+        s += ";" + BoxText(b->BlobBox(i));
+    }
+    return s;
+}
+
+// The blobs of a list: the box, the number of outlines and for every outline its box, start, path length, area,
+// number of children and a hash of all steps.
+static std::string BlobsText(C_BLOB_LIST *list) {
+    std::string s;
+    C_BLOB_IT it(list);
+    for (it.mark_cycle_pt(); !it.cycled_list(); it.forward()) {
+        C_BLOB *blob = it.data();
+        s += ";" + BoxText(blob->bounding_box()) + "/" + N(blob->out_list()->length());
+        C_OUTLINE_IT oit(blob->out_list());
+        for (oit.mark_cycle_pt(); !oit.cycled_list(); oit.forward()) {
+            C_OUTLINE *o = oit.data();
+            Fnv f;
+            for (int i = 0; i < o->pathlength(); ++i) {
+                f.I32(o->step_dir(i).get_dir());
+            }
+            s += "{" + BoxText(o->bounding_box()) + "," + N(o->start_pos().x()) + "," + N(o->start_pos().y()) + "," +
+                 N(o->pathlength()) + "," + N(o->area()) + "," + N(o->child()->length()) + "," + Hash16(f) + "}";
+        }
+    }
+    return s.empty() ? "-" : s.substr(1);
+}
+
+static std::string WordText(WERD *w) {
+    if (w == nullptr) {
+        return "null";
+    }
+    int flags = 0;
+    for (int f = W_SEGMENTED; f <= W_INVERSE; ++f) {
+        if (w->flag(static_cast<WERD_FLAGS>(f))) {
+            flags |= 1 << f;
+        }
+    }
+    return N(w->space()) + " " + N(flags) + " " + N(w->script_id()) + " " + BoxText(w->bounding_box()) + " " +
+           N(w->cblob_list()->length()) + " " + N(w->rej_cblob_list()->length()) + " " + Hex(w->text()) + " " +
+           BlobsText(w->cblob_list()) + " " + BlobsText(w->rej_cblob_list());
+}
+
+// The lines of one tesseract::WERD_RES: WD (the fields), WM (the ratings matrix: every cell of the band with its
+// BLOB_CHOICE list), WT (the timesteps, the segmented timesteps and the symbol choices).
+static void DumpWord(std::ostream &out, const std::string &prefix, int k, tesseract::WERD_RES *r) {
+    std::string s = "word=" + WordText(r->word);
+    s += " bln=" + BoxWordText(r->bln_boxes);
+    s += " row=" + N(r->blob_row != nullptr ? 1 : 0);
+    s += " uch=" + N(r->uch_set != nullptr ? static_cast<int>(r->uch_set->size()) : -1);
+    s += " chop=" + N(r->chopped_word != nullptr ? 1 : 0);
+    s += " seams=" + N(r->seam_array.size());
+    s += " bw=" + IntList(r->blob_widths) + " bg=" + IntList(r->blob_gaps);
+    s += " lead=" + N(r->leading_space ? 1 : 0) + " end=" + N(r->end);
+    int best_index = -1;
+    {
+        int i = 0;
+        WERD_CHOICE_IT it(&r->best_choices);
+        for (it.mark_cycle_pt(); !it.cycled_list(); it.forward(), ++i) {
+            if (it.data() == r->best_choice) {
+                best_index = i;
+            }
+        }
+    }
+    s += " best=" + N(best_index) + "/" + ChoiceText(r->best_choice);
+    s += " raw=" + ChoiceText(r->raw_choice);
+    s += " ep=" + ChoiceText(r->ep_choice);
+    s += " cooked=" + N(r->best_choices.length());
+    {
+        WERD_CHOICE_IT it(&r->best_choices);
+        for (it.mark_cycle_pt(); !it.cycled_list(); it.forward()) {
+            s += ";" + ChoiceText(it.data());
+        }
+    }
+    s += " bb=" + N(r->blamer_bundle != nullptr ? 1 : 0);
+    s += " rb=" + N(r->rebuild_word != nullptr ? 1 : 0);
+    s += " box=" + BoxWordText(r->box_word);
+    s += " bs=" + IntList(r->best_state);
+    s += " ct=" + N(r->correct_text.size());
+    s += " rej=" + RejmapText(r->reject_map);
+    s += " fl=" + N(r->tess_failed) + N(r->tess_accepted) + N(r->tess_would_adapt) + N(r->done) +
+         N(r->small_caps) + N(r->underlined) + N(r->odd_size) + N(r->budget_skipped) + N(r->guessed_x_ht) +
+         N(r->guessed_caps_ht) + N(r->combination) + N(r->part_of_combo) + N(r->reject_spaces) +
+         N(r->fontinfo != nullptr) + N(r->fontinfo2 != nullptr);
+    s += " fc=" + N(r->fontinfo_id_count) + "," + N(r->fontinfo_id2_count) + " cr=" + N(r->unlv_crunch_mode);
+    s += " h=" + Bits(r->x_height) + "," + Bits(r->caps_height) + "," + Bits(r->baseline_shift) + "," +
+         Bits(r->space_certainty);
+    out << "WD\t" << prefix << '\t' << k << '\t' << s << '\n';
+    // The ratings matrix.
+    MATRIX *m = r->ratings;
+    if (m == nullptr) {
+        out << "WM\t" << prefix << '\t' << k << "\tnull\n";
+    } else {
+        std::string cells;
+        for (int col = 0; col < m->dimension(); ++col) {
+            for (int row = col; row < m->dimension() && row < col + m->bandwidth(); ++row) {
+                BLOB_CHOICE_LIST *list = m->get(col, row);
+                cells += " " + N(col) + "," + N(row) + ":";
+                if (list == nullptr) {
+                    cells += "null";
+                } else {
+                    cells += N(list->length());
+                    tesseract::BLOB_CHOICE_IT it(list);
+                    for (it.mark_cycle_pt(); !it.cycled_list(); it.forward()) {
+                        cells += "|" + BlobChoiceText(it.data());
+                    }
+                }
+            }
+        }
+        out << "WM\t" << prefix << '\t' << k << '\t' << m->dimension() << '\t' << m->bandwidth() << '\t'
+            << (cells.empty() ? "-" : cells.substr(1)) << '\n';
+    }
+    // The timesteps and the symbol choices: counts and hashes of every entry.
+    Fnv t;
+    HashChoices(t, r->timesteps);
+    Fnv g;
+    g.I32(static_cast<int>(r->segmented_timesteps.size()));
+    size_t inner = 0;
+    for (const auto &segment : r->segmented_timesteps) {
+        HashChoices(g, segment);
+        inner += segment.size();
+    }
+    Fnv c;
+    HashChoices(c, r->CTC_symbol_choices);
+    out << "WT\t" << prefix << '\t' << k << '\t' << r->timesteps.size() << '\t' << Hash16(t) << '\t'
+        << r->segmented_timesteps.size() << '/' << inner << '\t' << Hash16(g) << '\t'
+        << r->CTC_symbol_choices.size() << '\t' << Hash16(c) << '\n';
+}
+
+// The variants of the words: B (invert_threshold 0.7) and R (the image is rotated by 180 degrees before it is
+// given to the recognizer, invert_threshold 0.0: the outputs are noise). The real RecognizeLine runs the
+// network itself with upside_down false, so the rotation is made on the image.
+struct WordsVariant {
+    char name;
+    float threshold;
+    bool rotate;
+};
+
+static const WordsVariant kWordsVariants[] = {
+    {'B', 0.7f, false},
+    {'R', 0.0f, true},
+};
+
+// lstm_choice_mode and lstm_choice_amount of the calls.
+static const int kChoiceModes[3][2] = {{0, 5}, {1, 3}, {2, 5}};
+
+// The line box of the case with this index: left and bottom move with the index (also below zero), the box has
+// the size of the image.
+static tesseract::TBOX LineBox(int index, int width, int height) {
+    int left = (index * 37) % 211 - 40;
+    int bottom = (index * 11) % 97 - 5;
+    return tesseract::TBOX(static_cast<int16_t>(left), static_cast<int16_t>(bottom), static_cast<int16_t>(left + width),
+                static_cast<int16_t>(bottom + height));
+}
+
+// The real LSTMRecognizer::RecognizeLine that fills the words, and the dump of the words.
+static void RunWords(LSTMRecognizer &rec, const ImageData &data, float threshold, int index, int width, int height,
+                     int choice_mode, int choice_amount, const std::string &prefix, std::ostream &out) {
+    // kWorstDictCertainty / kCertaintyScale of linerec.cpp: float constants, float division.
+    const float kWorstDictCertainty = -25.0f;
+    const float kCertaintyScale = 7.0f;
+    const double worst_dict_cert = kWorstDictCertainty / kCertaintyScale;
+    PointerVector<tesseract::WERD_RES> words;
+    tesseract::TBOX line_box = LineBox(index, width, height);
+    rec.RecognizeLine(data, threshold, false, worst_dict_cert, line_box, &words, choice_mode, choice_amount);
+    out << "WS\t" << prefix << '\t' << BoxText(line_box) << '\t' << words.size() << '\n';
+    for (size_t k = 0; k < words.size(); ++k) {
+        DumpWord(out, prefix, static_cast<int>(k), words[k]);
+    }
+    out << "WE\t" << prefix << '\n';
+}
+
 // glibc dispatches expf to a -mfma -mavx2 build on CPUs with FMA and AVX2 and to a plain SSE2 build otherwise;
 // they disagree on two floats (tests/native/functions/harness.cpp), the reference needs the FMA one (the
 // beam search uses expf through NetworkIO::ProbToCertainty).
@@ -423,8 +690,8 @@ static bool LoadModel(const std::string &root, const std::string &quality, const
 }
 
 int main(int argc, char **argv) {
-    if (argc != 5) {
-        std::cerr << "Usage: recodebeam-harness tessdata-root cases.tsv image-dir output-file\n";
+    if (argc != 6) {
+        std::cerr << "Usage: recodebeam-harness tessdata-root cases.tsv image-dir output-file words-file\n";
         return 2;
     }
     const char *problem = ExpfReferenceProblem();
@@ -465,6 +732,13 @@ int main(int argc, char **argv) {
         std::cerr << "FAIL: cannot write " << argv[4] << "\n";
         return 1;
     }
+    std::ofstream words_out(argv[5]);
+    if (!words_out) {
+        std::cerr << "FAIL: cannot write " << argv[5] << "\n";
+        return 1;
+    }
+    int word_runs = 0;
+    words_out << "HARNESS\twords\t1\n";
     out << "HARNESS\trecodebeam\t1\n";
     std::vector<std::pair<std::string, std::string>> models;
     for (const Case &c : cases) {
@@ -500,6 +774,10 @@ int main(int argc, char **argv) {
                 std::cerr << "FAIL: cannot read image " << path << "\n";
                 return 1;
             }
+            // ImageData takes the Pix and destroys it: the words below work on copies.
+            const int width = static_cast<int>(pixGetWidth(pix));
+            const int height = static_cast<int>(pixGetHeight(pix));
+            Pix *original = pixCopy(nullptr, pix);
             ImageData data(false, pix);
             for (const Variant &v : kVariants) {
                 NetworkIO inputs, outputs;
@@ -522,10 +800,39 @@ int main(int argc, char **argv) {
                     ++beams;
                 }
             }
+            // The real RecognizeLine that fills the words: for both variants, with and without the dictionary
+            // and for lstm_choice_mode 0, 1 and 2. The first call of a recognizer makes its search_.
+            const int case_index = static_cast<int>(&c - cases.data());
+            for (const WordsVariant &wv : kWordsVariants) {
+                Pix *variant_pix = wv.rotate ? pixRotate180(nullptr, original) : pixCopy(nullptr, original);
+                if (variant_pix == nullptr) {
+                    std::cerr << "FAIL: cannot copy or rotate " << path << "\n";
+                    return 1;
+                }
+                ImageData words_data(false, variant_pix);
+                NetworkIO inputs, outputs;
+                float scale = 0.0f;
+                bool ok = plain.RecognizeLine(words_data, wv.threshold, false, false, false, &scale, &inputs,
+                                              &outputs);
+                for (int mode = 0; mode < 2; ++mode) {
+                    std::string prefix = c.id + "\t" + wv.name + "\t" + (mode == 0 ? "nodict" : "dict");
+                    words_out << "WV\t" << prefix << '\t' << (ok ? 1 : 0) << '\t' << (ok ? outputs.Width() : 0) << '\n';
+                    if (!ok || outputs.Width() == 0) {
+                        continue;
+                    }
+                    for (const auto &choice : kChoiceModes) {
+                        RunWords(mode == 0 ? plain : with_dict, words_data, wv.threshold, case_index, width, height,
+                                 choice[0], choice[1], prefix + "\t" + N(choice[0]), words_out);
+                        ++word_runs;
+                    }
+                }
+            }
+            pixDestroy(&original);
             ++total;
         }
     }
+    words_out << "DONE\t" << total << '\t' << word_runs << '\n';
     out << "DONE\t" << total << '\t' << beams << '\n';
     std::cerr << total << " cases, " << beams << " beam searches\n";
-    return out ? 0 : 1;
+    return out && words_out ? 0 : 1;
 }
