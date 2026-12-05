@@ -19,7 +19,7 @@
   <ItemGroup>
     <None Include="../../docs/STD_ALGORITHMS.md" Link="STD_ALGORITHMS.md" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../corpus/manifest.tsv" Link="corpus/manifest.tsv" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="CCUtil/eng.unicharset" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="CCUtil/eng.unicharset" Link="eng.unicharset" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

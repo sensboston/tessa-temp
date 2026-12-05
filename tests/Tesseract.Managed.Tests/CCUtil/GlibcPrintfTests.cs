@@ -60,7 +60,8 @@ public sealed class GlibcPrintfTests
         Assert.Equal("0.5", GlibcPrintf.FormatG9(0.5f));
         Assert.Equal("2.5", GlibcPrintf.FormatG9(2.5f));
         Assert.Equal("-0", GlibcPrintf.FormatG9(-0.0f));
-        Assert.Equal("nan", GlibcPrintf.FormatG9(float.NaN));
+        // float.NaN has platform-dependent sign bits; the NaN cases with
+        // explicit bit patterns are in KnownGlibcValues above.
         Assert.Equal("inf", GlibcPrintf.FormatG9(float.PositiveInfinity));
         Assert.Equal("-inf", GlibcPrintf.FormatG9(float.NegativeInfinity));
         Assert.Equal("1.40129846e-45", GlibcPrintf.FormatG9(float.Epsilon));

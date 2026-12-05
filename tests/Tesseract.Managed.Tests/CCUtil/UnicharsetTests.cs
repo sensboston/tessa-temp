@@ -279,36 +279,39 @@ public sealed class UnicharsetTests
     }
 
     // A full-statistics line, as written by training tools: every field
-    // lands where the cascade puts it.
+    // lands where the cascade puts it. The full line is the second entry,
+    // because get_normed_unichar always returns a space for id 0
+    // (UNICHAR_SPACE), as upstream.
     [Fact]
     public void FullStatsLine()
     {
         var unicharset = new UNICHARSET();
-        Assert.True(LoadUnicharset("1\nI 5 59,68,216,255,10,155,0,50,29,173 Latin 7 0 1 I\n", unicharset));
-        Assert.Equal(1, unicharset.size());
-        Assert.True(unicharset.get_isalpha(0));
-        Assert.True(unicharset.get_isupper(0));
-        Assert.False(unicharset.get_islower(0));
-        Assert.Equal("Latin", unicharset.get_script_from_script_id(unicharset.get_script(0)));
-        Assert.Equal(0, unicharset.get_other_case(0));
-        Assert.Equal(0, unicharset.get_mirror(0));
-        Assert.Equal(UNICHARSET.Direction.U_LEFT_TO_RIGHT, unicharset.get_direction(0));
-        unicharset.get_top_bottom(0, out var minBottom, out var maxBottom, out var minTop, out var maxTop);
+        Assert.True(LoadUnicharset("2\nX 0 Latin\nI 5 59,68,216,255,10,155,0,50,29,173 Latin 7 0 1 I\n", unicharset));
+        Assert.Equal(2, unicharset.size());
+        Assert.Equal(" ", Encoding.UTF8.GetString(unicharset.get_normed_unichar(0)));
+        Assert.True(unicharset.get_isalpha(1));
+        Assert.True(unicharset.get_isupper(1));
+        Assert.False(unicharset.get_islower(1));
+        Assert.Equal("Latin", unicharset.get_script_from_script_id(unicharset.get_script(1)));
+        Assert.Equal(1, unicharset.get_other_case(1));
+        Assert.Equal(1, unicharset.get_mirror(1));
+        Assert.Equal(UNICHARSET.Direction.U_LEFT_TO_RIGHT, unicharset.get_direction(1));
+        unicharset.get_top_bottom(1, out var minBottom, out var maxBottom, out var minTop, out var maxTop);
         Assert.Equal(59, minBottom);
         Assert.Equal(68, maxBottom);
         Assert.Equal(216, minTop);
         Assert.Equal(255, maxTop);
-        unicharset.get_width_stats(0, out var width, out var widthSd);
+        unicharset.get_width_stats(1, out var width, out var widthSd);
         Assert.Equal(10.0f, width);
         Assert.Equal(155.0f, widthSd);
-        unicharset.get_bearing_stats(0, out var bearing, out var bearingSd);
+        unicharset.get_bearing_stats(1, out var bearing, out var bearingSd);
         Assert.Equal(0.0f, bearing);
         Assert.Equal(50.0f, bearingSd);
-        unicharset.get_advance_stats(0, out var advance, out var advanceSd);
+        unicharset.get_advance_stats(1, out var advance, out var advanceSd);
         Assert.Equal(29.0f, advance);
         Assert.Equal(173.0f, advanceSd);
-        Assert.Equal("I", Encoding.UTF8.GetString(unicharset.get_normed_unichar(0)));
-        Assert.Equal(new[] { 0 }, unicharset.normed_ids(0));
+        Assert.Equal("I", Encoding.UTF8.GetString(unicharset.get_normed_unichar(1)));
+        Assert.Equal(new[] { 1 }, unicharset.normed_ids(1));
     }
 
     // Properties are hex: 0x1f sets all five flags.
