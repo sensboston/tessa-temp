@@ -75,12 +75,25 @@ jobs:
           mkdir -p ci-logs
           {
             echo "### Reference CI failure (commit ${GITHUB_SHA::8})"
+            if [ -f ci-logs/FAILED_STEP ]; then
+              echo
+              echo "Failed step: \`$(cat ci-logs/FAILED_STEP)\`"
+              newest="$(ls -t ci-logs/*.log | head -1)"
+              echo
+              echo "#### $newest (newest log, last 150 lines)"
+              echo '```'
+              tail -n 150 "$newest"
+              echo '```'
+              echo
+              echo "Other logs (last 20 lines each):"
+            fi
             for f in ci-logs/*.log; do
+              [ "$f" = "${newest:-}" ] && continue
               [ -f "$f" ] || continue
               echo
               echo "#### $f"
               echo '```'
-              tail -n 60 "$f"
+              tail -n 20 "$f"
               echo '```'
             done
           } > ci-logs/reference-comment.md
