@@ -96,6 +96,10 @@ void __wrap__ZN9tesseract14BaselineDetectC1EiRKNS_6FCOORDEPNS_13TO_BLOCK_LISTE(
 
 namespace {
 
+// tabvector.h declares a global class BLOBNBOX, which clashes with tesseract::BLOBNBOX under the
+// using-directive above. Inside this namespace the name means the tesseract class.
+using BLOBNBOX = tesseract::BLOBNBOX;
+
 constexpr uint64_t kBasis = UINT64_C(14695981039346656037);
 bool g_full = false;
 
