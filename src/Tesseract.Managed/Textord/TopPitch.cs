@@ -20,8 +20,8 @@ namespace Tesseract.Textord;
 // topitch.cpp: parameter binding and fixed-pitch entry points.
 internal sealed class TopPitch
 {
-    private const int BLOCK_STATS_CLUSTERS = 5;
-    private const int MAX_ALLOWED_PITCH = 256;
+    private const int BLOCK_STATS_CLUSTERS = 10;
+    private const int MAX_ALLOWED_PITCH = 100;
 
     private readonly Tovars vars;
     private readonly BoolParam textord_all_prop;
