@@ -65,7 +65,35 @@ internal readonly struct Extended80 : IComparable<Extended80>
         {
             return 0.0;
         }
-        return Math.ScaleB((double)significand, exponent);
+
+        bool negative = significand.Sign < 0;
+        BigInteger magnitude = BigInteger.Abs(significand);
+        int bit_length = checked((int)magnitude.GetBitLength());
+        int value_exponent = bit_length - 1 + exponent;
+        if (value_exponent < -1022)
+        {
+            // Round directly to units of the least subnormal. Converting to 53 bits first would
+            // double-round values that are below the normal range.
+            int subnormal_scale = exponent + 1074;
+            BigInteger units = subnormal_scale >= 0
+                ? magnitude << subnormal_scale
+                : RoundShiftRight(magnitude, -subnormal_scale);
+            double subnormal = Math.ScaleB((double)units, -1074);
+            return negative ? -subnormal : subnormal;
+        }
+
+        int shift = bit_length - 53;
+        BigInteger rounded = shift > 0
+            ? RoundShiftRight(magnitude, shift)
+            : magnitude << -shift;
+        int result_exponent = exponent + shift;
+        if (rounded >= (BigInteger.One << 53))
+        {
+            rounded >>= 1;
+            result_exponent++;
+        }
+        double result = Math.ScaleB((double)rounded, result_exponent);
+        return negative ? -result : result;
     }
 
     // quadlsq.cpp: comparison of long double variance values.

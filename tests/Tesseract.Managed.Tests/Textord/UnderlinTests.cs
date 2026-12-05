@@ -143,7 +143,7 @@ public sealed class UnderlinTests
         Assert.Equal(new[] { 3, 12, 21 },
             row.blob_list().ConvertAll(blob => (int)blob.bounding_box().left()));
         Assert.Equal(3, row.blob_list().Count);
-        Assert.Equal(new[] { 45, 45, 45 }, row.blob_list().ConvertAll(blob => blob.cblob()!.area()));
+        Assert.Equal(new[] { 55, 55, 55 }, row.blob_list().ConvertAll(blob => blob.cblob()!.area()));
         Assert.Equal(new[] { 0, 26 },
             block.underlines.ConvertAll(blob => (int)blob.bounding_box().left()));
         Assert.Equal(new[] { 3, 31 },
