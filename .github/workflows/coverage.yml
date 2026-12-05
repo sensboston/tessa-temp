@@ -51,7 +51,9 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p artifacts/coverage
-          gcovr --root "$PWD/oracle-build/tesseract-src" --filter "$PWD/oracle-build/tesseract-src/(src|include)/" \
+          # LSTM matrix kernels run billions of times over the corpus. These
+          # are real 64-bit gcov counters, not necessarily corrupt profiles.
+          gcovr --gcov-suspicious-hits-threshold 0 --root "$PWD/oracle-build/tesseract-src" --filter "$PWD/oracle-build/tesseract-src/(src|include)/" \
             --exclude '.*/(training|viewer)/' --json-pretty --json artifacts/coverage/gcovr.json \
             --csv artifacts/coverage/gcovr.csv --print-summary oracle-build/tesseract-build/CMakeFiles/libtesseract.dir 2>&1 | tee ci-logs/gcovr.log
           python3 tools/coverage/report.py --source oracle-build/tesseract-src --data artifacts/coverage \
@@ -80,6 +82,7 @@ jobs:
             artifacts/coverage/*.tsv
             artifacts/coverage/*.txt
             artifacts/coverage/*.md
+            artifacts/coverage/*.log
             artifacts/coverage/params/
             ci-logs/
           if-no-files-found: warn
@@ -104,7 +107,7 @@ jobs:
             fi
             for f in ci-logs/apt.log ci-logs/pip.log ci-logs/build.log ci-logs/corpus.log ci-logs/run.log ci-logs/gcovr.log ci-logs/report.log; do
               [ -f "$f" ] || continue
-              echo; echo "#### $f (tail)"; echo '```'; tail -n 30 "$f"; echo '```'
+              echo; echo "#### $f (tail)"; echo '```'; if [ "$f" = ci-logs/gcovr.log ]; then tail -n 250 "$f"; else tail -n 30 "$f"; fi; echo '```'
             done
           } > ci-logs/comment.md
           gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body-file ci-logs/comment.md
