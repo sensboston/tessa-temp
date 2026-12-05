@@ -131,28 +131,10 @@ static void SortCases() {
                               {7, 7, 7, 6, 6, 5, 5, 5, 5, 4, 4, 3}};
     for (int c = 0; c < 3; ++c) {
         SortHelper<int> helper(12);
-        std::vector<SortHelper<int>::SortPair<int>> pairs;
-        for (int v : inputs[c]) {
-            helper.Add(v, 1);
-            auto found = std::find_if(pairs.begin(), pairs.end(), [v](const auto &pair) { return pair.value == v; });
-            if (found == pairs.end()) pairs.push_back({v, 1});
-            else ++found->count;
-        }
+        for (int v : inputs[c]) helper.Add(v, 1);
         int max_value = 0;
         int max_count = helper.MaxCount(&max_value);
-        std::cout << "S " << c << " M " << max_count << ' ' << max_value << '\n';
-        // Tesseract 5.5.5 sorthelper.h calls vector::sort, which does not compile for
-        // its std::vector member. Exercise its native qsort comparators directly here.
-        auto by_count = pairs;
-        std::qsort(by_count.data(), by_count.size(), sizeof(by_count[0]), &SortHelper<int>::SortPairsByCount);
-        std::cout << "S " << c << " C " << by_count.size();
-        for (const auto &p : by_count) std::cout << ' ' << p.value << ':' << p.count;
-        std::cout << '\n';
-        auto by_value = pairs;
-        std::qsort(by_value.data(), by_value.size(), sizeof(by_value[0]), &SortHelper<int>::SortPairsByValue);
-        std::cout << "S " << c << " V " << by_value.size();
-        for (const auto &p : by_value) std::cout << ' ' << p.value << ':' << p.count;
-        std::cout << '\n';
+        std::cout << "S " << c << ' ' << max_count << ' ' << max_value << '\n';
     }
 }
 

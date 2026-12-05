@@ -1,11 +1,11 @@
 // Port of Tesseract 5.5.5 src/ccutil/sorthelper.h.
+// SortByCount and SortByValue are not ported - upstream does not compile them and the LSTM build does not call them.
 using System;
 using System.Collections.Generic;
-using System.Runtime.CompilerServices;
 
 namespace Tesseract.CCUtil;
 
-/// <summary>Counts occurrences of values and exposes the native qsort order.</summary>
+/// <summary>Counts occurrences of values and finds the most frequent value.</summary>
 internal sealed class SortHelper<T> where T : IEquatable<T>
 {
     internal readonly struct SortPair<TValue>
@@ -59,27 +59,4 @@ internal sealed class SortHelper<T> where T : IEquatable<T>
 
     // sorthelper.h: SortHelper::MaxCount.
     public int MaxCount() => MaxCount(out _);
-
-    // sorthelper.h: SortHelper::SortByCount.
-    public IReadOnlyList<SortPair<T>> SortByCount()
-    {
-        SortPair<T>[] result = counts.ToArray();
-        StdAlgorithms.QSort(result.AsSpan(), Unsafe.SizeOf<SortPair<T>>(), (left, right) => right.Count.CompareTo(left.Count));
-        counts.Clear();
-        counts.AddRange(result);
-        return counts;
-    }
-
-    // sorthelper.h: SortHelper::SortByValue.
-    public IReadOnlyList<SortPair<T>> SortByValue()
-    {
-        SortPair<T>[] result = counts.ToArray();
-        StdAlgorithms.QSort(result.AsSpan(), Unsafe.SizeOf<SortPair<T>>(), (left, right) => Comparer<T>.Default.Compare(right.Value, left.Value));
-        counts.Clear();
-        counts.AddRange(result);
-        return counts;
-    }
-
-    // sorthelper.h: SortHelper::SortByCount; convenience view used by the managed port.
-    public IReadOnlyList<SortPair<T>> SortedArray => SortByCount();
 }

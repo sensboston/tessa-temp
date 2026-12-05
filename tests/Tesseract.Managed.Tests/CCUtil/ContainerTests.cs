@@ -337,7 +337,7 @@ public sealed class ContainerTests
                     helperRecords++;
                     break;
                 case "S":
-                    ReplaySort(fields);
+                    ReplaySortHelperMaxCount(fields);
                     sortRecords++;
                     break;
                 default:
@@ -347,8 +347,8 @@ public sealed class ContainerTests
         Assert.Equal(339656, heapRecords);
         Assert.Equal(20 * 1000, randomRecords);
         Assert.Equal(48, helperRecords);
-        Assert.Equal(9, sortRecords);
-        output.WriteLine($"Compared {heapRecords:N0} heap states from 4,096 scenarios, {randomRecords:N0} TRand records, {helperRecords} helper edge cases, and {sortRecords} SortHelper arrays.");
+        Assert.Equal(3, sortRecords);
+        output.WriteLine($"Compared {heapRecords:N0} heap states from 4,096 scenarios, {randomRecords:N0} TRand records, {helperRecords} helper edge cases, and {sortRecords} repeated-value SortHelper MaxCount cases.");
     }
 
     // containers/harness.cpp: HeapScenarios and DumpHeap.
@@ -472,8 +472,8 @@ public sealed class ContainerTests
         }
     }
 
-    // containers/harness.cpp: SortCases and sorthelper.h: SortHelper::SortByCount/SortByValue.
-    private static void ReplaySort(string[] f)
+    // containers/harness.cpp: SortCases and sorthelper.h: SortHelper::MaxCount.
+    private static void ReplaySortHelperMaxCount(string[] f)
     {
         int scenario = ParseInt(f[1]);
         var values = scenario switch
@@ -484,20 +484,8 @@ public sealed class ContainerTests
         };
         var helper = new SortHelper<int>(values.Length);
         foreach (int value in values) helper.Add(value, 1);
-        if (f[2] == "M")
-        {
-            Assert.Equal(ParseInt(f[3]), helper.MaxCount(out int maxValue));
-            Assert.Equal(ParseInt(f[4]), maxValue);
-            return;
-        }
-        IReadOnlyList<SortHelper<int>.SortPair<int>> sorted = f[2] == "C" ? helper.SortByCount() : helper.SortByValue();
-        Assert.Equal(ParseInt(f[3]), sorted.Count);
-        for (int i = 0; i < sorted.Count; ++i)
-        {
-            string[] pair = f[4 + i].Split(':');
-            Assert.Equal(ParseInt(pair[0]), sorted[i].Value);
-            Assert.Equal(ParseInt(pair[1]), sorted[i].Count);
-        }
+        Assert.Equal(ParseInt(f[2]), helper.MaxCount(out int maxValue));
+        Assert.Equal(ParseInt(f[3]), maxValue);
     }
 
     // containers/harness.cpp: invariant numeric parsing.
