@@ -129,7 +129,7 @@ def main():
     emit('Tesseract 5.5.5, pinned oracle patch, LSTM only, GCC coverage. See `oracle/versions.env` and `tests/corpus.md`. This is evidence for the compiled Linux x64 build, not all CPUs or inputs. All engine code, including `arch/dotproduct.cpp`, is built with `--coverage -O0`.')
     emit('\n## Runs and limitations\n')
     emit('```\n' + (args.data / 'summary.txt').read_text().strip() + '\n```')
-    emit('\nThe matrix is pages and blocks x fast/best x eng plus deu for Latin, ara for Arabic, hin for Devanagari x PSM 3, 4, 6, 7, 8, 10, 11, 13. PSM 1 and 12, threshold methods, font attributes, and whitelist/blacklist use one English page. Each output renderer is exercised separately on one English page, not across the matrix. There are no Cyrillic or Chinese images, so rus and chi_sim models are not exercised. Timeout is 120 seconds per process and 9000 seconds overall. Killed processes do not flush coverage counters. See `runs.tsv` in the artifact for every attempt and budget skip.')
+    emit('\nThe matrix is pages and blocks x fast/best x eng plus deu for Latin, ara for Arabic, hin for Devanagari x PSM 3, 4, 6, 7, 8, 10, 11, 13. PSM 1 and 12, threshold methods, font attributes, and whitelist/blacklist use one English page. Each matrix run requests txt, tsv, hocr, alto, page, pdf and one box renderer. The box renderers both write .box, so they alternate in the matrix and each is also exercised separately on one English page. There are no Cyrillic or Chinese images, so rus and chi_sim models are not exercised. Timeout is 120 seconds per process and 9000 seconds overall. Killed processes do not flush coverage counters. See `runs.tsv` in the artifact for every attempt and budget skip.')
     runlines = (args.data / 'runs.tsv').read_text().splitlines()[1:]
     issues = [r.split('\t') for r in runlines if r.split('\t')[5] not in ('ok', 'skipped-budget')]
     emit(f'\nFailed or timed-out runs: {len(issues)}; budget-skipped runs: {sum(r.split(chr(9))[5] == "skipped-budget" for r in runlines)}. ' + ('See `runs.tsv` for the exact cases.' if issues else 'No individual run failed.'))
@@ -185,7 +185,7 @@ def main():
     emit(', '.join(f'`{safe(k)}`' for k in sorted(set(default) - set(changes))) or 'None.')
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text('\n'.join(out) + '\n')
-    (args.data / 'pr-summary.md').write_text('\n#### Directory summary\n\n' + summary_table + '\n\n#### Top 20 unexecuted functions\n\n' + top_table + f'\n\nFailed or timed out: {len(issues)}; budget-skipped: {sum(r.split(chr(9))[5] == "skipped-budget" for r in runlines)}. See the artifact for details. Output formats run on one page only; rus/chi_sim have no matching images.\n')
+    (args.data / 'pr-summary.md').write_text('\n#### Directory summary\n\n' + summary_table + '\n\n#### Top 20 unexecuted functions\n\n' + top_table + f'\n\nFailed or timed out: {len(issues)}; budget-skipped: {sum(r.split(chr(9))[5] == "skipped-budget" for r in runlines)}. See the artifact for details. Box renderers alternate in the matrix; rus/chi_sim have no matching images.\n')
     print(f'{len(files)} instrumented files, {ft} functions, {lt} lines, {len(changes)} changed parameters')
 
 

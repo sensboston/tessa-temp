@@ -18,7 +18,7 @@ attempts=0; ok=0; failed=0; skipped=0
 printf 'image\tmodel\tlanguage\tpsm\tvariant\tstatus\tseconds\n' > "$OUT/runs.tsv"
 run() {
   local image="$1" model="$2" lang="$3" psm="$4" variant="$5"; shift 5
-  local elapsed=$((SECONDS-start)) code before=$SECONDS
+  local elapsed=$((SECONDS-start)) code before=$SECONDS status ext
   if (( elapsed >= MAX_SECONDS )); then
     printf '%s\t%s\t%s\t%s\t%s\tskipped-budget\t0\n' "$image" "$model" "$lang" "$psm" "$variant" >> "$OUT/runs.tsv"
     skipped=$((skipped+1)); return
@@ -26,6 +26,7 @@ run() {
   rm -f "$OUT/tmp"/*
   attempts=$((attempts+1))
   code=0
+  printf "\n== %s %s %s psm=%s %s ==\n" "$image" "$model" "$lang" "$psm" "$variant" >> "$OUT/ocr.log"
   timeout --signal=TERM --kill-after=10s "$PER_RUN" "$TESS" "$CORPUS/$image" "$OUT/tmp/out" \
     --tessdata-dir "$CORPUS/models/tessdata_$model" -l "$lang" --oem 1 --psm "$psm" "$@" \
     >> "$OUT/ocr.log" 2>&1 || code=$?
@@ -65,11 +66,11 @@ run pages/phototest.tif fast eng 3 whitelist-blacklist -c tessedit_char_whitelis
 # Each format is checked separately on one representative page. BOX renderers
 # both write .box, so they cannot be safely combined into one process.
 for format in txt tsv hocr alto page pdf lstmbox wordstrbox; do
-  case "$format" in alto|page) ext=xml;; lstmbox|wordstrbox) ext=box;; *) ext=$format;; esac
+  case "$format" in alto) ext=xml;; page) ext=page.xml;; lstmbox|wordstrbox) ext=box;; *) ext=$format;; esac
   EXPECTED=("$ext")
   run pages/phototest.tif fast eng 3 "renderer-$format" "$CONFIG/$format"
 done
-EXPECTED=(txt)
+EXPECTED=(txt tsv hocr xml page.xml pdf box)
 for psm in 3 4 6 7 8 10 11 13; do
   for image in "${images[@]}"; do
     case "$image" in
@@ -79,7 +80,10 @@ for psm in 3 4 6 7 8 10 11 13; do
     esac
     for model in fast best; do
       for lang in "${langs[@]}"; do
-        run "$image" "$model" "$lang" "$psm" matrix "$CONFIG/txt"
+        # Both box renderers write .box, so alternate them in the matrix.
+        if (( (attempts + skipped) % 2 )); then box=lstmbox; else box=wordstrbox; fi
+        run "$image" "$model" "$lang" "$psm" "matrix-$box" \
+          "$CONFIG/txt" "$CONFIG/tsv" "$CONFIG/hocr" "$CONFIG/alto" "$CONFIG/page" "$CONFIG/pdf" "$CONFIG/$box"
       done
     done
   done
