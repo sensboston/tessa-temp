@@ -1,4 +1,4 @@
-// Port of Tesseract 5.5.5 src/ccutil/matrix.h: GENERIC_2D_ARRAY.
+// Port of Tesseract 5.5.5 src/ccstruct/matrix.h: GENERIC_2D_ARRAY.
 // Contiguous row-major storage. Serialization and training arithmetic are not ported here.
 using System;
 

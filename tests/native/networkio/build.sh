@@ -23,3 +23,11 @@ g++ -DNDEBUG -O2 -ffp-contract=off -ffunction-sections -fdata-sections -std=c++1
 "$RUNNER_TEMP/networkio-harness" "$RUNNER_TEMP/networkio-expected.txt" "$TESS_CORPUS_DIR"
 test -s "$RUNNER_TEMP/networkio-expected.txt"
 wc -l "$RUNNER_TEMP/networkio-expected.txt"
+printf 'NetworkIO scenarios: '
+grep -c '^M ' "$RUNNER_TEMP/networkio-expected.txt"
+printf 'NetworkIO snapshots: '
+grep -c '^D ' "$RUNNER_TEMP/networkio-expected.txt"
+printf 'StrideMap snapshots: '
+grep -c '^V ' "$RUNNER_TEMP/networkio-expected.txt"
+printf 'Image scenarios: '
+grep -Ec '^(IMAGE|BATCH) ' "$RUNNER_TEMP/networkio-expected.txt"

@@ -1,7 +1,8 @@
-// Port of glibc 2.39 sysdeps/ieee754/flt-32/e_logf.c and e_logf_data.c.
-// Copyright (C) 2017-2024 Free Software Foundation, Inc.
-// This part is licensed under LGPL-2.1-or-later, like the original glibc files.
-// See docs/licenses/LGPL-2.1.txt. The double operations use the x86_64 FMA variant.
+// Port of Arm optimized-routines math/scalar/ha/logf.c and logf_data.c,
+// commit 414526d7a12976a70f882082ed25d8c8752fea35, under the MIT license.
+// Copyright (c) 2017-2026, Arm Limited. See docs/licenses/Arm-logf-MIT.txt.
+// This is the algorithm and table used by glibc 2.39 e_logf.c/e_logf_data.c.
+// Double operations explicitly reproduce the x86_64 glibc FMA variant.
 using System;
 
 namespace Tesseract.CCUtil;
