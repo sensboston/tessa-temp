@@ -139,16 +139,20 @@ static void run_scenario(std::ostream &out, int scenario) {
             break;
         }
       } else if (choice == 4) {
-        it.forward();
+        Item *item = it.forward();
+        result = item != nullptr ? item->id : -1;
       } else if (choice == 5) {
         auto *item = it.extract();
+        result = item->id;
         if constexpr (!Trait::cons) {
           detached.push_back(item);
         }
       } else if (choice == 6) {
-        it.move_to_first();
+        Item *item = it.move_to_first();
+        result = item != nullptr ? item->id : -1;
       } else if (choice == 7) {
-        it.move_to_last();
+        Item *item = it.move_to_last();
+        result = item != nullptr ? item->id : -1;
       } else if (choice == 8) {
         it.mark_cycle_pt();
       } else if (choice >= 9 && choice <= 12) {
@@ -157,7 +161,8 @@ static void run_scenario(std::ostream &out, int scenario) {
         it.sort(compare_item<Item>);
       } else if (choice == 14) {
         if constexpr (std::is_same_v<Item, DoublyItem>) {
-          it.backward();
+          Item *item = it.backward();
+          result = item != nullptr ? item->id : -1;
         }
       } else if (choice == 15) {
         auto *item = new Item(step + 1);

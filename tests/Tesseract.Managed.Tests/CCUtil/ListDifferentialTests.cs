@@ -44,16 +44,16 @@ public sealed class ListDifferentialTests
         bool HasCyclePt();
         bool ExtractedCyclePt();
         void Sort();
-        void Backward();
+        int Backward();
         void AddToEnd(int id);
         void CloneIterator();
         void Clear();
         bool IsSorted();
         int AddSorted(int id, bool unique, bool find);
-        void Forward();
-        void Extract();
-        void MoveToFirst();
-        void MoveToLast();
+        int Forward();
+        int Extract();
+        int MoveToFirst();
+        int MoveToLast();
         void MarkCyclePt();
         int DataRelative(int offset);
         string Snapshot(int scenario, int step, int choice, int result);
@@ -101,11 +101,11 @@ public sealed class ListDifferentialTests
             }
             return list.AddSorted((a, b) => (a.Id % 5).CompareTo(b.Id % 5), unique, item) ? 1 : 0;
         }
-        public void Backward() => throw new InvalidOperationException();
-        public void Forward() => it.Forward();
-        public void Extract() => it.Extract();
-        public void MoveToFirst() => it.MoveToFirst();
-        public void MoveToLast() => it.MoveToLast();
+        public int Backward() => throw new InvalidOperationException();
+        public int Forward() => it.Forward()?.Id ?? -1;
+        public int Extract() => it.Extract()?.Id ?? -1;
+        public int MoveToFirst() => it.MoveToFirst()?.Id ?? -1;
+        public int MoveToLast() => it.MoveToLast()?.Id ?? -1;
         public void MarkCyclePt() => it.MarkCyclePt();
         public int DataRelative(int offset) => it.DataRelative(offset).Id;
 
@@ -202,11 +202,11 @@ public sealed class ListDifferentialTests
             list.AddSorted((a, b) => (a.Id % 5).CompareTo(b.Id % 5), item);
             return 1;
         }
-        public void Backward() => it.Backward();
-        public void Forward() => it.Forward();
-        public void Extract() => it.Extract();
-        public void MoveToFirst() => it.MoveToFirst();
-        public void MoveToLast() => it.MoveToLast();
+        public int Backward() => it.Backward()?.Id ?? -1;
+        public int Forward() => it.Forward()?.Id ?? -1;
+        public int Extract() => it.Extract()?.Id ?? -1;
+        public int MoveToFirst() => it.MoveToFirst()?.Id ?? -1;
+        public int MoveToLast() => it.MoveToLast()?.Id ?? -1;
         public void MarkCyclePt() => it.MarkCyclePt();
         public int DataRelative(int offset) => it.DataRelative(offset).Id;
 
@@ -302,11 +302,11 @@ public sealed class ListDifferentialTests
             ConsItem item = new ConsItem(id);
             return list.AddSorted((a, b) => (a.Id % 5).CompareTo(b.Id % 5), unique, item) ? 1 : 0;
         }
-        public void Backward() => throw new InvalidOperationException();
-        public void Forward() => it.Forward();
-        public void Extract() => it.Extract();
-        public void MoveToFirst() => it.MoveToFirst();
-        public void MoveToLast() => it.MoveToLast();
+        public int Backward() => throw new InvalidOperationException();
+        public int Forward() => it.Forward()?.Id ?? -1;
+        public int Extract() => it.Extract()?.Id ?? -1;
+        public int MoveToFirst() => it.MoveToFirst()?.Id ?? -1;
+        public int MoveToLast() => it.MoveToLast()?.Id ?? -1;
         public void MarkCyclePt() => it.MarkCyclePt();
         public int DataRelative(int offset) => it.DataRelative(offset).Id;
 
@@ -912,16 +912,16 @@ public sealed class ListDifferentialTests
                     switch (choice)
                     {
                         case 4:
-                            world.Forward();
+                            result = world.Forward();
                             break;
                         case 5:
-                            world.Extract();
+                            result = world.Extract();
                             break;
                         case 6:
-                            world.MoveToFirst();
+                            result = world.MoveToFirst();
                             break;
                         case 7:
-                            world.MoveToLast();
+                            result = world.MoveToLast();
                             break;
                         case 8:
                             world.MarkCyclePt();
@@ -936,7 +936,7 @@ public sealed class ListDifferentialTests
                             world.Sort();
                             break;
                         case 14:
-                            world.Backward();
+                            result = world.Backward();
                             break;
                         case 15:
                             world.AddToEnd(step + 1);
