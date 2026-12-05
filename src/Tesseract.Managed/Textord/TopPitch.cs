@@ -271,8 +271,8 @@ internal sealed class TopPitch
             return false;
         }
         int clusterCount = 0;
-        float lower = (float)(row.xheight * words_initial_lower.Value);
-        float upper = (float)(row.xheight * words_initial_upper.Value);
+        float lower = (float)(row.xheight * textord_words_initial_lower.Value);
+        float upper = (float)(row.xheight * textord_words_initial_upper.Value);
         gapStats.smooth(smoothFactor);
         do
         {
