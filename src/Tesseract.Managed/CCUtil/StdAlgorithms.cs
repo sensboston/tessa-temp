@@ -319,9 +319,9 @@ internal static class StdAlgorithms
         if (len % 2 == 0 && child == (len - 2) / 2)
         {
             child = 2 * (child + 1);
+            heap[hole] = heap[child - 1];
+            hole = child - 1;
         }
-        heap[hole] = heap[child - 1];
-        hole = child - 1;
         PushHeap(heap, hole, top, v, less);
     }
 

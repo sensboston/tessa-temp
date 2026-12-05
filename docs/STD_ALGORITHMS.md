@@ -3,7 +3,7 @@
 Tesseract sorts with `std::sort`, `std::nth_element`, `std::stable_sort` and `qsort`. Three of them
 are not stable, and some Tesseract comparators are not a strict weak order, so the final order
 depends on the exact sequence of comparisons and moves. `CCUtil/StdAlgorithms` must produce the
-same order as the native oracle build (GCC 13, glibc 2.39). The native comparison tests
+same order as the native oracle build (GCC `13.3.0`, glibc `2.39`). The native comparison tests
 (`tools/reference/010-native-reference.sh`, `StdAlgorithmsTests` and the differential tests of the
 modules that sort) check this.
 
