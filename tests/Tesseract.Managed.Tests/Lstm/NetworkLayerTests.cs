@@ -274,7 +274,7 @@ public sealed class NetworkLayerTests
         var reversed = new Reversed("Rx", NetworkType.NT_XREVERSED);
         reversed.SetNetwork(new Convolve("C", 2, 1, 1));
         reversed.SetNetwork(new Convolve("C", 3, 0, 1));
-        Assert.Equal(1, reversed.Stack.Count);
+        Assert.Single(reversed.Stack);
         Assert.Equal(3, reversed.NumInputs());
         Assert.Equal(9, reversed.NumOutputs());
         Assert.Equal("RxC3,1", reversed.Spec());
