@@ -7,8 +7,8 @@
 //
 // Compared, for every object number:
 // - the same object numbers in both files;
-// - the same dictionary text, with the /CreationDate and /ModDate values left out and, for FlateDecode streams, the
-//   /Length value left out (the compressed length can differ between zlib implementations);
+// - the same dictionary text, with the /CreationDate and /ModDate values left out and, for encoded streams (any
+//   /Filter), the /Length value left out (the encoded length can differ between implementations);
 // - the same stream data: FlateDecode streams are inflated and compared byte for byte, the other streams (DCTDecode,
 //   CCITTFaxDecode, JPXDecode) are compared as they are stored.
 // Checked for each file on its own: the xref table has the size of the trailer, every 10-digit offset points at the
@@ -217,7 +217,7 @@ internal sealed class PdfStructure
             }
             info.HasStream = true;
             info.Data = data;
-            info.Dict = Normalize(dict, flate);
+            info.Dict = Normalize(dict, dict.Contains("/Filter", StringComparison.Ordinal));
         }
         else
         {
