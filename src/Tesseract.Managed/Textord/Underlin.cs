@@ -8,8 +8,12 @@
 using System;
 using System.Collections.Generic;
 using Tesseract.CCStruct;
+using BLOBNBOX_IT = Tesseract.CCUtil.IntrusiveForwardList<Tesseract.CCStruct.BLOBNBOX>.Iterator;
+using BLOBNBOX_LIST = Tesseract.CCUtil.IntrusiveForwardList<Tesseract.CCStruct.BLOBNBOX>;
 using C_OUTLINE_IT = Tesseract.CCUtil.IntrusiveForwardList<Tesseract.CCStruct.C_OUTLINE>.Iterator;
 using C_OUTLINE_LIST = Tesseract.CCUtil.IntrusiveForwardList<Tesseract.CCStruct.C_OUTLINE>;
+using TO_ROW_IT = Tesseract.CCUtil.IntrusiveList<Tesseract.CCStruct.TO_ROW>.Iterator;
+using TO_ROW_LIST = Tesseract.CCUtil.IntrusiveList<Tesseract.CCStruct.TO_ROW>;
 
 namespace Tesseract.Textord;
 
@@ -206,26 +210,37 @@ internal static class Underlin
         }
     }
 
+    private static List<TO_ROW> SnapshotRows(TO_ROW_LIST rows)
+    {
+        List<TO_ROW> result = new List<TO_ROW>(rows.Length());
+        TO_ROW_IT iterator = new TO_ROW_IT(rows);
+        for (iterator.MarkCyclePt(); !iterator.CycledList(); iterator.Forward())
+        {
+            result.Add(iterator.Data());
+        }
+        return result;
+    }
+
     // underlin.cpp: restore_underlined_blobs.
     internal static void restore_underlined_blobs(TO_BLOCK block,
                                                    double underlineOffset = DefaultUnderlineOffset,
                                                    int fixedPitchChopError = DefaultFixedPitchChopError)
     {
         ArgumentNullException.ThrowIfNull(block);
-        List<TO_ROW> rows = block.get_rows();
+        List<TO_ROW> rows = SnapshotRows(block.get_rows());
         if (rows.Count == 0)
         {
             return;
         }
 
-        List<BLOBNBOX> residualUnderlines = new List<BLOBNBOX>();
+        BLOBNBOX_LIST residualUnderlines = new BLOBNBOX_LIST();
+        BLOBNBOX_IT residualIterator = new BLOBNBOX_IT(residualUnderlines);
+        BLOBNBOX_IT underlineIterator = new BLOBNBOX_IT(block.underlines);
         List<C_OUTLINE> leftOutlines = new List<C_OUTLINE>();
         List<C_OUTLINE> rightOutlines = new List<C_OUTLINE>();
-        int underlineIndex = 0;
-        while (underlineIndex < block.underlines.Count)
+        for (underlineIterator.MarkCyclePt(); !underlineIterator.CycledList(); underlineIterator.Forward())
         {
-            BLOBNBOX underline = block.underlines[underlineIndex];
-            block.underlines.RemoveAt(underlineIndex);
+            BLOBNBOX underline = underlineIterator.Extract()!;
             TBOX blobBox = underline.bounding_box();
             TO_ROW? row = most_overlapping_row(rows, underline);
             if (row == null)
@@ -247,7 +262,7 @@ internal static class Underlin
                                 leftOutlines, rightOutlines);
                     if (leftOutlines.Count != 0)
                     {
-                        residualUnderlines.Add(new BLOBNBOX(new C_BLOB(leftOutlines)));
+                        residualIterator.AddAfterThenMove(new BLOBNBOX(new C_BLOB(leftOutlines)));
                     }
                     chop = cell.y();
                     SplitToBlob(null, chop, fixedPitchChopError + 0.5f,
@@ -266,13 +281,22 @@ internal static class Underlin
                             leftOutlines, rightOutlines);
                 if (leftOutlines.Count != 0)
                 {
-                    residualUnderlines.Add(new BLOBNBOX(new C_BLOB(leftOutlines)));
+                    residualIterator.AddAfterThenMove(new BLOBNBOX(new C_BLOB(leftOutlines)));
                 }
             }
             // The native implementation deletes currentUnderline whether or not it was split.
             currentUnderline = null;
         }
-        block.underlines.AddRange(residualUnderlines);
+
+        if (!residualIterator.Empty())
+        {
+            BLOBNBOX_IT insertIterator = new BLOBNBOX_IT(block.underlines);
+            residualIterator.MoveToFirst();
+            for (residualIterator.MarkCyclePt(); !residualIterator.CycledList(); residualIterator.Forward())
+            {
+                insertIterator.AddAfterThenMove(residualIterator.Extract()!);
+            }
+        }
     }
 
     // fpchop.cpp: split_to_blob.

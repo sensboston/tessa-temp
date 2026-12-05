@@ -12,11 +12,14 @@ using System.Text;
 using Leptonica;
 using Tesseract.CCStruct;
 using Tesseract.Textord;
+using BLOBNBOX_IT = Tesseract.CCUtil.IntrusiveForwardList<Tesseract.CCStruct.BLOBNBOX>.Iterator;
+using BLOBNBOX_LIST = Tesseract.CCUtil.IntrusiveForwardList<Tesseract.CCStruct.BLOBNBOX>;
 using C_BLOB_IT = Tesseract.CCUtil.IntrusiveForwardList<Tesseract.CCStruct.C_BLOB>.Iterator;
 using C_BLOB_LIST = Tesseract.CCUtil.IntrusiveForwardList<Tesseract.CCStruct.C_BLOB>;
 using C_OUTLINE_IT = Tesseract.CCUtil.IntrusiveForwardList<Tesseract.CCStruct.C_OUTLINE>.Iterator;
 using C_OUTLINE_LIST = Tesseract.CCUtil.IntrusiveForwardList<Tesseract.CCStruct.C_OUTLINE>;
 using ICOORDELT_IT = Tesseract.CCUtil.IntrusiveForwardList<Tesseract.CCStruct.ICOORDELT>.Iterator;
+using TO_ROW_IT = Tesseract.CCUtil.IntrusiveList<Tesseract.CCStruct.TO_ROW>.Iterator;
 
 namespace Tesseract.Tests.Textord;
 
@@ -205,6 +208,17 @@ public sealed class TextordDifferentialTests
         text.Append('}');
     }
 
+    private static List<BLOBNBOX> SnapshotBlobs(BLOBNBOX_LIST blobs)
+    {
+        List<BLOBNBOX> result = new List<BLOBNBOX>(blobs.Length());
+        BLOBNBOX_IT iterator = new BLOBNBOX_IT(blobs);
+        for (iterator.MarkCyclePt(); !iterator.CycledList(); iterator.Forward())
+        {
+            result.Add(iterator.Data());
+        }
+        return result;
+    }
+
     private static void AppendBlobList(List<string> lines, string label, List<BLOBNBOX> blobs)
     {
         for (int index = 0; index < blobs.Count; ++index)
@@ -219,10 +233,11 @@ public sealed class TextordDifferentialTests
         List<string> lines = new List<string>();
         {
             TO_BLOCK block = new TO_BLOCK();
-            block.underlines.Add(new BLOBNBOX(Blob(SyntheticScenarios()[0].Rectangles)));
+            BLOBNBOX_IT underlineIterator = new BLOBNBOX_IT(block.underlines);
+            underlineIterator.AddToEnd(new BLOBNBOX(Blob(SyntheticScenarios()[0].Rectangles)));
             Underlin.restore_underlined_blobs(block);
             lines.Add("RESTORE no_rows");
-            AppendBlobList(lines, "U", block.underlines);
+            AppendBlobList(lines, "U", SnapshotBlobs(block.underlines));
         }
         {
             TO_BLOCK block = new TO_BLOCK();
@@ -233,12 +248,14 @@ public sealed class TextordDifferentialTests
                 ascrise = 0.0f,
                 descdrop = 0.0f,
             };
-            block.get_rows().Add(row);
-            block.underlines.Add(new BLOBNBOX(Blob(SyntheticScenarios()[0].Rectangles)));
+            TO_ROW_IT rowIterator = new TO_ROW_IT(block.get_rows());
+            rowIterator.AddToEnd(row);
+            BLOBNBOX_IT underlineIterator = new BLOBNBOX_IT(block.underlines);
+            underlineIterator.AddToEnd(new BLOBNBOX(Blob(SyntheticScenarios()[0].Rectangles)));
             Underlin.restore_underlined_blobs(block);
             lines.Add("RESTORE one_row");
-            AppendBlobList(lines, "R", row.blob_list());
-            AppendBlobList(lines, "U", block.underlines);
+            AppendBlobList(lines, "R", SnapshotBlobs(row.blob_list()));
+            AppendBlobList(lines, "U", SnapshotBlobs(block.underlines));
         }
         return lines;
     }
