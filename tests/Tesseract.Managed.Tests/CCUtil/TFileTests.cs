@@ -20,7 +20,8 @@ public sealed class TFileTests
         Assert.True(file.Open((ReadOnlyMemory<byte>)bytes));
         Assert.True(file.DeSerialize(out int first));
         Assert.Equal(-7, first);
-        Assert.True(file.DeSerialize(out int[] values));
+        var values = new int[2];
+        Assert.True(file.DeSerialize(values.AsSpan()));
         Assert.Equal(new[] { 42, 99 }, values);
         Assert.Equal(0, file.RemainingBytes);
         Assert.False(file.DeSerialize(out int ignored));
@@ -43,8 +44,24 @@ public sealed class TFileTests
         file.SetSwap(true);
         Assert.True(file.DeSerialize(out int scalar));
         Assert.Equal(0x01020304, scalar);
-        Assert.True(file.DeSerialize(out int[] values));
+        var values = new int[2];
+        Assert.True(file.DeSerialize(values.AsSpan()));
         Assert.Equal(new[] { -11, 27 }, values);
+    }
+
+    /// <summary>DeSerialize(std::vector&lt;T&gt;) from ccutil/serialis.h.</summary>
+    [Fact]
+    public void ReadsCountPrefixedPrimitiveVector()
+    {
+        var bytes = new byte[12];
+        BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(0, 4), 2);
+        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(4, 4), -19);
+        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(8, 4), 37);
+        var file = new TFile();
+
+        Assert.True(file.Open(bytes));
+        Assert.True(file.DeSerialize(out int[] values));
+        Assert.Equal(new[] { -19, 37 }, values);
     }
 
     /// <summary>String and vector reads from unittest/tfile_test.cc.</summary>
