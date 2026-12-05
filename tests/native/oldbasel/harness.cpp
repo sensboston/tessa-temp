@@ -723,8 +723,9 @@ void stage_dump(std::ostream &out, const std::string &name, TO_BLOCK *t) {
 namespace {
 
 // The x-height variants of oldbasel.cpp (textord_old_xheight is read in makerow.cpp too).
-const std::vector<Setting> kOldXh = {{"textord_old_xheight", "0", "1"}};
-const std::vector<Setting> kReallyOld = {{"textord_really_old_xheight", "0", "1"}};
+// Setting is {name, value to set, default to restore}.
+const std::vector<Setting> kOldXh = {{"textord_old_xheight", "1", "0"}};
+const std::vector<Setting> kReallyOld = {{"textord_really_old_xheight", "1", "0"}};
 
 // The blocks of a page after make_rows, with the stages of make_spline_rows that come before
 // make_old_baselines (separate_underlines, pre_associate_blobs, the empty rows removed and the
