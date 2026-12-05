@@ -79,6 +79,51 @@ public sealed class TessdataManagerTests
         Assert.True(checkedComponents > 12);
     }
 
+    /// <summary>Big-endian directory parsing from LoadMemBuffer in ccutil/tessdatamanager.cpp.</summary>
+    [Fact]
+    public void LoadsSyntheticBigEndianTraineddataLikeUpstream()
+    {
+        var corpus = Environment.GetEnvironmentVariable("TESS_CORPUS_DIR");
+        if (string.IsNullOrWhiteSpace(corpus))
+        {
+            if (string.Equals(Environment.GetEnvironmentVariable("CI"), "true", StringComparison.OrdinalIgnoreCase))
+            {
+                Assert.Fail("TESS_CORPUS_DIR is required in CI.");
+            }
+
+            return;
+        }
+
+        var path = Path.Combine(corpus, "models", "tessdata_fast", "eng.traineddata");
+        var littleEndianBytes = File.ReadAllBytes(path);
+        Assert.Equal(24u, System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(littleEndianBytes));
+        var bigEndianBytes = (byte[])littleEndianBytes.Clone();
+        Array.Reverse(bigEndianBytes, 0, sizeof(uint));
+        for (var index = 0; index < TessdataManager.ComponentCount; index++)
+        {
+            Array.Reverse(bigEndianBytes, sizeof(uint) + index * sizeof(long), sizeof(long));
+        }
+
+        var littleEndian = new TessdataManager();
+        Assert.True(littleEndian.LoadMemBuffer("eng-fast-little", littleEndianBytes));
+        Assert.False(littleEndian.Swap);
+        var bigEndian = new TessdataManager();
+        Assert.True(bigEndian.LoadMemBuffer("eng-fast-big", bigEndianBytes));
+        Assert.True(bigEndian.Swap);
+        Assert.Equal(littleEndian.Directory(), bigEndian.Directory());
+
+        foreach (TessdataType type in Enum.GetValues<TessdataType>())
+        {
+            if (type == TessdataType.TESSDATA_NUM_ENTRIES || !littleEndian.IsComponentAvailable(type))
+            {
+                continue;
+            }
+
+            Assert.True(bigEndian.IsComponentAvailable(type));
+            Assert.Equal(ReadComponent(littleEndian, type), ReadComponent(bigEndian, type));
+        }
+    }
+
     /// <summary>TessdataTypeFromFileSuffix and IsBaseAvailable from ccutil/tessdatamanager.cpp.</summary>
     [Fact]
     public void DetectsComponentNamesAndAvailabilityLikeUpstream()
@@ -123,6 +168,16 @@ public sealed class TessdataManagerTests
                 _ = truncated.LoadMemBuffer("truncated", copy);
             }
         }
+    }
+
+    /// <summary>GetComponent from ccutil/tessdatamanager.cpp, copied for byte comparison.</summary>
+    private static byte[] ReadComponent(TessdataManager manager, TessdataType type)
+    {
+        var file = new TFile();
+        Assert.True(manager.GetComponent(type, file));
+        var component = new byte[file.RemainingBytes];
+        Assert.Equal(component.Length, file.Read(component));
+        return component;
     }
 
     /// <summary>Model filenames from tests/corpus.md.</summary>

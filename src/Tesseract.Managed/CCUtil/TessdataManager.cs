@@ -208,6 +208,9 @@ internal sealed class TessdataManager
         return true;
     }
 
+    /// <summary>swap from ccutil/tessdatamanager.h.</summary>
+    internal bool Swap => swap;
+
     /// <summary>IsComponentAvailable from ccutil/tessdatamanager.h.</summary>
     internal bool IsComponentAvailable(TessdataType type)
     {
