@@ -72,8 +72,9 @@ public sealed class ContainerTests
             else
             {
                 Assert.Equal(values[i].Data, heap.PeekTop().Data);
-                Assert.True(heap.Pop());
             }
+            Assert.False(heap.empty());
+            Assert.True(heap.Pop());
         }
         Assert.True(heap.empty());
     }

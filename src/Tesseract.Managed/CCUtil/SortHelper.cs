@@ -1,7 +1,7 @@
 // Port of Tesseract 5.5.5 src/ccutil/sorthelper.h.
 using System;
 using System.Collections.Generic;
-using System.Runtime.InteropServices;
+using System.Runtime.CompilerServices;
 
 namespace Tesseract.CCUtil;
 
@@ -65,7 +65,7 @@ internal sealed class SortHelper<T> where T : IEquatable<T>
     public IReadOnlyList<SortPair<T>> SortByCount()
     {
         SortPair<T>[] result = counts.ToArray();
-        StdAlgorithms.QSort(result.AsSpan(), Marshal.SizeOf<SortPair<T>>(), (left, right) => right.Count.CompareTo(left.Count));
+        StdAlgorithms.QSort(result.AsSpan(), Unsafe.SizeOf<SortPair<T>>(), (left, right) => right.Count.CompareTo(left.Count));
         counts.Clear();
         counts.AddRange(result);
         return counts;
@@ -75,7 +75,7 @@ internal sealed class SortHelper<T> where T : IEquatable<T>
     public IReadOnlyList<SortPair<T>> SortByValue()
     {
         SortPair<T>[] result = counts.ToArray();
-        StdAlgorithms.QSort(result.AsSpan(), Marshal.SizeOf<SortPair<T>>(), (left, right) => Comparer<T>.Default.Compare(right.Value, left.Value));
+        StdAlgorithms.QSort(result.AsSpan(), Unsafe.SizeOf<SortPair<T>>(), (left, right) => Comparer<T>.Default.Compare(right.Value, left.Value));
         counts.Clear();
         counts.AddRange(result);
         return counts;
