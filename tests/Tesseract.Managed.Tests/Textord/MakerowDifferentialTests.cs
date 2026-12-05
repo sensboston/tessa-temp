@@ -12,8 +12,9 @@
 // The harness stops the real TextordPage before make_rows or make_single_row to get the blocks as they
 // are before the stage; the port mirrors what TextordPage does before that point (find_components,
 // the edge offsets, filter_blobs) and the dump of those blocks is compared too, so a difference in
-// the mirror shows. The scenarios "full_*" run the real TextordPage of both sides up to the stop at
-// BaselineDetect (a later task).
+// the mirror shows. The scenarios "full_*" run the real TextordPage of both sides, with make_rows and
+// BaselineDetect, up to the stop at make_old_baselines (oldbasel is a later task; the port throws
+// NotImplementedException there, the harness stops the run with ld --wrap).
 //
 // TESS_MAKEROW_EXPECTED names the harness output, TESS_MAKEROW_REFERENCE the directory with the
 // synthetic images, TESS_BINARIZE_REFERENCE the binarized corpus pages. In CI a missing reference is
@@ -512,7 +513,7 @@ public sealed class MakerowDifferentialTests
     }
 
     // The native harness runs the real TextordPage with the stages of makerow either stopping the run
-    // (passReal false) or running (passReal true, the run stops at BaselineDetect). Without passReal the
+    // (passReal false) or running (passReal true, the run stops at make_old_baselines). Without passReal the
     // port does by hand what TextordPage does before the stage: find_components and the edge offsets of
     // the blocks, or filter_blobs for blocks that were prefilled (kind not 0).
     private static Prep Prepare(Pages pg, int kind, PageSegMode psm, bool passReal, bool useGrey = false,
@@ -537,10 +538,15 @@ public sealed class MakerowDifferentialTests
             }
             catch (NotImplementedException ex)
             {
-                // The message of the call site starts with the name of the stage.
+                // The message of the call site starts with the name of the stage; the harness names the
+                // call of oldbasel.cpp that it stops at make_old_baselines.
                 string msg = ex.Message;
                 int sp = msg.IndexOf(' ');
                 p.stage = sp < 0 ? msg : msg.Substring(0, sp);
+                if (p.stage == "oldbasel")
+                {
+                    p.stage = "make_old_baselines";
+                }
             }
             return p;
         }

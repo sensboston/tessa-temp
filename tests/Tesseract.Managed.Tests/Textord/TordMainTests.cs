@@ -187,20 +187,28 @@ public sealed class TordMainTests
     }
 
     [Theory]
-    [InlineData(5, "BaselineDetect")]
-    [InlineData(6, "BaselineDetect")]
-    [InlineData(7, "BaselineDetect")]
-    [InlineData(8, "BaselineDetect")]
-    [InlineData(10, "BaselineDetect")]
-    [InlineData(13, "BaselineDetect")]
+    [InlineData(5, "oldbasel")]
+    [InlineData(6, "oldbasel")]
+    [InlineData(7, "oldbasel")]
+    [InlineData(8, "oldbasel")]
+    [InlineData(10, "oldbasel")]
+    [InlineData(13, "")]
     public void SegmentPageStopsAtTheFirstStageThatIsPortedLater(int psm, string stage)
     {
         Pix page = MakePage(120, 90);
         TesseractEngine tess = MakeEngine(page, psm.ToString());
         BLOCK_LIST blocks = new BLOCK_LIST();
-        NotImplementedException ex = Assert.Throws<NotImplementedException>(
-            () => tess.SegmentPage(null, blocks, null, null));
-        Assert.StartsWith(stage + " ", ex.Message);
+        if (stage.Length == 0)
+        {
+            // PSM 13 (raw line) fits no splines, so it does not reach make_old_baselines.
+            tess.SegmentPage(null, blocks, null, null);
+        }
+        else
+        {
+            NotImplementedException ex = Assert.Throws<NotImplementedException>(
+                () => tess.SegmentPage(null, blocks, null, null));
+            Assert.StartsWith(stage + " ", ex.Message);
+        }
         // One block over the whole image was made, and the page was thresholded into one TO_BLOCK.
         Assert.Equal(1, blocks.Length());
         BLOCK block = blocks.First()!;
@@ -304,7 +312,7 @@ public sealed class TordMainTests
             BLOCK_LIST blocks = new BLOCK_LIST();
             ex = Assert.Throws<NotImplementedException>(
                 () => tess.SegmentPage(System.IO.Path.Combine(dir, "other.tif"), blocks, null, null));
-            Assert.StartsWith("BaselineDetect", ex.Message);
+            Assert.StartsWith("oldbasel", ex.Message);
         }
         finally
         {

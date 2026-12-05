@@ -3,9 +3,10 @@
 // TordMain.cs (partial class).
 //
 // Not ported yet, and why:
-// - The stages TextordPage calls after the rows are made are ported in later tasks. Each call
-//   site throws NotImplementedException naming the milestone: BaselineDetect (baselinedetect,
-//   M3.10), make_words (wordseg and tospace, M3.13), make_single_word (wordseg, M3.13).
+// - The stages TextordPage calls after the rows are made that are ported in later tasks throw
+//   NotImplementedException naming the milestone from their call sites (make_old_baselines of
+//   BaselineDetect: oldbasel, M3.9; compute_fixed_pitch of make_words: topitch, M3.11).
+//   BaselineDetect (baselinedetect, BaselineDetect.cs), make_words and make_single_word are ported.
 //   make_rows and make_single_row (makerow, Makerow.cs) are ported. Everything TextordPage does on its own
 //   (find_components, the edge offsets, the vertical text rotation, cleanup_blocks,
 //   TransferDiacriticsToBlockGroups, the row margins) is ported and runs before or after them.
@@ -463,11 +464,12 @@ internal sealed partial class Textord
         {
             gradient = 0.0f;
         }
-        // BaselineDetect baseline_detector(textord_baseline_debug, reskew, to_blocks);
-        // baseline_detector.ComputeStraightBaselines(use_box_bottoms);
-        // baseline_detector.ComputeBaselineSplinesAndXheights(page_tr_, pageseg_mode != PSM_RAW_LINE,
-        //     textord_heavy_nr, textord_show_final_rows, this);
-        NotYetPorted("BaselineDetect (textord/baselinedetect.cpp): milestone M3.10");
+        BaselineDetect baseline_detector = new BaselineDetect(textord_baseline_debug.Value, reskew, to_blocks,
+                                                              ccstruct_.Params.GlobalParams);
+        baseline_detector.ComputeStraightBaselines(use_box_bottoms);
+        baseline_detector.ComputeBaselineSplinesAndXheights(page_tr_, pageseg_mode != PageSegMode.PSM_RAW_LINE,
+                                                            textord_heavy_nr.Value, textord_show_final_rows.Value,
+                                                            this);
         // Now make the words in the lines.
         if (PageSegModes.PSM_WORD_FIND_ENABLED(pageseg_mode))
         {
