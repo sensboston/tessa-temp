@@ -6,13 +6,11 @@
 // - The tprintf output and the testpt / testing_row bookkeeping that only feeds it (testing_on
 //   and textord_show_initial_words), the plot_word_decisions drawing (compiled out with
 //   GRAPHICS_DISABLED), and the block / row disagreement check of row_words that only prints.
-// - compute_fixed_pitch (topitch.cpp, M3.11) and compute_fixed_pitch_cjk (cjkpitch.cpp, M3.14),
-//   which make_words calls first: those call sites throw NotImplementedException naming the
-//   milestone.
-// - fixed_pitch_words (fpchop.cpp, M3.12), which make_real_words calls for the rows of a fixed
-//   pitch block: that call site throws NotImplementedException naming the milestone.
-// Everything else is ported, including set_row_spaces, row_words, row_words2 and make_rep_words,
-// which the proportional path of the corpus pages does not run.
+// Not ported: compute_fixed_pitch (topitch.cpp, M3.11) and compute_fixed_pitch_cjk (cjkpitch.cpp,
+// M3.14), which make_words calls first. Those call sites still throw NotImplementedException.
+// Everything else is ported, including set_row_spaces, row_words, row_words2, make_rep_words and
+// fixed_pitch_words (fpchop.cpp, M3.12). Fixed-chop helpers are shared with underline restoration
+// through FpChop.cs. The debug-only portions of upstream wordseg.cpp are excluded.
 //
 // Notes on fidelity:
 // - textord_force_make_prop_words and textord_chopper_test are file-scope parameters upstream;
@@ -50,12 +48,16 @@ internal sealed class Wordseg
     internal readonly BoolParam textord_force_make_prop_words;
     internal readonly BoolParam textord_chopper_test;
 
+    // fpchop.cpp: textord_fp_chop_error.
+    internal readonly IntParam textord_fp_chop_error;
+
     private readonly Tovars tovars_;
 
     internal Wordseg(ParamsVectors globalParams)
     {
         textord_force_make_prop_words = ParamsLookup.FindBool(globalParams, "textord_force_make_prop_words");
         textord_chopper_test = ParamsLookup.FindBool(globalParams, "textord_chopper_test");
+        textord_fp_chop_error = ParamsLookup.FindInt(globalParams, "textord_fp_chop_error");
         tovars_ = new Tovars(globalParams);
     }
 
@@ -489,7 +491,7 @@ internal sealed class Wordseg
                          row.pitch_decision == PITCH_TYPE.PITCH_CORR_FIXED)
                 {
                     // real_row = fixed_pitch_words(row) (textord/fpchop.cpp).
-                    NotYetPorted("fixed_pitch_words (textord/fpchop.cpp): milestone M3.12");
+                    real_row = FpChop.fixed_pitch_words(row, textord_fp_chop_error);
                 }
                 else
                 {
