@@ -1,12 +1,11 @@
-// Port of Tesseract 5.5.5 src/lstm/dropout.h and src/lstm/dropout.cpp (M1.5: the graph
-// without the forward pass).
+// Port of Tesseract 5.5.5 src/lstm/dropout.h and src/lstm/dropout.cpp.
 //
 // Ported: the constructor (with the std::invalid_argument of an invalid rate or dimension),
-// IsValid, spec, DeSerialize.
+// IsValid, spec, DeSerialize, inference Forward.
 //
 // Not ported:
 // - Serialize, DebugWeights, Backward.
-// - Forward: throws until M1.6 (the layer passes its input through unchanged).
+// - Serialize, Backward.
 using System;
 using Tesseract.CCUtil;
 
@@ -85,10 +84,14 @@ internal sealed class Dropout : Network
     }
 
     // dropout.cpp: Dropout::Forward. Runs forward propagation of activations on the input
-    // line. See Network for a detailed discussion of the arguments. Ported in M1.6.
+    // line. See Network for a detailed discussion of the arguments.
     internal override void Forward(bool debug, NetworkIO input, TransposedArray? input_transpose,
                                    NetworkScratch scratch, NetworkIO output)
     {
-        throw new NotImplementedException("Dropout::Forward is ported in M1.6.");
+        output.Resize(input, no_);
+        for (int t = 0; t < input.Width(); ++t)
+        {
+            output.CopyTimeStepFrom(t, input, t);
+        }
     }
 }
