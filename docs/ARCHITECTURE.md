@@ -61,6 +61,26 @@ A managed orientation detector based on the LSTM model (try the four rotations, 
 confidence) is a possible extension after 1.0. It is not upstream behavior and must be
 documented as ours.
 
+### 2.1 New code, same behavior
+
+The port is a new .NET library, not a line-by-line copy of C++ structure. What must stay
+identical is **behavior**: the algorithms, their order of operations and their results,
+because the native oracle is the only reliable check of 70,000 lines of heuristics, and
+because "faster than native" means something only with the same output.
+
+Old code is removed by evidence, not by impression:
+
+- **Coverage map (M0.11).** Native Tesseract built with coverage runs the whole corpus in
+  every supported page segmentation mode. Functions and branches that never run in the
+  LSTM path are not ported: the contract has a stub that throws, with a note. If real input
+  reaches a stub later, it is ported then, with a test from that input.
+- **Parameters.** A parameter that only selects unreached code, or is never set to a
+  non-default value by any upstream config, becomes a constant. Parameters used in real
+  configs and documented options stay settable.
+- **Structure is modern from the start**, independent of coverage: parameters, containers,
+  serialization, error handling, logging and debug output follow .NET practice (section 5);
+  debug drawing, `tprintf` noise, C API, UNLV formats and training hooks are not ported.
+
 ## 3. Data flow
 
 ```

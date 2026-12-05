@@ -75,6 +75,7 @@ run in parallel.
 | M0.8 | A | `ccutil/params, scanutils, ccutil` ~1,000 | Parameter registry (int, bool, double, string; per instance), config file reading | ported `scanutils` test; reading every config in `tessdata/configs` gives the same values as a native dump |
 | M0.9 | A | `ccutil/unichar, unicharmap, unicity_table, unicharset` ~2,000 | UTF-8 helpers, `UNICHARSET` load and properties | ported `unichar`, `unicharset_load` tests; property dump exact for every `models` file |
 | M0.10 | A | `ccutil/unicharcompress` ~480 | Recoder (`UnicharCompress`) | ported `unicharcompress` test; code table dump exact for every `models` file |
+| M0.11 | L | all | Coverage map: native build with gcov, run on the whole corpus in every supported PSM with fast and best models. Output: list of functions and branches never executed, and of parameters never read with a non-default value | `docs/COVERAGE.md`; every later task contract marks unreached code as not ported (see ARCHITECTURE 2.1) |
 
 ### M1 - Network forward pass
 
