@@ -611,7 +611,15 @@ public sealed class ListDifferentialTests
 
     private static void CompareMulti(StreamReader expected, int scenario)
     {
-        IMulti world = scenario switch
+        int kind = scenario % 3;
+        ulong state = (ulong)scenario + 5001;
+        int base_id = (int)(Next(ref state) % 100) * 100;
+        int[] sizes = new int[3];
+        for (int i = 0; i < 3; i++)
+        {
+            sizes[i] = 2 + (int)(Next(ref state) % 3);
+        }
+        IMulti world = kind switch
         {
             0 => new ForwardMulti(),
             1 => new DoublyMulti(),
@@ -628,9 +636,9 @@ public sealed class ListDifferentialTests
         }
         for (int list = 0; list < 3; list++)
         {
-            for (int i = 0; i < 3; i++)
+            for (int i = 0; i < sizes[list]; i++)
             {
-                world.Add(list, list * 10 + i + 1);
+                world.Add(list, base_id + list * 10 + i + 1);
                 Check("add");
             }
         }
@@ -689,18 +697,23 @@ public sealed class ListDifferentialTests
             world.Forward(0);
             Check("forward0");
         }
+        for (int i = 0; i < 8; i++)
+        {
+            world.Forward(0);
+            Check("forward0");
+        }
         world.Reset(0, 0);
         Check("reset0");
         world.Reset(1, 0);
         Check("reset1");
         world.Last(1);
         Check("last1");
-        if (scenario != 1)
+        if (kind != 1)
         {
             world.Sublist();
             Check("sublist");
         }
-        if (scenario == 2)
+        if (kind == 2)
         {
             world.SortSource();
             Check("sort_source");
@@ -712,7 +725,7 @@ public sealed class ListDifferentialTests
             world.DeepCopy();
             Check("deep");
         }
-        if (scenario != 1)
+        if (kind != 1)
         {
             world.Reset(0, 0);
             Check("reset0");
@@ -733,7 +746,7 @@ public sealed class ListDifferentialTests
         }
         world.ShallowCopy();
         Check("shallow");
-        if (scenario == 2)
+        if (kind == 2)
         {
             world.SubtractAll();
             Check("subtract_all");
@@ -870,7 +883,7 @@ public sealed class ListDifferentialTests
                 CompareEdge(expected, kind, size);
             }
         }
-        for (int scenario = 0; scenario < 3; scenario++)
+        for (int scenario = 0; scenario < 3000; scenario++)
         {
             CompareMulti(expected, scenario);
         }

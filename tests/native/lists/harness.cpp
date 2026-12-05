@@ -245,6 +245,12 @@ static void run_multi(std::ostream &out, int scenario) {
   using Iterator = typename List::Iterator;
   std::vector<Item *> cons_items;
   std::unordered_map<Link *, int> ids;
+  std::uint64_t state = static_cast<std::uint64_t>(scenario) + 5001;
+  int base = static_cast<int>(random_next(state) % 100) * 100;
+  int sizes[3];
+  for (int i = 0; i < 3; ++i) {
+    sizes[i] = 2 + static_cast<int>(random_next(state) % 3);
+  }
   {
     List lists[3];
     Iterator first(&lists[0]);
@@ -288,8 +294,8 @@ static void run_multi(std::ostream &out, int scenario) {
       out << '\n';
     };
     for (int list = 0; list < 3; ++list) {
-      for (int i = 0; i < 3; ++i) {
-        auto *item = new Item(list * 10 + i + 1);
+      for (int i = 0; i < sizes[list]; ++i) {
+        auto *item = new Item(base + list * 10 + i + 1);
         if constexpr (Trait::cons) {
           cons_items.push_back(item);
         }
@@ -323,6 +329,9 @@ static void run_multi(std::ostream &out, int scenario) {
     first.set_to_list(&lists[0]); snapshot("reset0");
     first.mark_cycle_pt(); snapshot("mark0");
     while (!first.cycled_list()) {
+      first.forward(); snapshot("forward0");
+    }
+    for (int i = 0; i < 8; ++i) {
       first.forward(); snapshot("forward0");
     }
     first.set_to_list(&lists[0]); snapshot("reset0");
@@ -459,8 +468,14 @@ int main(int argc, char **argv) {
     run_edge<DoublyItem>(out, 3003 + size, size);
     run_edge<ConsItem>(out, 3006 + size, size);
   }
-  run_multi<ForwardItem>(out, 0);
-  run_multi<DoublyItem>(out, 1);
-  run_multi<ConsItem>(out, 2);
+  for (int scenario = 0; scenario < 3000; ++scenario) {
+    if (scenario % 3 == 0) {
+      run_multi<ForwardItem>(out, scenario);
+    } else if (scenario % 3 == 1) {
+      run_multi<DoublyItem>(out, scenario);
+    } else {
+      run_multi<ConsItem>(out, scenario);
+    }
+  }
   return out ? 0 : 2;
 }
