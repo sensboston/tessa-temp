@@ -12,6 +12,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
+using Tesseract.CCStruct;
 using Tesseract.CCUtil;
 
 namespace Tesseract.Dict;
