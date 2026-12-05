@@ -10,11 +10,13 @@ using System.Text;
 using Tesseract.CCStruct;
 using Tesseract.CCUtil;
 using Tesseract.Textord;
+using BLOBNBOX_IT = Tesseract.CCUtil.IntrusiveForwardList<Tesseract.CCStruct.BLOBNBOX>.Iterator;
 using C_BLOB_IT = Tesseract.CCUtil.IntrusiveForwardList<Tesseract.CCStruct.C_BLOB>.Iterator;
 using C_OUTLINE_FRAG_IT = Tesseract.CCUtil.IntrusiveForwardList<Tesseract.Textord.C_OUTLINE_FRAG>.Iterator;
 using C_OUTLINE_FRAG_LIST = Tesseract.CCUtil.IntrusiveForwardList<Tesseract.Textord.C_OUTLINE_FRAG>;
 using C_OUTLINE_IT = Tesseract.CCUtil.IntrusiveForwardList<Tesseract.CCStruct.C_OUTLINE>.Iterator;
 using C_OUTLINE_LIST = Tesseract.CCUtil.IntrusiveForwardList<Tesseract.CCStruct.C_OUTLINE>;
+using ICOORDELT_IT = Tesseract.CCUtil.IntrusiveForwardList<Tesseract.CCStruct.ICOORDELT>.Iterator;
 using WERD_IT = Tesseract.CCUtil.IntrusiveList<Tesseract.CCStruct.WERD>.Iterator;
 
 namespace Tesseract.Tests.Textord;
