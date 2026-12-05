@@ -100,3 +100,27 @@ To update the corpus:
 
 The CI cache key includes `corpus/manifest.tsv` and `corpus/versions.env`. Corpus assets are
 not committed to the repository.
+## Line crop generator (work in progress)
+
+`tools/corpus/make_lines.py` extracts level 4 (textline) boxes from the native
+oracle CLI TSV output. It uses PSM 3 for pages and PSM 6 for blocks, and the
+fast model for the source language: Arabic and Devanagari blocks use `ara` and
+`hin`, `eurotext` uses `deu`, and the other sources use `eng`. It sorts boxes
+by top, left, width and height, clips a five-pixel margin to the original image,
+and saves 8-bit grayscale PNGs. The output TSV records source, language, PSM,
+clipped rectangle and SHA-256 for each crop. Extra PNGs in the output directory
+are rejected, so use an empty directory. The manifest must be generated with
+Pillow 11.3.0 and the same oracle and PNG compression libraries; PNG bytes are
+not guaranteed identical across different encoder versions.
+
+```sh
+python3 -m pip install Pillow==11.3.0
+python3 tools/corpus/make_lines.py --corpus artifacts/corpus \
+  --tesseract artifacts/oracle/bin/tesseract --output artifacts/lines \
+  --manifest artifacts/lines.tsv
+python3 -m unittest discover -s tests/corpus-tools -v
+```
+
+This generator has only been tested with synthetic images and mocked TSV output.
+The native run, committed `corpus/lines.tsv`, CI integration and LSTM dumps are
+not yet available; do not treat this as the M1 reference set.
