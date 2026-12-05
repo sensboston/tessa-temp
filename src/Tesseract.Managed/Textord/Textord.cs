@@ -472,17 +472,15 @@ internal sealed partial class Textord
         if (PageSegModes.PSM_WORD_FIND_ENABLED(pageseg_mode))
         {
             // SINGLE_LINE uses the old word maker on the single line.
-            // make_words(this, page_tr_, *gradient, to_blocks);
-            NotYetPorted("make_words (textord/wordseg.cpp, tospace.cpp): milestone M3.13");
+            wordseg.make_words(this, page_tr_, gradient, to_blocks);
         }
         else
         {
             // SINGLE_WORD and SINGLE_CHAR cram all the blobs into a
             // single word, and in SINGLE_CHAR mode, all the outlines
             // go in a single blob.
-            // make_single_word(pageseg_mode == PSM_SINGLE_CHAR, to_block->get_rows(),
-            //                  to_block->block->row_list());
-            NotYetPorted("make_single_word (textord/wordseg.cpp): milestone M3.13");
+            Wordseg.make_single_word(pageseg_mode == PageSegMode.PSM_SINGLE_CHAR, to_block0.get_rows(),
+                                     to_block0.block!.row_list());
         }
         // Remove empties.
         cleanup_blocks(PageSegModes.PSM_WORD_FIND_ENABLED(pageseg_mode), blocks);
