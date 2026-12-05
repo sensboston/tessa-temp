@@ -78,7 +78,7 @@ internal static class StdAlgorithms
     private static void IntroLoop<T, TLess>(Span<T> items, int first, int last, int depth, TLess less)
         where TLess : ILessThan<T>
     {
-        while (last - first > 16)
+        while (last - first > 15)
         {
             if (depth == 0)
             {
