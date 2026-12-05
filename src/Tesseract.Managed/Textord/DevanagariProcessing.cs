@@ -309,7 +309,7 @@ internal sealed class ShiroRekhaSplitter
             // are part of larger graphemes.
             if (xheight == kUnspecifiedXheight || (w > xheight / 3 && h > xheight / 2))
             {
-                SplitWordShiroRekha(SplitStrategy.NO_SPLIT, word_pix, xheight, x, y, regions_to_clear);
+                SplitWordShiroRekha(split_strategy, word_pix, xheight, x, y, regions_to_clear);
             }
         }
 
