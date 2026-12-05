@@ -19,6 +19,29 @@ if(NOT TESSERACT_SOURCE_DIR OR NOT TESSERACT_STATIC_LIB OR NOT TESSERACT_BUILD_D
   message(FATAL_ERROR "TESSERACT_SOURCE_DIR, TESSERACT_STATIC_LIB and TESSERACT_BUILD_DIR are required")
 endif()
 
+# Fail with a clear message when a path is wrong. A relative include directory
+# would otherwise be resolved against this project's source directory and the
+# build would stop with a "header not found" that hides the real mistake.
+get_filename_component(TESSERACT_SOURCE_DIR "${TESSERACT_SOURCE_DIR}" ABSOLUTE)
+get_filename_component(TESSERACT_STATIC_LIB "${TESSERACT_STATIC_LIB}" ABSOLUTE)
+get_filename_component(TESSERACT_BUILD_DIR "${TESSERACT_BUILD_DIR}" ABSOLUTE)
+foreach(required
+    "${TESSERACT_SOURCE_DIR}/src/lstm/lstmrecognizer.h"
+    "${TESSERACT_SOURCE_DIR}/src/ccutil/tessdump.h"
+    "${TESSERACT_BUILD_DIR}/config_auto.h"
+    "${TESSERACT_STATIC_LIB}")
+  if(NOT EXISTS "${required}")
+    message(FATAL_ERROR "missing ${required}; check TESSERACT_SOURCE_DIR, TESSERACT_BUILD_DIR and TESSERACT_STATIC_LIB")
+  endif()
+endforeach()
+
+if(NOT LEPTONICA_INCLUDE_DIR OR NOT EXISTS "${LEPTONICA_INCLUDE_DIR}/allheaders.h")
+  message(FATAL_ERROR "LEPTONICA_INCLUDE_DIR must contain allheaders.h, got '${LEPTONICA_INCLUDE_DIR}'")
+endif()
+if(NOT LEPTONICA_LIBRARY OR NOT EXISTS "${LEPTONICA_LIBRARY}")
+  message(FATAL_ERROR "LEPTONICA_LIBRARY does not exist: '${LEPTONICA_LIBRARY}'")
+endif()
+
 add_executable(tessdump tessdump.cpp)
 target_include_directories(tessdump PRIVATE
   "${TESSERACT_SOURCE_DIR}/include"

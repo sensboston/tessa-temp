@@ -21,8 +21,19 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$SCRIPT_DIR/versions.env"
 
 COVERAGE="${COVERAGE:-0}"
-WORK_DIR="${ORACLE_WORK_DIR:-./oracle-build}"
-ARCHIVE="${ORACLE_ARCHIVE:-./oracle-linux-x64.tar.gz}"
+
+# Absolute paths: the tools project takes TESSERACT_SOURCE_DIR, and CMake
+# resolves a relative include directory against the project source directory,
+# which would silently produce oracle/tools/./oracle-build/... instead.
+abspath() {
+  local path="$1"
+  case "$path" in
+    /*) printf '%s\n' "$path" ;;
+    *) mkdir -p "$(dirname "$path")"; printf '%s/%s\n' "$(cd "$(dirname "$path")" && pwd)" "$(basename "$path")" ;;
+  esac
+}
+WORK_DIR="$(abspath "${ORACLE_WORK_DIR:-./oracle-build}")"
+ARCHIVE="$(abspath "${ORACLE_ARCHIVE:-./oracle-linux-x64.tar.gz}")"
 PREFIX="$WORK_DIR/prefix"
 LEPT_SRC="$WORK_DIR/leptonica-src"
 LEPT_BUILD="$WORK_DIR/leptonica-build"
