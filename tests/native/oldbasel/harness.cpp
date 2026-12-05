@@ -16,14 +16,16 @@
 // pre_associate_blobs run for real. The call under test is made directly, so build.sh does not wrap
 // Textord::make_old_baselines (ld --wrap would catch the call of this harness too).
 //
-// For every block of every image, with the default parameters and with the variant settings of
-// makerow (kVar1, kVar3):
+// For every block of every image, with the default parameters, with the variant settings of
+// makerow (kVar1, kVar3) and with the two x-height variants of oldbasel.cpp (kOldXh:
+// textord_old_xheight, kReallyOld: textord_really_old_xheight, on one block and on two blocks):
 //   ob:<name>:b<N>:in   the block before make_old_baselines
 //   ob:<name>:b<N>:out  the block after make_old_baselines (rows, baselines, x-heights, flags, blobs)
 // Output format: the same as makerow-expected.txt ("I key w h", sections "S name count hash"
 // followed by the lines, and "END images" at the end). Floats are the hex of their bits.
 //
-// Not covered yet: the standalone functions on LCG sets (see the report of the milestone).
+// After the images, the section SUITES: the functions choose_partition, partition_line, get_ydiffs,
+// merge_oldbl_parts, segment_spline, make_first_xheight and old_first_xheight on LCG sets (run_suites).
 
 #include "blobbox.h"
 #include "blkocc.h"
@@ -720,6 +722,10 @@ void stage_dump(std::ostream &out, const std::string &name, TO_BLOCK *t) {
 
 namespace {
 
+// The x-height variants of oldbasel.cpp (textord_old_xheight is read in makerow.cpp too).
+const std::vector<Setting> kOldXh = {{"textord_old_xheight", "0", "1"}};
+const std::vector<Setting> kReallyOld = {{"textord_really_old_xheight", "0", "1"}};
+
 // The blocks of a page after make_rows, with the stages of make_spline_rows that come before
 // make_old_baselines (separate_underlines, pre_associate_blobs, the empty rows removed and the
 // baseline splines made), then the call under test.
@@ -770,7 +776,298 @@ void run_image(std::ostream &out, const std::string &key, Pix *bin) {
   run_oldbl(out, "ob_two", pg, 3, kNoSettings);
   run_oldbl(out, "ob_v1", pg, 0, kVar1);
   run_oldbl(out, "ob_v3", pg, 0, kVar3);
+  run_oldbl(out, "ob_xh", pg, 0, kOldXh);
+  run_oldbl(out, "ob_xh_two", pg, 3, kOldXh);
+  run_oldbl(out, "ob_rxh", pg, 0, kReallyOld);
+  run_oldbl(out, "ob_rxh_two", pg, 3, kReallyOld);
   out << "ENDIMAGE\n";
+}
+
+} // namespace
+
+// ---- standalone functions of oldbasel.cpp on LCG sets ---------------------------------------------
+// The functions are free functions of namespace tesseract (not static). The sets are small integers
+// divided by powers of two, so every float and double of a set is exact and the managed port reads
+// the same values. Every argument is drawn in its own statement: the order of evaluation of the
+// arguments of a call is not defined in C++.
+namespace tesseract {
+int choose_partition(float diff, float partdiffs[], int lastpart, float jumplimit, float *drift,
+                     float *lastdelta, int *partcount);
+int partition_line(TBOX blobcoords[], int blobcount, int *numparts, char partids[], int partsizes[],
+                   QSPLINE *spline, float jumplimit, float ydiffs[]);
+int get_ydiffs(TBOX blobcoords[], int blobcount, QSPLINE *spline, float ydiffs[]);
+int segment_spline(int xcoords[], int ycoords[], int degree, int pointcount, int xstarts[]);
+void merge_oldbl_parts(TBOX blobcoords[], int blobcount, char partids[], int partsizes[],
+                       int biggestpart, float jumplimit);
+void make_first_xheight(TO_ROW *row, TBOX blobcoords[], int lineheight, int init_lineheight,
+                        int blobcount, QSPLINE *baseline);
+void old_first_xheight(TO_ROW *row, TBOX blobcoords[], int initialheight, int blobcount,
+                       QSPLINE *baseline, float jumplimit);
+int get_blob_coords(TO_ROW *row, int32_t lineheight, TBOX *blobcoords, bool &holed_line,
+                    int &outcount);
+} // namespace tesseract
+
+namespace {
+
+BLOBNBOX *mk_blob(int l, int b, int r, int t) {
+  BLOBNBOX *bb = new BLOBNBOX;
+  bb->set_bounding_box(mk_box(l, b, r, t));
+  return bb;
+}
+
+// A row of n blobs along a line (integer slope in thousandths), with the sizes of the blobs of a
+// text line (x-height blobs, ascenders, descenders, small and big ones, noise in y).
+TO_ROW *gen_row(Rng &g, int n, int base, int sl, int xh, int line_size, bool allow_joined, int x0) {
+  TO_ROW *row = nullptr;
+  int x = x0;
+  for (int i = 0; i < n; ++i) {
+    int w = g.range(3, 16);
+    int kind = g.ri(10);
+    int hgt;
+    int drop = 0;
+    if (kind < 5) {
+      hgt = xh + g.range(-1, 1);
+    } else if (kind < 7) {
+      hgt = xh + xh / 2 + g.range(0, 3);
+    } else if (kind < 8) {
+      hgt = xh + g.range(0, 2);
+      drop = xh / 3 + g.range(0, 2);
+    } else if (kind < 9) {
+      hgt = xh / 3 + g.range(0, 2);
+    } else {
+      hgt = xh * 2 + g.range(0, 5);
+    }
+    int noise = g.range(-2, 2);
+    if (g.ri(10) == 0) {
+      noise += g.range(-9, 9);
+    }
+    int bottom = base + x * sl / 1000 + noise - drop;
+    int top = bottom + hgt;
+    BLOBNBOX *b = mk_blob(x, bottom, x + w, top);
+    if (allow_joined && i > 0 && g.ri(12) == 0) {
+      b->joined = true;
+    }
+    if (row == nullptr) {
+      row = new TO_ROW(b, static_cast<float>(top), static_cast<float>(bottom),
+                       static_cast<float>(line_size));
+    } else {
+      row->add_blob(b, static_cast<float>(top), static_cast<float>(bottom),
+                    static_cast<float>(line_size));
+    }
+    x += w + g.range(1, 7);
+    if (g.ri(15) == 0) {
+      x += g.range(8, 30);
+    }
+  }
+  return row;
+}
+
+
+// n boxes along a line: widths 2..12, gaps 0..3, bottoms 0..20, heights 5..40.
+void gen_boxes(Rng &g, int n, std::vector<TBOX> &boxes) {
+  int x = g.range(0, 10);
+  for (int i = 0; i < n; ++i) {
+    int w = g.range(2, 12);
+    int bottom = g.range(0, 20);
+    int top = bottom + g.range(5, 40);
+    boxes.push_back(mk_box(x, bottom, x + w, top));
+    int gap = g.range(0, 3);
+    x += w + gap;
+  }
+}
+
+// A straight spline from x0 to x1 with slope in 1/64 steps and intercept 0..30.
+QSPLINE line_spline(Rng &g, int x0, int x1) {
+  int32_t xstarts[2] = {x0, x1};
+  double slope = static_cast<double>(g.range(-8, 8)) / 64.0;
+  double c = static_cast<double>(g.range(0, 30));
+  double coeffs[3] = {0.0, slope, c};
+  return QSPLINE(1, xstarts, coeffs);
+}
+
+void suite_choose_partition(std::ostream &out) {
+  Rng g{UINT64_C(0x3001)};
+  Lines lines;
+  for (int c = 0; c < 300; ++c) {
+    float diff = static_cast<float>(g.range(-40, 40)) / 8.0f;
+    float partdiffs[6];
+    for (int i = 0; i < 6; ++i) {
+      partdiffs[i] = static_cast<float>(g.range(-40, 40)) / 8.0f;
+    }
+    int lastpart = g.range(0, 5);
+    float jumplimit = static_cast<float>(g.range(1, 16)) / 16.0f;
+    float drift = static_cast<float>(g.range(-8, 8)) / 8.0f;
+    float lastdelta = static_cast<float>(g.range(-8, 8)) / 8.0f;
+    int partcount = g.range(0, 3);
+    int r = choose_partition(diff, partdiffs, lastpart, jumplimit, &drift, &lastdelta, &partcount);
+    std::string s = N(r) + " " + F(drift) + " " + F(lastdelta) + " " + N(partcount);
+    for (int i = 0; i < 6; ++i) {
+      s += " " + F(partdiffs[i]);
+    }
+    lines.push_back(s);
+  }
+  emit(out, "lcg_choose_partition", lines);
+}
+
+void suite_partition_line(std::ostream &out) {
+  Rng g{UINT64_C(0x3002)};
+  Lines lines;
+  for (int c = 0; c < 200; ++c) {
+    int n = g.range(3, 30);
+    std::vector<TBOX> boxes;
+    gen_boxes(g, n, boxes);
+    int x0 = boxes.front().left();
+    int x1 = boxes.back().right();
+    QSPLINE sp = line_spline(g, x0, x1);
+    float jumplimit = static_cast<float>(g.range(10, 40)) / 64.0f;
+    int numparts = 0;
+    std::vector<char> partids(n, 0);
+    int partsizes[6] = {0, 0, 0, 0, 0, 0};
+    std::vector<float> ydiffs(n, 0.0f);
+    int biggest = partition_line(boxes.data(), n, &numparts, partids.data(), partsizes, &sp,
+                                 jumplimit, ydiffs.data());
+    std::string s = N(biggest) + " " + N(numparts);
+    for (int i = 0; i < n; ++i) {
+      s += " " + N(partids[i]);
+    }
+    for (int i = 0; i < 6; ++i) {
+      s += " " + N(partsizes[i]);
+    }
+    for (int i = 0; i < n; ++i) {
+      s += " " + F(ydiffs[i]);
+    }
+    lines.push_back(s);
+  }
+  emit(out, "lcg_partition_line", lines);
+}
+
+void suite_get_ydiffs(std::ostream &out) {
+  Rng g{UINT64_C(0x3003)};
+  Lines lines;
+  for (int c = 0; c < 200; ++c) {
+    int n = g.range(3, 30);
+    std::vector<TBOX> boxes;
+    gen_boxes(g, n, boxes);
+    int x0 = boxes.front().left();
+    int x1 = boxes.back().right();
+    QSPLINE sp = line_spline(g, x0, x1);
+    std::vector<float> ydiffs(n, 0.0f);
+    int r = get_ydiffs(boxes.data(), n, &sp, ydiffs.data());
+    std::string s = N(r);
+    for (int i = 0; i < n; ++i) {
+      s += " " + F(ydiffs[i]);
+    }
+    lines.push_back(s);
+  }
+  emit(out, "lcg_get_ydiffs", lines);
+}
+
+void suite_merge_oldbl_parts(std::ostream &out) {
+  Rng g{UINT64_C(0x3004)};
+  Lines lines;
+  for (int c = 0; c < 200; ++c) {
+    int n = g.range(3, 30);
+    std::vector<TBOX> boxes;
+    gen_boxes(g, n, boxes);
+    std::vector<char> partids(n, 0);
+    int partsizes[6] = {0, 0, 0, 0, 0, 0};
+    for (int i = 0; i < n; ++i) {
+      int id = g.range(0, 3);
+      partids[i] = static_cast<char>(id);
+      partsizes[id]++;
+    }
+    int biggest = 0;
+    for (int p = 1; p < 4; ++p) {
+      if (partsizes[p] > partsizes[biggest]) {
+        biggest = p;
+      }
+    }
+    float jumplimit = static_cast<float>(g.range(10, 40)) / 64.0f;
+    merge_oldbl_parts(boxes.data(), n, partids.data(), partsizes, biggest, jumplimit);
+    std::string s;
+    for (int i = 0; i < n; ++i) {
+      s += " " + N(partids[i]);
+    }
+    for (int i = 0; i < 6; ++i) {
+      s += " " + N(partsizes[i]);
+    }
+    lines.push_back(s);
+  }
+  emit(out, "lcg_merge_oldbl_parts", lines);
+}
+
+void suite_segment_spline(std::ostream &out) {
+  Rng g{UINT64_C(0x3005)};
+  Lines lines;
+  for (int c = 0; c < 300; ++c) {
+    int n = g.range(3, 20);
+    int xcoords[20] = {0};
+    int ycoords[20] = {0};
+    int x = g.range(0, 10);
+    for (int i = 0; i < n; ++i) {
+      xcoords[i] = x;
+      int step = g.range(1, 6);
+      x += step;
+      ycoords[i] = g.range(-20, 20);
+    }
+    int degree = g.range(1, 2);
+    int xstarts[24] = {0};
+    int segs = segment_spline(xcoords, ycoords, degree, n, xstarts);
+    std::string s = N(segs);
+    int last = segs < 0 ? 0 : (segs > 23 ? 23 : segs);
+    for (int i = 0; i <= last; ++i) {
+      s += " " + N(xstarts[i]);
+    }
+    lines.push_back(s);
+  }
+  emit(out, "lcg_segment_spline", lines);
+}
+
+// The rows of generated lines: the blobs, the baseline of the line and the boxes of the blobs.
+void suite_first_xheight(std::ostream &out, bool old_version) {
+  Rng g{old_version ? UINT64_C(0x3006) : UINT64_C(0x3007)};
+  Lines lines;
+  for (int c = 0; c < 120; ++c) {
+    int base = g.range(20, 60);
+    int sl = g.range(-30, 30);
+    int xh = g.range(6, 14);
+    int extra = g.range(0, 6);
+    int line_size = xh * 2 + extra;
+    int n = g.range(4, 20);
+    int x0 = g.range(0, 10);
+    TO_ROW *row = gen_row(g, n, base, sl, xh, line_size, false, x0);
+    int blobs = static_cast<int>(list_to_vector(row->blob_list()).size());
+    std::vector<TBOX> boxes(blobs, mk_box(0, 0, 0, 0));
+    bool holed = false;
+    int outcount = 0;
+    int lineheight = get_blob_coords(row, line_size, boxes.data(), holed, outcount);
+    if (outcount < 1) {
+      lines.push_back("skip " + N(outcount));
+      continue;
+    }
+    int xs[2] = {boxes[0].left(), boxes[outcount - 1].right()};
+    double coeffs[3] = {0.0, static_cast<double>(sl) / 1000.0, static_cast<double>(base)};
+    row->baseline = QSPLINE(1, xs, coeffs);
+    if (old_version) {
+      int jl = g.range(5, 30);
+      float jumplimit = static_cast<float>(jl) / 16.0f;
+      old_first_xheight(row, boxes.data(), xh, outcount, &row->baseline, jumplimit);
+    } else {
+      make_first_xheight(row, boxes.data(), xh, line_size, outcount, &row->baseline);
+    }
+    lines.push_back(N(lineheight) + " " + row_line(row));
+  }
+  emit(out, old_version ? "lcg_old_first_xheight" : "lcg_make_first_xheight", lines);
+}
+
+void run_suites(std::ostream &out) {
+  suite_choose_partition(out);
+  suite_partition_line(out);
+  suite_get_ydiffs(out);
+  suite_merge_oldbl_parts(out);
+  suite_segment_spline(out);
+  suite_first_xheight(out, false);
+  suite_first_xheight(out, true);
 }
 
 } // namespace
@@ -821,6 +1118,8 @@ int main(int argc, char **argv) {
     ++images;
   }
 
+  out << "SUITES\n";
+  run_suites(out);
   out << "END " << images << '\n';
   std::cerr << "images: " << images << '\n';
   return 0;
