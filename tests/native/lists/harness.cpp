@@ -93,7 +93,10 @@ static void run_scenario(std::ostream &out, int scenario) {
           choice = 20;
         }
       } else if (it.current_extracted()) {
-        choice = 4;
+        choice %= 5;
+        if (it.ex_current_was_cycle_pt && (choice == 2 || choice == 3)) {
+          choice = 4;
+        }
       }
       if (choice == 13 && it.cycle_pt != nullptr) {
         choice = 4;

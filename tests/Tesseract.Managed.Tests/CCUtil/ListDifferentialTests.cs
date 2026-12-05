@@ -42,6 +42,7 @@ public sealed class ListDifferentialTests
         void Reset();
         void Add(int choice, int id);
         bool HasCyclePt();
+        bool ExtractedCyclePt();
         void Sort();
         void Backward();
         void AddToEnd(int id);
@@ -72,6 +73,7 @@ public sealed class ListDifferentialTests
         public bool CurrentExtracted() => it.CurrentExtracted();
         public void Reset() => it.SetToList(list);
         public bool HasCyclePt() => it.cycle_pt != null;
+        public bool ExtractedCyclePt() => it.ex_current_was_cycle_pt;
         public void Sort() => it.Sort((a, b) => (a.Id % 5).CompareTo(b.Id % 5));
         public void AddToEnd(int id) => it.AddToEnd(new ForwardItem(id));
         public void CloneIterator() => it = it.Clone();
@@ -175,6 +177,7 @@ public sealed class ListDifferentialTests
         public bool CurrentExtracted() => it.CurrentExtracted();
         public void Reset() => it.SetToList(list);
         public bool HasCyclePt() => it.cycle_pt != null;
+        public bool ExtractedCyclePt() => it.ex_current_was_cycle_pt;
         public void Sort() => it.Sort((a, b) => (a.Id % 5).CompareTo(b.Id % 5));
         public void AddToEnd(int id) => it.AddToEnd(new DoublyItem(id));
         public void CloneIterator() => it = it.Clone();
@@ -275,6 +278,7 @@ public sealed class ListDifferentialTests
         public bool CurrentExtracted() => it.CurrentExtracted();
         public void Reset() => it.SetToList(list);
         public bool HasCyclePt() => it.cycle_pt != null;
+        public bool ExtractedCyclePt() => it.ex_current_was_cycle_pt;
         public void Sort() => it.Sort((a, b) => (a.Id % 5).CompareTo(b.Id % 5));
         public void AddToEnd(int id) => it.AddToEnd(new ConsItem(id));
         public void CloneIterator() => it = it.Clone();
@@ -827,7 +831,11 @@ public sealed class ListDifferentialTests
                 }
                 else if (world.CurrentExtracted())
                 {
-                    choice = 4;
+                    choice %= 5;
+                    if (world.ExtractedCyclePt() && (choice == 2 || choice == 3))
+                    {
+                        choice = 4;
+                    }
                 }
                 if (choice == 13 && world.HasCyclePt())
                 {
