@@ -236,10 +236,10 @@ jobs:
               prefix="$extraction/$set_name.$lang."
               "$TESS_ORACLE_DIR/bin/combine_tessdata" -u "$model" "$prefix" \
                 || { echo "FAIL: combine_tessdata rc=$?"; exit 1; }
-              test -f "$prefix.lstm-unicharset" \
+              test -f "${prefix}lstm-unicharset" \
                 || { echo "FAIL: no component file; extraction contains:"; ls "$extraction"; exit 1; }
               encode_file="$reference/encode/${set_name}_${lang}.txt"
-              "$RUNNER_TEMP/unicharset-harness" "$prefix.lstm-unicharset" \
+              "$RUNNER_TEMP/unicharset-harness" "${prefix}lstm-unicharset" \
                 > "$encode_file" || { echo "FAIL: harness rc=$?"; exit 1; }
               echo "  encode ok: $(wc -l < "$encode_file") lines"
             done
