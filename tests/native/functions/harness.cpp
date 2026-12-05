@@ -434,10 +434,94 @@ static void IntMatrices(std::ostream &out) {
     }
 }
 
+// glibc dispatches expf to a -mfma -mavx2 build on CPUs with FMA and AVX2 and
+// to a plain SSE2 build otherwise. Over [-104, 89] the two variants disagree on
+// exactly two floats, 0x4202422f and 0xc27c65d9 (the second inside the range
+// softmax can feed), so the reference is only meaningful on the FMA variant.
+// Probe expf itself: a CPU-feature test would pass on a machine where the
+// dynamic loader picked the other variant anyway.
+// The inputs are volatile so that the compiler cannot fold expf at compile time
+// with its own correctly rounded constant folder (GCC does that with MPFR, and
+// the folded value happens to match the SSE2 variant on the first input).
+static const char *ExpfReferenceProblem() {
+    static volatile uint32_t inputs[2] = {0xc27c65d9u, 0x4202422fu};
+    const uint32_t expected[2] = {0x11fa2993u, 0x56fc9f1cu};
+    for (int i = 0; i < 2; ++i) {
+        uint32_t input = inputs[i];
+        float x;
+        std::memcpy(&x, &input, sizeof(x));
+        float y = expf(x);
+        uint32_t bits;
+        std::memcpy(&bits, &y, sizeof(bits));
+        if (bits != expected[i]) {
+            return "expf is not the glibc FMA variant: the reference needs a CPU with FMA and AVX2.";
+        }
+    }
+    return nullptr;
+}
+
+// glibc e_expf.c: exhaustive block hashes for every float bit pattern in the
+// real input range, plus the special values. Softmax feeds exp Clipped to
+// [-86, 0], which sits inside [-104, 89]. Floats are enumerated as uint32
+// bit patterns: positives 0x00000000..0x42B20000 (0 .. 89) and negatives
+// 0x80000000..0xC2D00000 (-0 .. -104). Each block hashes 2^20 patterns with
+// 64-bit FNV-1a; the C# test recomputes the same blocks.
+static void ExhaustiveExpf(std::ostream &out) {
+    // Every float the harness can feed to expf, with the same bits as on the x86_64
+    // reference. x86 sets the quiet bit of a signalling NaN in a float operation;
+    // C# addition on other CPUs may quiet it differently, so the port does this
+    // explicitly and the specials below cover the payload cases.
+    const uint32_t kBlockMask = 0xFFFFFu;
+    const uint32_t kBlocks[2][2] = {{0x00000000u, 0x42B20000u}, {0x80000000u, 0xC2D00000u}};
+    for (const auto &range : kBlocks) {
+        uint32_t start = range[0];
+        uint32_t end = range[1];
+        uint32_t blockStart = start;
+        uint64_t hash = UINT64_C(14695981039346656037);
+        for (uint32_t bits = start;; ++bits) {
+            float x;
+            std::memcpy(&x, &bits, sizeof(x));
+            float y = expf(x);
+            uint32_t yBits;
+            std::memcpy(&yBits, &y, sizeof(yBits));
+            hash ^= yBits;
+            hash *= UINT64_C(1099511628211);
+            if ((bits & kBlockMask) == kBlockMask || bits == end) {
+                out << "E " << blockStart << ' ' << (bits - blockStart + 1) << ' ' << hash << '\n';
+                hash = UINT64_C(14695981039346656037);
+                blockStart = bits + 1;
+            }
+            if (bits == end) {
+                break;
+            }
+        }
+    }
+    // Special values: exact input and output bit patterns, no hashing.
+    const uint32_t kSpecials[] = {
+        0x00000000u, 0x80000000u, 0x7f800000u, 0xff800000u, 0x7fc00000u,
+        0xffc00000u, 0x7fc12345u, 0x7f800001u, 0x7f7fffffu, 0x00000001u,
+        0x80000001u, 0x3f800000u, 0xbf800000u, 0x42b20000u, 0xc2d00000u,
+        0x42b00000u, 0xc2b00000u, 0x42b17217u, 0x42b17218u, 0xc2cff1b4u,
+        0xc2cff1b5u, 0xc2cff1b3u, 0x4cbebc20u,
+    };
+    for (uint32_t bits : kSpecials) {
+        float x;
+        std::memcpy(&x, &bits, sizeof(x));
+        float y = expf(x);
+        uint32_t yBits;
+        std::memcpy(&yBits, &y, sizeof(yBits));
+        out << "P " << bits << ' ' << yBits << '\n';
+    }
+}
+
 int main(int argc, char **argv) {
     if (argc != 2) {
         std::cerr << "Usage: functions-harness output-file\n";
         return 2;
+    }
+    if (const char *problem = ExpfReferenceProblem()) {
+        std::cerr << problem << '\n';
+        return 3;
     }
     std::freopen(argv[1], "w", stdout);
     Tables(std::cout);
@@ -445,6 +529,7 @@ int main(int argc, char **argv) {
     Vectors(std::cout);
     DotProducts(std::cout);
     IntMatrices(std::cout);
+    ExhaustiveExpf(std::cout);
     std::cout.flush();
     return std::cout ? 0 : 1;
 }

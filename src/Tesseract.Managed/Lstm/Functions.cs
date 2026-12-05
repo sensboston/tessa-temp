@@ -182,7 +182,7 @@ internal static class Functions
         for (int i = 0; i < inout.Length; ++i)
         {
             float prob = inout[i] - maxOutput;
-            prob = MathF.Exp(Helpers.ClipToRange(prob, -kMaxSoftmaxActivation, 0f));
+            prob = GlibcMath.Expf(Helpers.ClipToRange(prob, -kMaxSoftmaxActivation, 0f));
             probTotal += prob;
             inout[i] = prob;
         }

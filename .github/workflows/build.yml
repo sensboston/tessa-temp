@@ -1,7 +1,8 @@
 name: build
 
 # Two levels:
-# - pull requests: ubuntu, net8.0 and net10.0 (fast feedback on every commit);
+# - pull requests: ubuntu, net8.0 and net10.0 (fast feedback on every commit), plus the
+#   kernels job on ubuntu, windows and macos;
 # - main and manual runs: ubuntu, windows, macos x net8.0, net10.0.
 # A failed pull request job posts the errors and the failed tests as a PR comment.
 
@@ -386,5 +387,80 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: test-results-${{ matrix.os }}-${{ matrix.tfm }}
+          path: TestResults
+          if-no-files-found: ignore
+
+  # Platform-independent kernels, on every OS the library supports. The reference file comes
+  # from the ubuntu job, so these run the same bit-exact comparisons on Windows and macOS:
+  # the point is that float results must not depend on the platform CRT or libm
+  # (ARCHITECTURE.md section 6). This is the job that catches a last-bit difference such as
+  # MathF.Exp on Windows. No OCR data is needed here.
+  kernels:
+    needs: reference
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest, macos-latest]
+        tfm: [net8.0, net10.0]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: functions-reference
+          path: functions-reference
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+
+      - name: Build
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p ci-logs
+          dotnet build Tesseract.Managed.slnx -c Release 2>&1 | tee ci-logs/build.log
+
+      - name: Test kernels (${{ matrix.tfm }})
+        shell: bash
+        env:
+          TESS_FUNCTIONS_EXPECTED: ${{ github.workspace }}/functions-reference/functions-expected.txt
+        run: |
+          set -o pipefail
+          mkdir -p ci-logs
+          dotnet test tests/Tesseract.Managed.Tests -c Release -f ${{ matrix.tfm }} --no-build \
+            --filter "FullyQualifiedName~Tesseract.Tests.CCUtil.GlibcMathTests|FullyQualifiedName~Tesseract.Tests.Lstm.FunctionsTests|FullyQualifiedName~Tesseract.Tests.Arch.ArchTests" \
+            --blame-hang-timeout 20m \
+            --logger "trx;LogFileName=results.trx" --logger "console;verbosity=normal" \
+            --results-directory TestResults 2>&1 | tee ci-logs/test.log
+
+      - name: Report failure to PR
+        if: failure() && github.event_name == 'pull_request'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          {
+            echo "### Kernels CI failure: ${{ matrix.os }} / ${{ matrix.tfm }} (commit ${GITHUB_SHA::8})"
+            for f in ci-logs/build.log ci-logs/test.log; do
+              [ -f "$f" ] || continue
+              echo
+              echo "#### $f"
+              echo '```'
+              tail -n 60 "$f"
+              echo '```'
+            done
+          } > ci-logs/kernels-comment.md
+          gh pr comment ${{ github.event.pull_request.number }} --repo ${{ github.repository }} --body-file ci-logs/kernels-comment.md
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kernels-results-${{ matrix.os }}-${{ matrix.tfm }}
           path: TestResults
           if-no-files-found: ignore

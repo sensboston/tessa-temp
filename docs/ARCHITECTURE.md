@@ -206,6 +206,27 @@ This section decides what "same result as native" means.
   multiply-add on its own. RyuJIT never contracts implicitly, so the managed side needs no
   setting; explicit `FusedMultiplyAdd` is used only where upstream uses FMA.
 - Nonlinearities use the upstream tables (`functions.cpp`), not `Math.Tanh`.
+- **Transcendental functions come from glibc, not from the platform runtime.** `SoftmaxInPlace`
+  calls `std::exp`, which is glibc `expf` on the reference build. `MathF.Exp` is not a
+  substitute: it is `expf` from the Microsoft CRT on Windows, from Apple libm on macOS and
+  from the local glibc on Linux, and the three disagree in the last bit (for example one
+  softmax step gives `0x3d5b89e7` on Linux and `0x3d5b89e6` on Windows).
+  `CCUtil/GlibcMath.Expf` is therefore a line-by-line port of glibc 2.39
+  `sysdeps/ieee754/flt-32/e_expf.c` and `e_exp2f_data.c`: the 32-entry `exp2f` table,
+  `invln2_scaled`, the three `poly_scaled` coefficients and the `shift = 0x1.8p+52` rounding
+  trick, all in `double`, with `Math.FusedMultiplyAdd` at the five places where the
+  `-mfma -mavx2` build of glibc fuses. Only bit-level integer and `double` operations are
+  used, so the result is identical on every OS and CPU .NET supports. NaN is returned with
+  the same quieted payload as `x + x` in C, not through `float` addition.
+- `expf` has two glibc variants. x86_64 `ifunc` picks the FMA build when the CPU has FMA and
+  AVX2 and the SSE2 build otherwise, and over `[-104, 89]` they disagree on exactly two
+  floats: input `0x4202422f` (`32.5646`) and input `0xc27c65d9` (`-63.0995`), the second
+  inside the range softmax feeds. The native harness calls `expf` on both of these inputs
+  first and refuses to write a reference unless it is the FMA build, so the reference always
+  comes from that build.
+  The port follows the FMA build, which is what ubuntu-24.04 CI and every AVX2 x64 machine
+  uses. A CPU without AVX2 that runs the native reference build would differ on those two
+  floats, and only there.
 - `double` vs `float` in non-LSTM code (layout, statistics) follows upstream types exactly.
   C# evaluates float expressions in float (no x87 extended precision), same as the native
   x64 build.
@@ -286,6 +307,13 @@ improvement over upstream, where each `TessBaseAPI` loads its own copy.
   CER/WER reported per page.
 - **Mutation check.** For each oracle test, breaking one line of the port must make the
   test fail. A test that passes against a broken port is not a test.
+- **Exhaustive transcendental checks.** `expf` is verified over its whole input range, not
+  on samples: the native harness hashes all 2,239,889,410 float bit patterns in `[-104, 89]`
+  in blocks of 2^20 (64-bit FNV-1a per block) and writes the 23 boundary and NaN/infinity
+  cases as exact bits. The xUnit test recomputes the blocks and the special values and
+  compares them, so any last-bit difference anywhere in the range fails with the block
+  number. The native run takes about 8 seconds here; the managed check runs the 2,138 blocks
+  in parallel and the test fails on the first block that does not match.
 
 ## 10. Performance: the goal is to be faster than native
 
