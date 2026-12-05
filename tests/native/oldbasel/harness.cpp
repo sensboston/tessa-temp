@@ -720,8 +720,9 @@ void stage_dump(std::ostream &out, const std::string &name, TO_BLOCK *t) {
 
 namespace {
 
-// The blocks of a page after make_rows, with the two stages of make_spline_rows that come before
-// make_old_baselines (separate_underlines, pre_associate_blobs), then the call under test.
+// The blocks of a page after make_rows, with the stages of make_spline_rows that come before
+// make_old_baselines (separate_underlines, pre_associate_blobs, the empty rows removed and the
+// baseline splines made), then the call under test.
 void run_oldbl(std::ostream &out, const std::string &name, const Pages &pg, int kind,
                const std::vector<Setting> &settings) {
   Prep *p = prepare(pg, kind, kind == 0 ? PSM_SINGLE_BLOCK : PSM_AUTO, false);
@@ -737,6 +738,16 @@ void run_oldbl(std::ostream &out, const std::string &name, const Pages &pg, int 
     FCOORD rotation(1.0f, 0.0f);
     separate_underlines(block, g, rotation, true);
     pre_associate_blobs(page_tr, block, rotation, true);
+    // The first loop of Textord::make_spline_rows: empty rows go, the others get a spline.
+    TO_ROW_IT row_it(block->get_rows());
+    row_it.move_to_first();
+    for (row_it.mark_cycle_pt(); !row_it.cycled_list(); row_it.forward()) {
+      if (row_it.data()->blob_list()->empty()) {
+        delete row_it.extract();
+      } else {
+        make_baseline_spline(row_it.data(), block);
+      }
+    }
     stage_dump(out, base + ":in", block);
     p->tx.make_old_baselines(block, g);
     stage_dump(out, base + ":out", block);

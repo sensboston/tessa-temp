@@ -65,6 +65,20 @@ public sealed class OldBaselDifferentialTests
             FCOORD rotation = new FCOORD(1.0f, 0.0f);
             mr.separate_underlines(block, g, rotation, true);
             mr.pre_associate_blobs(page_tr, block, rotation, true);
+            // The first loop of make_spline_rows: empty rows go, the others get a spline.
+            TO_ROW_IT row_it = new TO_ROW_IT(block.get_rows());
+            row_it.MoveToFirst();
+            for (row_it.MarkCyclePt(); !row_it.CycledList(); row_it.Forward())
+            {
+                if (row_it.Data().blob_list().Empty())
+                {
+                    row_it.Extract();
+                }
+                else
+                {
+                    mr.make_baseline_spline(row_it.Data(), block);
+                }
+            }
             MR.EmitBlock(output, bas + ":in", block);
             p.E.Tx.make_old_baselines(block, g);
             MR.EmitBlock(output, bas + ":out", block);
