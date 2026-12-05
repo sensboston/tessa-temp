@@ -1,6 +1,6 @@
-// Differential test of the M1.6 forward passes against the real upstream 5.5.5 classes.
-// tests/native/network/forward.cpp builds networks without LSTM layers with the upstream
-// constructors (every non-LSTM layer type and activation, Series, Parallel in all its
+// Differential test of the M1.6 and M1.7 forward passes against the real upstream 5.5.5 classes.
+// tests/native/network/forward.cpp builds networks with the upstream constructors (every
+// layer type and activation, every LSTM type in 1-D and 2-D, Series, Parallel in all its
 // forms, the three Reversed kinds, int8 and float weights), writes them with the upstream
 // Serialize and runs the real Forward on random inputs. This test loads the same bytes with
 // Network.CreateFromFile, runs the same walk (see the header of forward.cpp) and compares
@@ -285,6 +285,8 @@ public sealed class NetworkForwardDifferentialTests
         ulong seed = 0;
         string caseShape = string.Empty;
         int caseCount = 0;
+        int lstmNetworks = 0;
+        int lstmTensors = 0;
         foreach (string line in File.ReadLines(referencePath))
         {
             string[] f = line.Split(' ', 3);
@@ -304,6 +306,10 @@ public sealed class NetworkForwardDifferentialTests
                     network!.SetRandomizer(randomizer);
                     caseCount = 0;
                     ++networks;
+                    if (netName.Contains("lstm", StringComparison.Ordinal))
+                    {
+                        ++lstmNetworks;
+                    }
                     break;
                 }
                 case "CASE":
@@ -345,6 +351,10 @@ public sealed class NetworkForwardDifferentialTests
                         run.Failures.Add(run.Label + ": " + run.Expected.Count + " recorded tensors were not produced");
                     }
                     tensors += run.Compared;
+                    if (netName.Contains("lstm", StringComparison.Ordinal))
+                    {
+                        lstmTensors += run.Compared;
+                    }
                     failures.AddRange(run.Failures);
                     ++cases;
                     ++caseCount;
@@ -367,6 +377,8 @@ public sealed class NetworkForwardDifferentialTests
         }
         Assert.True(failures.Count == 0, failures.Count + " differences, the first: " + (failures.Count > 0 ? failures[0] : string.Empty));
         Assert.Equal(recorded, tensors);
-        Assert.True(networks >= 60 && cases >= 800 && tensors >= 2200, "The reference is smaller than expected.");
+        Assert.True(networks >= 100 && cases >= 1200 && tensors >= 3400, "The reference is smaller than expected.");
+        output.WriteLine(lstmNetworks + " networks with LSTM layers, " + lstmTensors + " of the tensors.");
+        Assert.True(lstmNetworks >= 39 && lstmTensors >= 1100, "The LSTM part of the reference is smaller than expected.");
     }
 }

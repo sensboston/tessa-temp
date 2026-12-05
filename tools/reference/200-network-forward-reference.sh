@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Native reference step: forward passes of the non-LSTM layers (M1.6).
+# Native reference step: forward passes of the layers (M1.6) and of the LSTM layers (M1.7).
 # Run by tools/reference/run-all.sh in the CI reference job (repository root, Linux,
 # TESS_ORACLE_DIR / TESS_CORPUS_DIR / REF_OUT set); needs the upstream clone and the
 # generated version.h made by 040-list-reference.sh.
