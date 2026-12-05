@@ -74,18 +74,7 @@ internal sealed partial class Tesseract
     // tesseractclass.h: Tesseract::textord_.
     internal readonly TextordClass textord_;
 
-    // tesseractclass.cpp: Tesseract::Tesseract (the part that creates the objects SegmentPage
-    // uses: the parameters and textord_(this)).
-    internal Tesseract(LstmParams parameters)
-    {
-        ccstruct_ = new CCStructBase(parameters);
-        ParamsVectors m = parameters.MemberParams;
-        tessedit_pageseg_mode = ParamsLookup.FindInt(m, "tessedit_pageseg_mode");
-        enable_noise_removal = ParamsLookup.FindBool(m, "enable_noise_removal");
-        pageseg_devanagari_split_strategy = ParamsLookup.FindInt(m, "pageseg_devanagari_split_strategy");
-        textord_use_cjk_fp_model = ParamsLookup.FindBool(m, "textord_use_cjk_fp_model");
-        textord_ = new TextordClass(ccstruct_);
-    }
+    // The constructor of the class is in TesseractClass.cs (tesseractclass.cpp: Tesseract::Tesseract).
 
     // tesseractclass.h: Tesseract::right_to_left.
     internal bool right_to_left()
