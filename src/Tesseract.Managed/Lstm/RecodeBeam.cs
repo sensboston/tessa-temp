@@ -7,13 +7,11 @@
 // ExtractPathAsUnicharIds, ComputeTopN, ComputeSecTopN, DecodeStep, DecodeSecondaryStep,
 // SaveMostCertainChoices, ContinueContext, ContinueUnichar, ContinueDawg,
 // PushInitialDawgIfBetter, PushDupOrNoDawgIfBetter, both PushHeapIfBetter, UpdateHeapIfMatched,
-// ComputeCodeHash, ExtractBestPaths, both ExtractPath).
+// ComputeCodeHash, ExtractBestPaths, both ExtractPath, ExtractBestPathAsWords, InitializeWord).
+// ExtractBestPathAsWordsFront is the part of ExtractBestPathAsWords before the first WERD_RES; it is
+// kept for the tests of the beam search alone.
 //
 // Not ported:
-// - ExtractBestPathAsWords and InitializeWord: they build WERD_RES (pageres.h), which is a parallel
-//   task. ExtractBestPathAsWordsFront below is the part of ExtractBestPathAsWords that comes before
-//   the first WERD_RES (the best path, the unichar ids and the character boundaries); the loop that
-//   cuts the words and fills the ratings matrix is left for the WERD_RES task.
 // - The debug printing: RecodeNode::Print, PrintBeam2, DebugBeams, DebugBeamPos, DebugPath,
 //   DebugUnicharPath and the debug branches of DecodeStep and DecodeSecondaryStep (the "debug"
 //   argument of ExtractBestPathAsUnicharIds is accepted and ignored).
@@ -35,6 +33,10 @@ using Tesseract.CCStruct;
 using Tesseract.CCUtil;
 using Tesseract.Dict;
 using DictClass = Tesseract.Dict.Dict;
+using BLOB_CHOICE_IT = Tesseract.CCUtil.IntrusiveForwardList<Tesseract.CCStruct.BLOB_CHOICE>.Iterator;
+using BLOB_CHOICE_LIST = Tesseract.CCUtil.IntrusiveForwardList<Tesseract.CCStruct.BLOB_CHOICE>;
+using C_BLOB_IT =Tesseract.CCUtil.IntrusiveForwardList<Tesseract.CCStruct.C_BLOB>.Iterator;
+using C_BLOB_LIST = Tesseract.CCUtil.IntrusiveForwardList<Tesseract.CCStruct.C_BLOB>;
 
 namespace Tesseract.Lstm;
 
@@ -603,6 +605,113 @@ internal sealed class RecodeBeamSearch
         // If lstm choice mode is required in granularity level 2, it stores the x Coordinates of every
         // chosen character, to match the alternative choices to it.
         ExtractPathAsUnicharIds(best_nodes, unichar_ids, certs, ratings, xcoords, character_boundaries_);
+    }
+
+    // recodebeam.cpp: RecodeBeamSearch::ExtractBestPathAsWords. Returns the best path as a set of WERD_RES.
+    internal void ExtractBestPathAsWords(TBOX line_box, float scale_factor, bool debug, UNICHARSET unicharset,
+                                         PointerVector<WERD_RES> words)
+    {
+        words.truncate(0);
+        List<int> unichar_ids = new List<int>();
+        List<float> certs = new List<float>();
+        List<float> ratings = new List<float>();
+        List<int> xcoords = new List<int>();
+        List<RecodeNode> best_nodes = new List<RecodeNode>();
+        List<RecodeNode> second_nodes = new List<RecodeNode>();
+        character_boundaries_.Clear();
+        ExtractBestPaths(best_nodes, second_nodes);
+        // If lstm choice mode is required in granularity level 2, it stores the x Coordinates of every
+        // chosen character, to match the alternative choices to it.
+        ExtractPathAsUnicharIds(best_nodes, unichar_ids, certs, ratings, xcoords, character_boundaries_);
+        int num_ids = unichar_ids.Count;
+        // Convert labels to unichar-ids.
+        int word_end = 0;
+        float prev_space_cert = 0.0f;
+        for (int word_start = 0; word_start < num_ids; word_start = word_end)
+        {
+            for (word_end = word_start + 1; word_end < num_ids; ++word_end)
+            {
+                // A word is terminated when a space character or start_of_word flag is hit. We also want to
+                // force a separate word for every non space-delimited character when not in a dictionary
+                // context.
+                if (unichar_ids[word_end] == (int)SpecialUnicharCodes.UNICHAR_SPACE)
+                {
+                    break;
+                }
+                int index = xcoords[word_end];
+                if (best_nodes[index].start_of_word)
+                {
+                    break;
+                }
+                if (best_nodes[index].permuter == PermuterType.TOP_CHOICE_PERM &&
+                    (!unicharset.IsSpaceDelimited(unichar_ids[word_end]) ||
+                     !unicharset.IsSpaceDelimited(unichar_ids[word_end - 1])))
+                {
+                    break;
+                }
+            }
+            float space_cert = 0.0f;
+            if (word_end < num_ids && unichar_ids[word_end] == (int)SpecialUnicharCodes.UNICHAR_SPACE)
+            {
+                space_cert = certs[word_end];
+            }
+            bool leading_space = word_start > 0 && unichar_ids[word_start - 1] == (int)SpecialUnicharCodes.UNICHAR_SPACE;
+            // Create a WERD_RES for the output word.
+            WERD_RES word_res = InitializeWord(leading_space, line_box, word_start, word_end,
+                                               Math.Min(space_cert, prev_space_cert), unicharset, scale_factor);
+            for (int i = word_start; i < word_end; ++i)
+            {
+                BLOB_CHOICE_LIST choices = new BLOB_CHOICE_LIST();
+                BLOB_CHOICE_IT bc_it = new BLOB_CHOICE_IT(choices);
+                BLOB_CHOICE choice = new BLOB_CHOICE(unichar_ids[i], ratings[i], certs[i], -1, 1.0f,
+                                                     (float)short.MaxValue, 0.0f,
+                                                     BlobChoiceClassifier.BCC_STATIC_CLASSIFIER);
+                int col = i - word_start;
+                choice.set_matrix_cell(col, col);
+                bc_it.AddAfterThenMove(choice);
+                word_res.ratings!.put(col, col, choices);
+            }
+            int last_index = xcoords[word_end - 1];
+            word_res.FakeWordFromRatings(best_nodes[last_index].permuter);
+            words.push_back(word_res);
+            prev_space_cert = space_cert;
+            if (word_end < num_ids && unichar_ids[word_end] == (int)SpecialUnicharCodes.UNICHAR_SPACE)
+            {
+                ++word_end;
+            }
+        }
+    }
+
+    // recodebeam.cpp: RecodeBeamSearch::InitializeWord. Sets up a word with the ratings matrix and fake
+    // blobs with boxes in the right places.
+    private WERD_RES InitializeWord(bool leading_space, TBOX line_box, int word_start, int word_end,
+                                    float space_certainty, UNICHARSET unicharset, float scale_factor)
+    {
+        // Make a fake blob for each non-zero label.
+        C_BLOB_LIST blobs = new C_BLOB_LIST();
+        C_BLOB_IT b_it = new C_BLOB_IT(blobs);
+        for (int i = word_start; i < word_end; ++i)
+        {
+            if ((uint)(i + 1) < (uint)character_boundaries_.Count)
+            {
+                short box_left = unchecked((short)((short)MathF.Floor(character_boundaries_[i] * scale_factor) +
+                                                   line_box.left()));
+                short box_right = unchecked((short)((short)MathF.Ceiling(character_boundaries_[i + 1] * scale_factor) +
+                                                    line_box.left()));
+                TBOX box = new TBOX(box_left, line_box.bottom(), box_right, line_box.top());
+                b_it.AddAfterThenMove(C_BLOB.FakeBlob(box));
+            }
+        }
+        // Make a fake word from the blobs.
+        WERD word = new WERD(blobs, (byte)(leading_space ? 1 : 0), null);
+        // Make a WERD_RES from the word.
+        WERD_RES word_res = new WERD_RES(word);
+        word_res.end = word_end - word_start + (leading_space ? 1 : 0);
+        word_res.uch_set = unicharset;
+        word_res.combination = true; // Give it ownership of the word.
+        word_res.space_certainty = space_certainty;
+        word_res.ratings = new MATRIX(word_end - word_start, 1);
+        return word_res;
     }
 
     // recodebeam.cpp: RecodeBeamSearch::extractSymbolChoices. Extract the best characters from the current
