@@ -334,6 +334,13 @@ internal sealed partial class Textord
         use_cjk_fp_model_ = flag;
     }
 
+    // edgblob.cpp: extract_edges (a free function upstream). The port keeps the EdgBlob object of this
+    // class, which holds the parameters, so the call goes through it. Used by Tesseract::PrepareForTessOCR.
+    internal void extract_edges(Image pix, BLOCK block)
+    {
+        edgblob_.extract_edges(pix, block);
+    }
+
     // A call site of a stage that is ported by a later task: it always throws. The method is not
     // marked as throwing for the compiler, so the code after the call is still compiled and kept
     // for the day the stage exists.
