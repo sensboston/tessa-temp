@@ -149,6 +149,24 @@ jobs:
             "$RUNNER_TEMP/lists-harness" "$RUNNER_TEMP/lists-expected.txt"
           } 2>&1 | tee ci-logs/lists-reference.log
 
+      - name: Build geometry reference
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p ci-logs
+          {
+            g++ -DNDEBUG -DGRAPHICS_DISABLED -DDISABLED_LEGACY_ENGINE -O2 -ffp-contract=off -ffunction-sections -fdata-sections -std=c++17 \
+                -I "$RUNNER_TEMP/tess-generated" -I "$RUNNER_TEMP/tesseract/src/ccutil" \
+                -I "$RUNNER_TEMP/tesseract/src/ccstruct" -I "$RUNNER_TEMP/tesseract/include" \
+                tests/native/geometry/harness.cpp \
+                "$RUNNER_TEMP/tesseract/src/ccstruct/points.cpp" \
+                "$RUNNER_TEMP/tesseract/src/ccstruct/rect.cpp" \
+                "$RUNNER_TEMP/tesseract/src/ccstruct/mod128.cpp" \
+                -Wl,--gc-sections -o "$RUNNER_TEMP/geometry-harness"
+            "$RUNNER_TEMP/geometry-harness" "$RUNNER_TEMP/geometry-expected.txt"
+            wc -l "$RUNNER_TEMP/geometry-expected.txt"
+          } 2>&1 | tee ci-logs/geometry-reference.log
+
       - name: Build container reference
         shell: bash
         run: |
@@ -339,7 +357,7 @@ jobs:
           mkdir -p ci-logs
           {
             echo "### Reference CI failure (commit ${GITHUB_SHA::8})"
-            for f in ci-logs/fetch-data.log ci-logs/native-reference.log ci-logs/tessdata-reference.log ci-logs/lists-reference.log ci-logs/containers-reference.log ci-logs/functions-reference.log ci-logs/unicharset-reference.log ci-logs/params-reference.log ci-logs/native-ocr.log ci-logs/native-ocr-stderr.log; do
+            for f in ci-logs/fetch-data.log ci-logs/native-reference.log ci-logs/tessdata-reference.log ci-logs/lists-reference.log ci-logs/geometry-reference.log ci-logs/containers-reference.log ci-logs/functions-reference.log ci-logs/unicharset-reference.log ci-logs/params-reference.log ci-logs/native-ocr.log ci-logs/native-ocr-stderr.log; do
               [ -f "$f" ] || continue
               echo
               echo "#### $f"
@@ -371,6 +389,12 @@ jobs:
           } > ci-logs/reference-success.md
           gh pr comment ${{ github.event.pull_request.number }} --repo ${{ github.repository }} --body-file ci-logs/reference-success.md
 
+      - uses: actions/upload-artifact@v4
+        with:
+          name: geometry-reference
+          path: ${{ runner.temp }}/geometry-expected.txt
+          if-no-files-found: error
+          retention-days: 1
       - uses: actions/upload-artifact@v4
         with:
           name: lists-reference
@@ -488,6 +512,11 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
+          name: geometry-reference
+          path: geometry-reference
+
+      - uses: actions/download-artifact@v4
+        with:
           name: functions-reference
           path: functions-reference
 
@@ -525,6 +554,7 @@ jobs:
           TESS_STDALGO_EXPECTED: ${{ github.workspace }}/stdalgo-reference/stdalgo-expected.txt
           TESS_LISTS_EXPECTED: ${{ github.workspace }}/lists-reference/lists-expected.txt
           TESS_CONTAINERS_EXPECTED: ${{ github.workspace }}/containers-reference/containers-expected.txt
+          TESS_GEOMETRY_EXPECTED: ${{ github.workspace }}/geometry-reference/geometry-expected.txt
           TESS_FUNCTIONS_EXPECTED: ${{ github.workspace }}/functions-reference/functions-expected.txt
           TESS_UNICHARSET_REFERENCE: ${{ github.workspace }}/unicharset-reference
           TESS_PARAMS_EXPECTED: ${{ github.workspace }}/params-reference/params-expected.txt
@@ -592,6 +622,11 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
+          name: geometry-reference
+          path: geometry-reference
+
+      - uses: actions/download-artifact@v4
+        with:
           name: functions-reference
           path: functions-reference
 
@@ -616,13 +651,14 @@ jobs:
       - name: Test kernels (${{ matrix.tfm }})
         shell: bash
         env:
+          TESS_GEOMETRY_EXPECTED: ${{ github.workspace }}/geometry-reference/geometry-expected.txt
           TESS_FUNCTIONS_EXPECTED: ${{ github.workspace }}/functions-reference/functions-expected.txt
           TESS_PARAMS_EXPECTED: ${{ github.workspace }}/params-reference/params-expected.txt
         run: |
           set -o pipefail
           mkdir -p ci-logs
           dotnet test tests/Tesseract.Managed.Tests -c Release -f ${{ matrix.tfm }} --no-build \
-            --filter "FullyQualifiedName~Tesseract.Tests.CCStruct.PointsTests|FullyQualifiedName~Tesseract.Tests.CCUtil.GlibcMathTests|FullyQualifiedName~Tesseract.Tests.CCUtil.GlibcPrintfTests|FullyQualifiedName~Tesseract.Tests.CCUtil.UnicharTests|FullyQualifiedName~Tesseract.Tests.CCUtil.UnicharsetTests|FullyQualifiedName~Tesseract.Tests.CCUtil.UnicharCompressTests.RecodedCharIdSetTruncateEqualityAndHashMatchUpstream|FullyQualifiedName~Tesseract.Tests.CCUtil.UnicharCompressTests.MalformedRecoderDataReturnsFalse|FullyQualifiedName~Tesseract.Tests.Lstm.FunctionsTests|FullyQualifiedName~Tesseract.Tests.Arch.ArchTests|FullyQualifiedName~Tesseract.Tests.CCUtil.ScanUtilsTests|(FullyQualifiedName~Tesseract.Tests.CCUtil.ParamsTests&FullyQualifiedName!~OracleTessdumpParamsMatchesByteForByte)" \
+            --filter "FullyQualifiedName~Tesseract.Tests.CCStruct.GeometryReferenceTests|FullyQualifiedName~Tesseract.Tests.CCStruct.PointsTests|FullyQualifiedName~Tesseract.Tests.CCStruct.RectTests|FullyQualifiedName~Tesseract.Tests.CCUtil.GlibcMathTests|FullyQualifiedName~Tesseract.Tests.CCUtil.GlibcPrintfTests|FullyQualifiedName~Tesseract.Tests.CCUtil.UnicharTests|FullyQualifiedName~Tesseract.Tests.CCUtil.UnicharsetTests|FullyQualifiedName~Tesseract.Tests.CCUtil.UnicharCompressTests.RecodedCharIdSetTruncateEqualityAndHashMatchUpstream|FullyQualifiedName~Tesseract.Tests.CCUtil.UnicharCompressTests.MalformedRecoderDataReturnsFalse|FullyQualifiedName~Tesseract.Tests.Lstm.FunctionsTests|FullyQualifiedName~Tesseract.Tests.Arch.ArchTests|FullyQualifiedName~Tesseract.Tests.CCUtil.ScanUtilsTests|(FullyQualifiedName~Tesseract.Tests.CCUtil.ParamsTests&FullyQualifiedName!~OracleTessdumpParamsMatchesByteForByte)" \
             --blame-hang-timeout 20m \
             --logger "trx;LogFileName=results.trx" --logger "console;verbosity=normal" \
             --results-directory TestResults 2>&1 | tee ci-logs/test.log

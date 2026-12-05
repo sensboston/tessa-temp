@@ -1,0 +1,51 @@
+// Native reference for ccstruct geometry. All operations call upstream types.
+#include "points.h"
+#include "rect.h"
+#include "mod128.h"
+#include "quadratc.h"
+#include <cstdint>
+#include <cstring>
+#include <fstream>
+#include <iomanip>
+
+using namespace tesseract;
+static uint32_t state = 0x12345678;
+static uint32_t next() { state = state * 1664525u + 1013904223u; return state; }
+static int16_t coord() { return static_cast<int16_t>(next() >> 16); }
+static uint32_t bits(float f) { uint32_t v; std::memcpy(&v, &f, 4); return v; }
+static uint64_t bits(double f) { uint64_t v; std::memcpy(&v, &f, 8); return v; }
+static void out(std::ostream &s, ICOORD a) { s << ' ' << a.x() << ' ' << a.y(); }
+static void out(std::ostream &s, FCOORD a) { s << ' ' << bits(a.x()) << ' ' << bits(a.y()); }
+static void out(std::ostream &s, TBOX a) { s << ' ' << a.left() << ' ' << a.bottom() << ' ' << a.right() << ' ' << a.top(); }
+int main(int argc, char **argv) {
+  if (argc != 2) return 1;
+  std::ofstream s(argv[1]);
+  for (int i = 0; i < 10000; ++i) {
+    int16_t x1 = coord(), y1 = coord(), x2 = coord(), y2 = coord();
+    int16_t x3 = coord(), y3 = coord(), x4 = coord(), y4 = coord();
+    ICOORD a(x1, y1), b(x2, y2);
+    FCOORD f(x3 / 16.0f, y3 / 16.0f), g(x4 / 16.0f, y4 / 16.0f);
+    TBOX p(ICOORD(x1, y1), ICOORD(x2, y2));
+    TBOX q(ICOORD(x3, y3), ICOORD(x4, y4));
+    if (i % 31 == 0) p = TBOX(x1, y1, x1, y1);
+    if (i % 37 == 0) q = TBOX();
+    s << i;
+    out(s, a + b); out(s, a - b); out(s, !a); out(s, -a);
+    s << ' ' << (a % b) << ' ' << (a * b) << ' ' << bits(a.sqlength()) << ' ' << bits(a.pt_to_pt_sqdist(b));
+    ICOORD major_step, minor_step; int major, minor;
+    a.setup_render(&major_step, &minor_step, &major, &minor);
+    out(s, major_step); out(s, minor_step); s << ' ' << major << ' ' << minor;
+    out(s, f + g); out(s, f - g); out(s, !f); out(s, -f);
+    s << ' ' << bits(f % g) << ' ' << bits(f * g) << ' ' << bits(f.sqlength()) << ' ' << bits(f.length());
+    FCOORD rotated = f; rotated.rotate(g); out(s, rotated); rotated.unrotate(g); out(s, rotated);
+    FCOORD normalized = f; bool ok = normalized.normalise(); s << ' ' << ok; out(s, normalized);
+    DIR128 da(f), db(g); s << ' ' << static_cast<int>(da.get_dir()) << ' ' << static_cast<int>(db.get_dir()) << ' ' << static_cast<int>(da - db) << ' ' << static_cast<int>((da + db).get_dir());
+    s << ' ' << p.null_box() << ' ' << p.width() << ' ' << p.height() << ' ' << p.area();
+    s << ' ' << p.overlap(q) << ' ' << p.contains(q) << ' ' << p.major_overlap(q) << ' ' << p.x_overlap(q) << ' ' << p.y_overlap(q) << ' ' << p.major_x_overlap(q) << ' ' << p.major_y_overlap(q);
+    s << ' ' << p.x_gap(q) << ' ' << p.y_gap(q) << ' ' << bits(p.overlap_fraction(q)) << ' ' << bits(p.x_overlap_fraction(q)) << ' ' << bits(p.y_overlap_fraction(q));
+    out(s, p.intersection(q)); out(s, p.bounding_union(q));
+    TBOX u = p; u += q; out(s, u); u = p; u &= q; out(s, u);
+    QUAD_COEFFS c(0.125, 0.25f, -3.0f); s << ' ' << bits(c.y(f.x())); c.move(a); s << ' ' << bits(c.b) << ' ' << bits(c.c);
+    s << '\n';
+  }
+}
