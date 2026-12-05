@@ -454,9 +454,11 @@ internal sealed class TopPitch
         }
         else
         {
+            float initialPitch = row.fixed_pitch;
             pitchSd = tune_row_pitch(row, row.projection, row.projection_left, row.projection_right,
-                (row.fixed_pitch + nonSpace * 3.0f) / 4.0f, row.fixed_pitch, out spaceSd,
+                (row.fixed_pitch + nonSpace * 3.0f) / 4.0f, ref initialPitch, out spaceSd,
                 out midCuts, row.char_cells, false);
+            row.fixed_pitch = initialPitch;
             if (pitchSd < textord_words_pitchsd_threshold.Value * row.fixed_pitch &&
                 ((pitsync_linear_version.Value & 3) < 3 || row.used_dm_model || spaceSd > 20.0f ||
                  (pitchSd == 0.0f && spaceSd > 10.0f)))
@@ -544,7 +546,7 @@ internal sealed class TopPitch
 
     // topitch.cpp: tune_row_pitch.
     internal float tune_row_pitch(TO_ROW row, STATS projection, int projectionLeft,
-        int projectionRight, float spaceSize, float initialPitch, out float bestSpSd,
+        int projectionRight, float spaceSize, ref float initialPitch, out float bestSpSd,
         out short bestMidCuts, IntrusiveForwardList<ICOORDELT> bestCells, bool testingOn)
     {
         if (textord_disable_pitch_test.Value)
@@ -553,6 +555,7 @@ internal sealed class TopPitch
             bestMidCuts = 0;
             return initialPitch;
         }
+        bestCells.Clear();
         float bestSd = compute_pitch_sd2(row, projection, projectionLeft, projectionRight,
             initialPitch, out bestSpSd, out bestMidCuts, bestCells, testingOn);
         float bestPitch = initialPitch;
@@ -580,6 +583,10 @@ internal sealed class TopPitch
                 bestPitch = initialPitch - delta;
             }
         }
+        initialPitch = bestPitch;
+        bestCells.Clear();
+        bestSd = compute_pitch_sd2(row, projection, projectionLeft, projectionRight,
+            bestPitch, out bestSpSd, out bestMidCuts, bestCells, testingOn);
         return bestSd;
     }
 
@@ -617,7 +624,7 @@ internal sealed class TopPitch
         List<FPSEGPT> segments = new List<FPSEGPT>();
         double wordSync = PithSync.check_pitch_sync2(blobs, (short)blobs.Count,
             (short)initialPitch, 2, projection, projectionLeft, projectionRight,
-            row.xheight * (float)textord_projection_scale.Value, textord_balance_factor.Value,
+            (float)(row.xheight * textord_projection_scale.Value), textord_balance_factor.Value,
             textord_fast_pitch_test.Value, pitsync_joined_edge.Value, pitsync_linear_version.Value,
             start, end, out short occupation, segments);
         ICOORDELT_IT cellIt = new ICOORDELT_IT(cells);
