@@ -88,14 +88,15 @@ internal sealed class Series : Plumbing
                                    NetworkScratch scratch, NetworkIO output)
     {
         int stackSize = stack_.Count;
-        if (stackSize <= 0)
+        if (stackSize <= 1)
         {
-            throw new TessErrorException("ASSERT_HOST(stack_size > 0) in Series::Forward");
+            throw new TessErrorException("ASSERT_HOST(stack_size > 1) in Series::Forward");
         }
         using NetworkScratch.IO buffer1 = new NetworkScratch.IO(input, scratch);
         using NetworkScratch.IO buffer2 = new NetworkScratch.IO(input, scratch);
-        stack_[0].Forward(debug, input, input_transpose, scratch,
-            stackSize > 1 ? buffer1.get : output);
+        // Run each network in turn, giving the output of n as the input to n + 1,
+        // with the final network providing the real output.
+        stack_[0].Forward(debug, input, input_transpose, scratch, buffer1.get);
         for (int i = 1; i < stackSize; i += 2)
         {
             stack_[i].Forward(debug, buffer1.get, null, scratch,

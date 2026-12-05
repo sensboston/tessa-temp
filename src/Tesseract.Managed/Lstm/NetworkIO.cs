@@ -16,6 +16,7 @@ internal sealed partial class NetworkIO
     internal bool int_mode;
     internal StrideMap stride_map { get; } = new();
     internal Generic2DArray<float> float_array => f_;
+    internal Generic2DArray<sbyte> int_array => i_;
 
     // networkio.h: NetworkIO::NetworkIO.
     public NetworkIO()

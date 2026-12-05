@@ -133,7 +133,29 @@ M1.8 image-preparation work.
 
 Backward propagation, training-only activation storage, diagnostics and graphics remain out
 of scope. Recognition `Convolve` padding requires the network's shared `TRand`, as it does
-upstream. The tests currently exercise the managed methods directly, including all fully
-connected activation types with zero-weight matrices. The M1.6 native corpus-trace and
-randomized synthetic-network oracle comparisons remain outstanding; bitwise equivalence has
-not yet been established.
+upstream. Series asserts `stack_size > 1` as upstream does, and `Parallel` runs the
+`NT_PAR_2D_LSTM` children into separate results and packs them afterwards, as upstream does.
+
+### M1.6 verification
+
+- `tests/native/network/forward.cpp` (built by `tools/reference/190-network-forward-reference.sh`,
+  published as `network-forward-reference`, `TESS_NETWORK_FORWARD_REFERENCE`) builds 67 networks
+  without LSTM layers with the upstream constructors: Input, Convolve, Maxpool, Reconfig, Dropout,
+  FullyConnected with all eight activations in float and int8 weights, Series of two to five
+  layers and nested, Parallel (plain, replicated, `NT_PAR_RL_LSTM`, `NT_PAR_UD_LSTM`,
+  `NT_PAR_2D_LSTM`) and the three Reversed kinds. Each is written with the upstream `Serialize`,
+  reloaded, and run with the real `Forward` on random inputs (the LCG of `tests/native/stdalgo`)
+  of several shapes: one image, a ragged batch of two images, a height 1 line, a small image; float
+  and int8 inputs; scratch in float and int mode. Every node of the graph is run in its own right
+  with the input it gets from its parent and its output written bit for bit with the header.
+  `NetworkForwardDifferentialTests` loads the same bytes and compares all 2,249 tensors of the 866
+  cases.
+- `LstmForwardTraceTests` takes the generic-dotproduct traces of `180-lstm-forward-reference.sh`
+  (48 model-line pairs), loads each model and runs every node without an LSTM below it (Input,
+  Convolve, Maxpool, FullyConnected, and the Series `[Convolve FullyConnected]`) on the recorded
+  output of the layer that feeds it, with the generator seeded as `SetRandomSeed` does. The outputs
+  must be equal to the recorded ones, header included.
+- Upstream facts the harness respects: a network input needs a stride map (`Resize(src)` of an
+  `NetworkIO::Resize2d` input is empty), Maxpool and Reconfig need an image at least as large as
+  the scale, an int8 softmax layer asserts on float input, and the children of a Parallel must agree
+  on the mode of their output.
