@@ -35,13 +35,13 @@ internal static class SimdDetect
     internal static DotProductFunction DotProduct = DotProductGeneric;
 
     // simddetect.h: TanhVector.
-    internal static VectorFunction TanhVector = TanhVectorGeneric;
+    internal static VectorFunction TanhVector = FunctionsSimd.TanhVector;
 
     // simddetect.h: LogisticVector.
-    internal static VectorFunction LogisticVector = LogisticVectorGeneric;
+    internal static VectorFunction LogisticVector = FunctionsSimd.LogisticVector;
 
     // simddetect.h: FloatToInt8Vector.
-    internal static FloatToInt8Function FloatToInt8Vector = FloatToInt8VectorGeneric;
+    internal static FloatToInt8Function FloatToInt8Vector = FunctionsSimd.FloatToInt8Vector;
 
     // simddetect.h: RowDotProducts.
     internal static RowDotProductsFunction RowDotProducts = RowDotProductsGeneric;
@@ -53,7 +53,7 @@ internal static class SimdDetect
     }
 
     // simddetect.cpp: TanhVectorGeneric.
-    private static void TanhVectorGeneric(ReadOnlySpan<float> input, Span<float> output)
+    internal static void TanhVectorGeneric(ReadOnlySpan<float> input, Span<float> output)
     {
         Debug.Assert(input.Length == output.Length);
         for (int i = 0; i < output.Length; ++i)
@@ -63,7 +63,7 @@ internal static class SimdDetect
     }
 
     // simddetect.cpp: LogisticVectorGeneric.
-    private static void LogisticVectorGeneric(ReadOnlySpan<float> input, Span<float> output)
+    internal static void LogisticVectorGeneric(ReadOnlySpan<float> input, Span<float> output)
     {
         Debug.Assert(input.Length == output.Length);
         for (int i = 0; i < output.Length; ++i)
@@ -73,7 +73,7 @@ internal static class SimdDetect
     }
 
     // simddetect.cpp: FloatToInt8VectorGeneric.
-    private static void FloatToInt8VectorGeneric(ReadOnlySpan<float> input, Span<sbyte> output)
+    internal static void FloatToInt8VectorGeneric(ReadOnlySpan<float> input, Span<sbyte> output)
     {
         Debug.Assert(input.Length == output.Length);
         for (int i = 0; i < output.Length; ++i)
@@ -95,9 +95,11 @@ internal static class SimdDetect
     // simddetect.cpp: SetDotProduct. A null kernel is the generic float path.
     private static void SetDotProduct(FloatSimdKernels.Kernel? kernel, bool useIntKernel)
     {
-        TanhVector = TanhVectorGeneric;
-        LogisticVector = LogisticVectorGeneric;
-        FloatToInt8Vector = FloatToInt8VectorGeneric;
+        // The vector versions are bit-equal to the generic (scalar) ones, so they are used for every
+        // selection, also for dotproduct=generic.
+        TanhVector = FunctionsSimd.TanhVector;
+        LogisticVector = FunctionsSimd.LogisticVector;
+        FloatToInt8Vector = FunctionsSimd.FloatToInt8Vector;
         RowDotProducts = RowDotProductsGeneric;
         DotProduct = kernel != null ? kernel.Function : DotProductGeneric;
         IntSimdMatrix.intSimdMatrix = useIntKernel ? IntSimdMatrix.SelectBest() : null;
