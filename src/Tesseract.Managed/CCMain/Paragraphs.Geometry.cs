@@ -564,7 +564,7 @@ internal static partial class Paragraphs
             for (int i = state.row_start; i < state.row_end - 1; ++i)
             {
                 if (!state.FirstWordWouldHaveFit(i, i + 1) &&
-                    NearlyEqual(state.OffsideTabs()[0].center, rows[i].OffsideIndent(state.just), state.tolerance))
+                    !NearlyEqual(state.OffsideTabs()[0].center, rows[i].OffsideIndent(state.just), state.tolerance))
                 {
                     state.eop_threshold = 0;
                     break;
