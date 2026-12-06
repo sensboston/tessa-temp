@@ -1,6 +1,7 @@
 // Port of Tesseract 5.5.5 src/textord/linefind.h and linefind.cpp.
-// This file currently implements the pixel projection pass. The upstream intersection analysis,
-// music-staff handling, residue removal, blob/grid-based filtering and debug output remain unported.
+// Ported: resolution-based morphology, line-mask connected components and line removal.
+// Not ported: false-positive filtering by intersections and residues, music-staff detection,
+// music masks, polygonal blob conversion and debug image generation.
 
 using System;
 using Leptonica;
