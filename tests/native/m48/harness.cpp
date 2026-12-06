@@ -374,6 +374,8 @@ void section_sets(Lines &lines, const std::vector<TBOX> &boxes, int w, int h) {
   ColPartitionSet *other = new ColPartitionSet(&b_list);
   lines.push_back("cmp compatible=" + B(set->CompatibleColumns(false, other, cb)) +
                   " unmatched=" + N(set->UnmatchedWidth(other)));
+  // A set against itself: every column is found, so the loop ends and the result is true.
+  lines.push_back("cmp self=" + B(set->CompatibleColumns(false, set, cb)));
   PartSetVector sets;
   ColPartition_LIST c1;
   fill_parts(boxes, 0, 40, &c1);

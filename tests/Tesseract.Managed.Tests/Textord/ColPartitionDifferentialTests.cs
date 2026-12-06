@@ -350,6 +350,8 @@ public sealed class ColPartitionDifferentialTests
         ColPartitionSet other = new ColPartitionSet(bList);
         lines.Add("cmp compatible=" + B(set.CompatibleColumns(other, cb)) +
                   " unmatched=" + N(set.UnmatchedWidth(other)));
+        // A set against itself: every column is found, so the loop ends and the result is true.
+        lines.Add("cmp self=" + B(set.CompatibleColumns(set, cb)));
         List<ColPartitionSet> sets = new List<ColPartitionSet>();
         ColPartition_LIST c1 = new ColPartition_LIST();
         FillParts(boxes, 0, 40, c1);
