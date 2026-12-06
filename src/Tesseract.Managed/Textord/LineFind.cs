@@ -236,7 +236,7 @@ internal static class LineFind
                 Pix.Or(pix_non_vline.Pix!, pix_non_vline.Pix!, pix_hline.Pix!);
                 Pix.Subtract(pix_non_vline.Pix!, pix_non_vline.Pix!, pix_intersections!.Pix!);
             }
-            if (FilterFalsePositives(resolution, pix_non_vline, pix_intersections ?? new Image(null), pix_vline) == 0)
+            if (FilterFalsePositives(resolution, pix_non_vline!, pix_intersections ?? new Image(null), pix_vline!) == 0)
             {
                 pix_vline.Destroy();
                 pix_vline = null;
@@ -272,7 +272,7 @@ internal static class LineFind
                 Pix.Or(pix_non_hline.Pix!, pix_non_hline.Pix!, extra_non_hlines.Pix!);
                 extra_non_hlines.Destroy();
             }
-            if (FilterFalsePositives(resolution, pix_non_hline, pix_intersections ?? new Image(null), pix_hline) == 0)
+            if (FilterFalsePositives(resolution, pix_non_hline, pix_intersections ?? new Image(null), pix_hline!) == 0)
             {
                 pix_hline.Destroy();
                 pix_hline = null;
