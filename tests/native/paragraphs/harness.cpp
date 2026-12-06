@@ -1,11 +1,13 @@
 // Native paragraph detection oracle for Tesseract 5.5.5 src/ccmain/paragraphs.cpp.
-// The harness calls the real DetectParagraphs(vector<RowInfo>*) on 400 deterministic synthetic cases.
-// Keep MakeRow and the case generator in sync with ParagraphsReferenceTests.cs.
+// The harness calls the real DetectParagraphs(vector<RowInfo>*) on 400 broad synthetic cases and
+// two targeted regression cases. Keep MakeRow and the case generator in sync with
+// ParagraphsReferenceTests.cs. A direct smearer case isolates the both-open-edge LEFT-only break.
 //
 // Output format:
 //   HARNESS\tparagraphs\t1
 //   ROW\tcase\trow\tparagraph-index\tjustification\tlist\tcrown\tdrop-cap\tmargin\tfirst-indent\tbody-indent\ttolerance
-//   DONE\t400
+//   SMEAR\tleft-model-line-type\tright-model-line-type
+//   DONE\t402
 
 #include <cstdio>
 #include <iostream>
@@ -39,6 +41,17 @@ struct RowCase {
 };
 
 RowCase GenerateRow(int case_id, int row_id) {
+  if (case_id == 400) {
+    static const int left[] = {15, 15, 0, 0, 0, 0, 0, 0, 0, 0, 0, 8};
+    static const int right[] = {20, 20, 0, 0, 0, 0, 0, 0, 0, 0, 20, 20};
+    return {left[row_id], right[row_id], row_id == 11 ? 16 : 5, row_id == 11 ? 1 : 2,
+            true, false, false, false, false, false, false, row_id != 0, false};
+  }
+  if (case_id == 401) {
+    static const int right[] = {0, 0, 12, 12, 30, 30, 12, 12};
+    return {0, right[row_id], 8, row_id == 7 ? 1 : 2,
+            true, false, false, false, false, false, false, row_id != 0, false};
+  }
   int kind = case_id % 10;
   int left = 0;
   int right = 0;
@@ -106,10 +119,11 @@ RowInfo MakeRow(const RowCase &spec, int case_id, int row_id) {
   row.pix_ldistance = spec.left;
   row.pix_rdistance = spec.right;
   row.pix_xheight = 10.0f + case_id % 3;
-  row.average_interword_space = 4 + case_id % 6;
+  row.average_interword_space = case_id >= 400 ? 5 : 4 + case_id % 6;
   row.num_words = spec.words;
-  int bottom = -20 * row_id - 10;
-  int top = -20 * row_id;
+  int row_height = case_id == 400 ? 30 : (case_id == 401 ? 24 : 10);
+  int bottom = -row_height * (row_id + 1);
+  int top = -row_height * row_id;
   row.lword_box = TBOX(spec.left, bottom, spec.left + spec.width, top);
   row.rword_box = TBOX(500 - spec.right - spec.width, bottom, 500 - spec.right, top);
   row.lword_text = spec.left_list ? "1." : "word";
@@ -124,7 +138,7 @@ RowInfo MakeRow(const RowCase &spec, int case_id, int row_id) {
 }
 
 void PrintCase(int case_id) {
-  int row_count = case_id == 0 ? 0 : 1 + (case_id * 7) % 12;
+  int row_count = case_id == 0 ? 0 : (case_id == 400 ? 12 : (case_id == 401 ? 8 : 1 + (case_id * 7) % 12));
   std::vector<RowInfo> row_infos;
   for (int row_id = 0; row_id < row_count; ++row_id) {
     row_infos.push_back(MakeRow(GenerateRow(case_id, row_id), case_id, row_id));
@@ -165,14 +179,59 @@ void PrintCase(int case_id) {
   }
 }
 
+RowInfo MakeSmearRow(int left, int right, int width, bool starts_idea, bool ends_idea) {
+  RowInfo row;
+  row.text = "smear regression";
+  row.ltr = true;
+  row.has_leaders = false;
+  row.has_drop_cap = false;
+  row.pix_ldistance = left;
+  row.pix_rdistance = right;
+  row.pix_xheight = 10.0f;
+  row.average_interword_space = 0;
+  row.num_words = 1;
+  row.lword_box = TBOX(left, -20, left + width, -10);
+  row.rword_box = TBOX(500 - right - width, -20, 500 - right, -10);
+  row.lword_text = "word";
+  row.rword_text = "word.";
+  row.lword_indicates_list_item = false;
+  row.lword_likely_starts_idea = starts_idea;
+  row.lword_likely_ends_idea = false;
+  row.rword_indicates_list_item = false;
+  row.rword_likely_starts_idea = false;
+  row.rword_likely_ends_idea = ends_idea;
+  return row;
+}
+
+void PrintBothOpenSmearCase() {
+  std::vector<RowInfo> infos = {MakeSmearRow(0, 0, 10, false, false),
+                                MakeSmearRow(0, 20, 10, false, true),
+                                MakeSmearRow(0, 0, 10, true, false)};
+  std::vector<RowScratchRegisters> rows(infos.size());
+  for (size_t i = 0; i < infos.size(); ++i) {
+    rows[i].Init(infos[i]);
+  }
+  ParagraphModel left_model(JUSTIFICATION_LEFT, 0, 0, 0, 100);
+  ParagraphModel right_model(JUSTIFICATION_RIGHT, 0, 0, 0, 100);
+  rows[0].AddStartLine(&left_model);
+  rows[1].AddStartLine(&right_model);
+  std::vector<ParagraphModel *> models = {&left_model, &right_model};
+  ParagraphTheory theory(&models);
+  ParagraphModelSmearer smearer(&rows, 0, static_cast<int>(rows.size()), &theory);
+  smearer.Smear();
+  std::cout << "SMEAR\t" << static_cast<char>(rows[2].GetLineType(&left_model)) << '\t'
+            << static_cast<char>(rows[2].GetLineType(&right_model)) << '\n';
+}
+
 }  // namespace
 
 int main() {
-  constexpr int kCases = 400;
+  constexpr int kCases = 402;
   std::cout << "HARNESS\tparagraphs\t1\n";
   for (int case_id = 0; case_id < kCases; ++case_id) {
     PrintCase(case_id);
   }
+  PrintBothOpenSmearCase();
   std::cout << "DONE\t" << kCases << '\n';
   return 0;
 }

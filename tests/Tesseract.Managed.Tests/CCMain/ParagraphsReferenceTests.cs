@@ -1,4 +1,5 @@
-// Differential tests for paragraphs.cpp: DetectParagraphs on 400 deterministic synthetic RowInfo cases.
+// Differential tests for paragraphs.cpp: DetectParagraphs on 400 broad and 2 targeted synthetic RowInfo cases,
+// plus a direct both-open-edge ParagraphModelSmearer case.
 // The generator is mirrored by tests/native/paragraphs/harness.cpp. Every output row is compared
 // with the real upstream paragraph detector in paragraphs-expected.txt.
 
@@ -56,6 +57,19 @@ public sealed class ParagraphsReferenceTests
     // tests/native/paragraphs/harness.cpp: GenerateRow.
     private static RowCase GenerateRow(int case_id, int row_id)
     {
+        if (case_id == 400)
+        {
+            int[] left = { 15, 15, 0, 0, 0, 0, 0, 0, 0, 0, 0, 8 };
+            int[] right = { 20, 20, 0, 0, 0, 0, 0, 0, 0, 0, 20, 20 };
+            return new RowCase(left[row_id], right[row_id], row_id == 11 ? 16 : 5, row_id == 11 ? 1 : 2,
+                true, false, false, false, false, false, false, row_id != 0, false);
+        }
+        if (case_id == 401)
+        {
+            int[] right = { 0, 0, 12, 12, 30, 30, 12, 12 };
+            return new RowCase(0, right[row_id], 8, row_id == 7 ? 1 : 2,
+                true, false, false, false, false, false, false, row_id != 0, false);
+        }
         int kind = case_id % 10;
         int left = 0;
         int right = 0;
@@ -110,8 +124,9 @@ public sealed class ParagraphsReferenceTests
     // tests/native/paragraphs/harness.cpp: MakeRow.
     private static RowInfo MakeRow(RowCase spec, int case_id, int row_id)
     {
-        int bottom = -20 * row_id - 10;
-        int top = -20 * row_id;
+        int row_height = case_id == 400 ? 30 : case_id == 401 ? 24 : 10;
+        int bottom = -row_height * (row_id + 1);
+        int top = -row_height * row_id;
         return new RowInfo
         {
             text = "synthetic paragraph case",
@@ -121,7 +136,7 @@ public sealed class ParagraphsReferenceTests
             pix_ldistance = spec.left,
             pix_rdistance = spec.right,
             pix_xheight = 10.0f + case_id % 3,
-            average_interword_space = 4 + case_id % 6,
+            average_interword_space = case_id >= 400 ? 5 : 4 + case_id % 6,
             num_words = spec.words,
             lword_box = new TBOX((short)spec.left, (short)bottom, (short)(spec.left + spec.width), (short)top),
             rword_box = new TBOX((short)(500 - spec.right - spec.width), (short)bottom,
@@ -140,7 +155,7 @@ public sealed class ParagraphsReferenceTests
     // tests/native/paragraphs/harness.cpp: PrintCase.
     private static void PrintCase(StringBuilder output, int case_id)
     {
-        int row_count = case_id == 0 ? 0 : 1 + case_id * 7 % 12;
+        int row_count = case_id == 0 ? 0 : case_id == 400 ? 12 : case_id == 401 ? 8 : 1 + case_id * 7 % 12;
         var row_infos = new List<RowInfo>();
         for (int row_id = 0; row_id < row_count; ++row_id)
         {
@@ -183,6 +198,60 @@ public sealed class ParagraphsReferenceTests
         }
     }
 
+    // tests/native/paragraphs/harness.cpp: MakeSmearRow and PrintBothOpenSmearCase.
+    private static RowInfo MakeSmearRow(int left, int right, int width, bool startsIdea, bool endsIdea)
+    {
+        return new RowInfo
+        {
+            text = "smear regression",
+            ltr = true,
+            has_leaders = false,
+            has_drop_cap = false,
+            pix_ldistance = left,
+            pix_rdistance = right,
+            pix_xheight = 10.0f,
+            average_interword_space = 0,
+            num_words = 1,
+            lword_box = new TBOX((short)left, -20, (short)(left + width), -10),
+            rword_box = new TBOX((short)(500 - right - width), -20, (short)(500 - right), -10),
+            lword_text = "word",
+            rword_text = "word.",
+            lword_indicates_list_item = false,
+            lword_likely_starts_idea = startsIdea,
+            lword_likely_ends_idea = false,
+            rword_indicates_list_item = false,
+            rword_likely_starts_idea = false,
+            rword_likely_ends_idea = endsIdea
+        };
+    }
+
+    private static void PrintBothOpenSmearCase(StringBuilder output)
+    {
+        var infos = new List<RowInfo>
+        {
+            MakeSmearRow(0, 0, 10, false, false),
+            MakeSmearRow(0, 20, 10, false, true),
+            MakeSmearRow(0, 0, 10, true, false)
+        };
+        var rows = new List<RowScratchRegisters>();
+        foreach (RowInfo info in infos)
+        {
+            var row = new RowScratchRegisters();
+            row.Init(info);
+            rows.Add(row);
+        }
+        var leftModel = new ParagraphModel(ParagraphJustification.JUSTIFICATION_LEFT, 0, 0, 0, 100);
+        var rightModel = new ParagraphModel(ParagraphJustification.JUSTIFICATION_RIGHT, 0, 0, 0, 100);
+        rows[0].AddStartLine(leftModel);
+        rows[1].AddStartLine(rightModel);
+        var models = new List<ParagraphModel> { leftModel, rightModel };
+        var theory = new ParagraphTheory(models);
+        var smearer = new ParagraphModelSmearer(rows, 0, rows.Count, theory);
+        smearer.Smear();
+        output.Append("SMEAR\t").Append((char)rows[2].GetLineType(leftModel)).Append('\t')
+              .Append((char)rows[2].GetLineType(rightModel)).Append('\n');
+    }
+
     // tests/native/paragraphs/harness.cpp: integer formatting helper N.
     private static string N(int value) => value.ToString(CultureInfo.InvariantCulture);
 
@@ -211,11 +280,12 @@ public sealed class ParagraphsReferenceTests
 
         var actual = new StringBuilder();
         actual.Append("HARNESS\tparagraphs\t1\n");
-        for (int case_id = 0; case_id < 400; ++case_id)
+        for (int case_id = 0; case_id < 402; ++case_id)
         {
             PrintCase(actual, case_id);
         }
-        actual.Append("DONE\t400\n");
+        PrintBothOpenSmearCase(actual);
+        actual.Append("DONE\t402\n");
         Assert.Equal(expected, actual.ToString());
     }
 }
