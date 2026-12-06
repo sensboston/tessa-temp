@@ -138,6 +138,149 @@ internal static class LineFind
         return rect_pix.CountPixels(null);
     }
 
+    // linefind.cpp: FilterMusic.
+    private static Image? FilterMusic(int resolution, Image pix_closed, Image pix_vline, Image pix_hline,
+                                      ref bool v_empty, ref bool h_empty)
+    {
+        int max_stave_height = (int)(resolution * kMaxStaveHeight);
+        Image intersection_pix = new Image(Pix.And(null, pix_vline.Pix!, pix_hline.Pix!));
+        Boxa boxa = pix_vline.Pix!.ConnComp(8);
+        int nboxes = boxa.Count;
+        Image? music_mask = null;
+        for (int i = 0; i < nboxes; ++i)
+        {
+            Box box = boxa.GetBox(i, L.L_CLONE);
+            int box_height = box.Height;
+            int joins = NumTouchingIntersections(box, intersection_pix);
+            if (joins >= 5 && (joins - 1) * max_stave_height >= 4 * box_height)
+            {
+                if (music_mask == null)
+                {
+                    music_mask = new Image(Pix.Create(pix_vline.Pix.Width, pix_vline.Pix.Height, 1));
+                }
+                music_mask.Pix!.SetInRect(box);
+            }
+        }
+        intersection_pix.Destroy();
+        if (music_mask != null)
+        {
+            Pix.SeedfillBinary(music_mask.Pix!, music_mask.Pix!, pix_closed.Pix!, 8);
+            boxa = music_mask.Pix!.ConnComp(8);
+            nboxes = boxa.Count;
+            for (int i = 0; i < nboxes; ++i)
+            {
+                Box box = boxa.GetBox(i, L.L_CLONE);
+                Pix? rect_pix = music_mask.Pix.ClipRectangle(box, out _);
+                int music_pixels = rect_pix!.CountPixels(null);
+                rect_pix = pix_closed.Pix!.ClipRectangle(box, out _);
+                int all_pixels = rect_pix!.CountPixels(null);
+                if (music_pixels < kMinMusicPixelFraction * all_pixels)
+                {
+                    music_mask.Pix.ClearInRect(box);
+                }
+            }
+            if (music_mask.IsZero())
+            {
+                music_mask.Destroy();
+                music_mask = null;
+            }
+            else
+            {
+                Pix.Subtract(pix_vline.Pix!, pix_vline.Pix!, music_mask.Pix!);
+                Pix.Subtract(pix_hline.Pix!, pix_hline.Pix!, music_mask.Pix!);
+                v_empty = pix_vline.IsZero();
+                h_empty = pix_hline.IsZero();
+            }
+        }
+        return music_mask;
+    }
+
+    // linefind.cpp: GetLineMasks.
+    private static void GetLineMasks(int resolution, Image src_pix, bool detect_music,
+                                     out Image? pix_vline, out Image? pix_non_vline,
+                                     out Image? pix_hline, out Image? pix_non_hline,
+                                     out Image? pix_intersections, out Image? pix_music_mask)
+    {
+        int max_line_width = resolution / kThinLineFraction;
+        int min_line_length = resolution / kMinLineLengthFraction;
+        int closing_brick = max_line_width / 3;
+        Image pix_closed = new Image(Pix.CloseBrick(null, src_pix.Pix!, closing_brick, closing_brick));
+        Image pix_solid = new Image(Pix.OpenBrick(null, pix_closed.Pix!, max_line_width, max_line_width));
+        Image pix_hollow = new Image(Pix.Subtract(null, pix_closed.Pix!, pix_solid.Pix!));
+        pix_solid.Destroy();
+        pix_vline = new Image(Pix.OpenBrick(null, pix_hollow.Pix!, 1, min_line_length));
+        pix_hline = new Image(Pix.OpenBrick(null, pix_hollow.Pix!, min_line_length, 1));
+        pix_hollow.Destroy();
+        bool v_empty = pix_vline.IsZero();
+        bool h_empty = pix_hline.IsZero();
+        pix_music_mask = detect_music && !v_empty && !h_empty
+            ? FilterMusic(resolution, pix_closed, pix_vline, pix_hline, ref v_empty, ref h_empty)
+            : null;
+        pix_closed.Destroy();
+        Image? pix_nonlines = null;
+        pix_intersections = null;
+        Image? extra_non_hlines = null;
+        if (!v_empty)
+        {
+            pix_nonlines = new Image(Pix.Subtract(null, src_pix.Pix!, pix_vline.Pix!));
+            if (!h_empty)
+            {
+                Pix.Subtract(pix_nonlines.Pix!, pix_nonlines.Pix!, pix_hline.Pix!);
+                pix_intersections = new Image(Pix.And(null, pix_vline.Pix!, pix_hline.Pix!));
+                extra_non_hlines = new Image(Pix.Subtract(null, pix_vline.Pix!, pix_intersections.Pix!));
+            }
+            pix_non_vline = new Image(Pix.ErodeBrick(null, pix_nonlines.Pix!, kMaxLineResidue, 1));
+            Pix.SeedfillBinary(pix_non_vline.Pix!, pix_non_vline.Pix!, pix_nonlines.Pix!, 8);
+            if (!h_empty)
+            {
+                Pix.Or(pix_non_vline.Pix!, pix_non_vline.Pix!, pix_hline.Pix!);
+                Pix.Subtract(pix_non_vline.Pix!, pix_non_vline.Pix!, pix_intersections!.Pix!);
+            }
+            if (FilterFalsePositives(resolution, pix_non_vline, pix_intersections ?? new Image(null), pix_vline) == 0)
+            {
+                pix_vline.Destroy();
+                pix_vline = null;
+            }
+        }
+        else
+        {
+            pix_vline.Destroy();
+            pix_vline = null;
+            pix_non_vline = null;
+            if (!h_empty)
+            {
+                pix_nonlines = new Image(Pix.Subtract(null, src_pix.Pix!, pix_hline.Pix!));
+            }
+        }
+        if (h_empty)
+        {
+            pix_hline.Destroy();
+            pix_hline = null;
+            pix_non_hline = null;
+            if (v_empty)
+            {
+                pix_nonlines?.Destroy();
+                return;
+            }
+        }
+        else
+        {
+            pix_non_hline = new Image(Pix.ErodeBrick(null, pix_nonlines!.Pix!, 1, kMaxLineResidue));
+            Pix.SeedfillBinary(pix_non_hline.Pix!, pix_non_hline.Pix!, pix_nonlines.Pix!, 8);
+            if (extra_non_hlines != null)
+            {
+                Pix.Or(pix_non_hline.Pix!, pix_non_hline.Pix!, extra_non_hlines.Pix!);
+                extra_non_hlines.Destroy();
+            }
+            if (FilterFalsePositives(resolution, pix_non_hline, pix_intersections ?? new Image(null), pix_hline) == 0)
+            {
+                pix_hline.Destroy();
+                pix_hline = null;
+            }
+        }
+        pix_nonlines?.Destroy();
+    }
+
     // linefind.cpp: FilterFalsePositives.
     private static int FilterFalsePositives(int resolution, Image nonline_pix, Image intersection_pix, Image line_pix)
     {
