@@ -30,107 +30,49 @@ internal static class LineFinder
         {
             return;
         }
-        int width = pix.Width;
-        int height = pix.Height;
-        int min_length = Math.Max(1, resolution / kMinLineLengthFraction);
-        int max_thin = Math.Max(1, resolution / kThinLineFraction);
-        bool[,] foreground = new bool[height, width];
-        for (int y = 0; y < height; ++y)
+        int max_line_width = Math.Max(1, resolution / kThinLineFraction);
+        int min_line_length = Math.Max(1, resolution / kMinLineLengthFraction);
+        int closing_brick = Math.Max(1, max_line_width / 3);
+        Pix closed = Pix.CloseBrick(null, pix, closing_brick, closing_brick);
+        Pix solid = Pix.OpenBrick(null, closed, max_line_width, max_line_width);
+        Pix hollow = Pix.Subtract(null, closed, solid);
+        Pix vertical = Pix.OpenBrick(null, hollow, 1, min_line_length);
+        Pix horizontal = Pix.OpenBrick(null, hollow, min_line_length, 1);
+        CollectLines(vertical, true, pix.Height, vertical_lines, ref vertical_x, ref vertical_y);
+        int horizontal_x = 0;
+        int horizontal_y = 0;
+        CollectLines(horizontal, false, pix.Height, horizontal_lines, ref horizontal_x, ref horizontal_y);
+        Pix all_lines = Pix.Or(null, vertical, horizontal);
+        Pix.Subtract(pix, pix, all_lines);
+    }
+
+    // linefind.cpp: FindAndRemoveVLines and FindAndRemoveHLines.
+    // Converts connected components of the opened line masks to separator vectors.
+    private static void CollectLines(Pix candidates, bool vertical, int image_height,
+                                     ConsList<TabVector> output, ref int vertical_x,
+                                     ref int vertical_y)
+    {
+        Boxa boxes = candidates.ConnComp(8);
+        for (int i = 0; i < boxes.Count; ++i)
         {
-            for (int x = 0; x < width; ++x)
+            boxes.GetBoxGeometry(i, out int x, out int y, out int width, out int height);
+            TabVector vector = new TabVector();
+            vector.set_alignment(TabAlignment.TA_SEPARATOR);
+            if (vertical)
             {
-                pix.GetPixel(x, y, out uint value);
-                foreground[y, x] = value != 0;
+                vector.set_startpt(new ICOORD((short)x, (short)(image_height - y)));
+                vector.set_endpt(new ICOORD((short)x, (short)(image_height - y - height)));
+                vertical_x += vector.endpt().x() - vector.startpt().x();
+                vertical_y += vector.endpt().y() - vector.startpt().y();
             }
-        }
-        bool[,] remove = new bool[height, width];
-        FindRuns(foreground, remove, width, height, min_length, max_thin, true,
-                 vertical_lines, ref vertical_x, ref vertical_y);
-        FindRuns(foreground, remove, width, height, min_length, max_thin, false,
-                 horizontal_lines, ref vertical_x, ref vertical_y);
-        for (int y = 0; y < height; ++y)
-        {
-            for (int x = 0; x < width; ++x)
+            else
             {
-                if (remove[y, x])
-                {
-                    pix.SetPixel(x, y, 0);
-                }
+                vector.set_startpt(new ICOORD((short)x, (short)(image_height - y)));
+                vector.set_endpt(new ICOORD((short)(x + width), (short)(image_height - y)));
             }
+            vector.Freeze();
+            output.AddToEnd(vector);
         }
     }
 
-    // linefind.cpp: helper for FindAndRemoveLines.
-    // Finds contiguous qualifying scanline runs; axis is true for horizontal lines.
-    private static void FindRuns(bool[,] foreground, bool[,] remove, int width, int height,
-                                 int min_length, int max_thin, bool horizontal,
-                                 ConsList<TabVector> output, ref int vertical_x, ref int vertical_y)
-    {
-        int outer = horizontal ? height : width;
-        int inner = horizontal ? width : height;
-        int line_start = -1;
-        int line_end = -1;
-        for (int a = 0; a < outer; ++a)
-        {
-            int run_start = -1;
-            for (int b = 0; b <= inner; ++b)
-            {
-                bool set = false;
-                if (b < inner)
-                {
-                    set = horizontal ? foreground[a, b] : foreground[b, a];
-                }
-                if (set && run_start < 0)
-                {
-                    run_start = b;
-                }
-                if (!set && run_start >= 0)
-                {
-                    int run_length = b - run_start;
-                    if (run_length >= min_length)
-                    {
-                        if (line_start < 0)
-                        {
-                            line_start = run_start;
-                        }
-                        line_end = b - 1;
-                        for (int p = run_start; p < b; ++p)
-                        {
-                            if (horizontal)
-                            {
-                                remove[a, p] = true;
-                            }
-                            else
-                            {
-                                remove[p, a] = true;
-                            }
-                        }
-                    }
-                    run_start = -1;
-                }
-            }
-            if (line_start >= 0)
-            {
-                TabVector vector = new TabVector();
-                if (horizontal)
-                {
-                    vector.set_alignment(TabAlignment.TA_SEPARATOR);
-                    vector.set_startpt(new ICOORD((short)line_start, (short)(height - 1 - a)));
-                    vector.set_endpt(new ICOORD((short)line_end, (short)(height - 1 - a)));
-                }
-                else
-                {
-                    vector.set_alignment(TabAlignment.TA_SEPARATOR);
-                    vector.set_startpt(new ICOORD((short)a, (short)(height - 1 - line_start)));
-                    vector.set_endpt(new ICOORD((short)a, (short)(height - 1 - line_end)));
-                    vertical_x += vector.endpt().x() - vector.startpt().x();
-                    vertical_y += vector.endpt().y() - vector.startpt().y();
-                }
-                vector.Freeze();
-                output.AddToEnd(vector);
-                line_start = -1;
-                line_end = -1;
-            }
-        }
-    }
 }
