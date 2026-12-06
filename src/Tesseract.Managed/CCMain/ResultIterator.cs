@@ -1083,6 +1083,12 @@ internal sealed class MutableIterator : ResultIterator
     {
     }
 
+    // mutableiterator.h: MutableIterator::MutableIterator(const MutableIterator&).
+    internal MutableIterator(MutableIterator source)
+        : base(source)
+    {
+    }
+
     // mutableiterator.h: MutableIterator::PageResIt.
     // Return access to Tesseract internals.
     internal PAGE_RES_IT PageResIt()

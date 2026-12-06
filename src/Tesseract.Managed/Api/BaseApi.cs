@@ -7,7 +7,8 @@
 // raw bytes), SetSourceResolution, SetRectangle, GetThresholdedImage, GetThresholdedImageScaleFactor, Recognize,
 // GetIterator, GetMutableIterator, GetLTRIterator, GetUTF8Text, GetTSVText, the hOCR / ALTO / PAGE / WordStr / LSTM box
 // renderers, MeanTextConf, AllWordConfidences, Clear,
-// End, IsValidWord, and the internal members they use: InternalSetImage, Threshold, FindLines, ClearResults.
+// End, IsValidWord, DetectParagraphs, and the internal members they use: InternalSetImage, Threshold, FindLines,
+// ClearResults.
 //
 // Not ported, and why:
 // - PDF, box, UNLV and OSD output (GetBoxText, GetUNLVText, GetOsdText, ...), ProcessPages and its helpers
@@ -19,7 +20,6 @@
 //   PrintFontsTable, SetDebugVariable: not needed for the line path (M5).
 // - RecognizeMultiColumn (textord_auto_columns with a column-finding page segmentation mode): M4. Recognize throws
 //   NotImplementedException for that combination, which is off by default.
-// - DetectParagraphs (M4): Recognize does not run it, so the rows of the page have no PARA.
 // - The legacy engine: AdaptToWordStr, ClearAdaptiveClassifier, the equation detector, the OSD engine, SetDictFunc,
 //   SetProbabilityInContextFunc, GetUnichar, GetDawg, NumDawgs, the training members, tessedit_resegment_*.
 // - The alpha channel removal of PNG input in SetImage(Pix) (the Pix of Leptonica.Managed has no input format).
@@ -60,6 +60,7 @@ public sealed partial class TessBaseApi : IDisposable
     private ImageThresholder? thresholder_;
     private BLOCK_LIST? block_list_;
     private PAGE_RES? page_res_;
+    private List<ParagraphModel>? paragraph_models_;
     private string input_file_ = string.Empty;
     private string output_file_ = string.Empty;
     private string datapath_ = string.Empty;
@@ -464,9 +465,19 @@ public sealed partial class TessBaseApi : IDisposable
         }
         else
         {
-            // Now run the main recognition. DetectParagraphs (before it for paragraph_text_based false, after it
-            // otherwise) is not ported (M4).
-            if (!tesseract_.recog_all_words(page_res_, monitor, null, null, 0))
+            tesseract_.Params.GetBoolVariable("paragraph_text_based", out bool wait_for_text);
+            if (!wait_for_text)
+            {
+                DetectParagraphs(false);
+            }
+            if (tesseract_.recog_all_words(page_res_, monitor, null, null, 0))
+            {
+                if (wait_for_text)
+                {
+                    DetectParagraphs(true);
+                }
+            }
+            else
             {
                 result = -1;
             }
@@ -514,6 +525,28 @@ public sealed partial class TessBaseApi : IDisposable
         return new MutableIterator(page_res_, tesseract_, thresholder_!.GetScaleFactor(),
                                    thresholder_.GetScaledYResolution(), rect_left_, rect_top_, rect_width_,
                                    rect_height_);
+    }
+
+    // baseapi.cpp: TessBaseAPI::DetectParagraphs.
+    private void DetectParagraphs(bool after_text_recognition)
+    {
+        if (tesseract_ == null)
+        {
+            return;
+        }
+        tesseract_.Params.GetIntVariable("paragraph_debug_level", out int debug_level);
+        paragraph_models_ ??= new List<ParagraphModel>();
+        MutableIterator? result_iterator = GetMutableIterator();
+        if (result_iterator == null)
+        {
+            return;
+        }
+        do
+        {
+            var models = new List<ParagraphModel>();
+            Paragraphs.DetectParagraphs(debug_level, after_text_recognition, result_iterator, models);
+            paragraph_models_.AddRange(models);
+        } while (result_iterator.Next(PageIteratorLevel.RIL_BLOCK));
     }
 
     /// <summary>
@@ -978,6 +1011,7 @@ public sealed partial class TessBaseApi : IDisposable
     {
         tesseract_?.Clear();
         page_res_ = null;
+        paragraph_models_ = null;
         recognition_done_ = false;
         if (block_list_ == null)
         {
