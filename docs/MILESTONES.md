@@ -176,7 +176,7 @@ native (one thread and all cores) and keeps the M1-M5 gates green.
 |---|---|---|---|---|
 | M6.1 | A | `arch/intsimdmatrix*` | int8 kernels: AVX2, AVX-512 / AVX-512 VNNI, AVX-VNNI, ARM64 dot product, wasm `PackedSimd` | exact against generic on all sets |
 | M6.2 | A | `arch/dotproduct*` | Float dot products with `Vector128/256/512` and `AdvSimd` | per-layer outputs within the stated tolerance; text-equal on all sets |
-| M6.3 | A | `lstm/lstm`, `weightmatrix` | Split gates into `W_x X` for all time steps (matrix-matrix) and recurrent `W_h h` | exact (fast), tolerance + text-equal (best); LSTM time measured. Done as opt-in (`LSTM.BatchInputs`): no speed-up measured, see `docs/SIMD.md` |
+| M6.3 | A | `lstm/lstm`, `weightmatrix` | Split gates into `W_x X` for all time steps (matrix-matrix) and recurrent `W_h h` | exact (fast), tolerance + text-equal (best); LSTM time measured. Tried and rejected (correct, but no gain measured): see `docs/SIMD.md` |
 | M6.4 | A | `lstm/*` | Batched recognition of several lines per forward pass | exact (fast) against one-by-one; throughput measured |
 | M6.5 | A | `ccmain/control`, `linerec` | Parallel recognition of lines (and of pages in a multi-page input) | results identical to sequential; scaling curve 1..N cores |
 | M6.6 | L | - | Profiling (perf on Linux), allocation and data layout work in textord and lstm; parallel layout stages where independent | measured gain; no result change |

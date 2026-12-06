@@ -82,55 +82,34 @@ Measured with `TESS_SIMD_BENCH=1` (the test `Speed`), Core i7-6700HQ (AVX2, FMA,
 
 Reproduce: `TESS_SIMD_BENCH=1 TESS_CORPUS_DIR=artifacts/corpus dotnet test tests/Tesseract.Managed.Tests -c Release -f net10.0 --filter FloatSimdKernelTests.Speed --logger "console;verbosity=detailed"`.
 
-## Batched input part of the LSTM gates (M6.3)
 
-Each time step of an LSTM layer computes `W * [x_t, feedback, h_(t-1), 1]` for every gate. The `x_t`
-part does not depend on the recurrence, so `LSTM.Forward` can compute `W_x * x_t` for a block of 32
-time steps first (one pass over the weights of a gate for the block) and add only `W_h * h_(t-1)` in
-each step. It is switched by `LSTM.BatchInputs` (internal, **off by default**, see the result below).
+## Tried and rejected: batching W_x*x over time steps (M6.3)
 
-- int8 (tessdata_fast, needs an int8 SIMD kernel, the input width must be a multiple of 4): the partial
-  sums of both parts are int32 (`IntSimdKernels.PartialSums` and `RunFrom`), added together with the
-  bias before the single conversion to float and scaling. The integer is the same as in the step by step
-  code, so the result is bit-equal for every kernel. The int8 source vector is built as before: the
-  input part is the int8 copy of the input, the recurrent part is `FloatToInt8` of the previous output.
-- float (tessdata_best, a SIMD dot product kernel): the sum is split, `(x part + h part) + bias`, so
-  the order of the additions differs from the kernel's own sum; the tolerance above applies. With
-  `dotproduct=generic` (or `native`, `std::inner_product`) the code never takes this path: the sequential
-  sum of upstream is kept, bit-exact.
-- 2-D layers and softmax layers use the same split (the input part is always the first `ni` values).
-  The 2-D state, the maxpool of the forget gates and the row ends are untouched.
+Each LSTM time step computes `W * [x_t, feedback, h_(t-1), 1]` for every gate. The `x_t` part does not
+depend on the recurrence, so it was computed for blocks of 32 time steps at once (int8: int32 partial
+sums added to the recurrent part before the single scaling, bit-equal to step by step for every
+kernel; float with a SIMD kernel: split sum within the tolerance above). It was correct but gave no
+gain, so the code was removed.
 
-Tests: `FastModelsBatchedInt8LstmIsBitEqualToStepByStep` (every available int8 kernel, text and every
-layer output bit-equal to the step by step path), `BestModelsBatchedFloatLstmIsWithinTheToleranceAndTextEqual`
-(every float kernel against the generic sum: text equal, layers within 1e-4; measured largest difference
-2.9e-5).
-
-Result: no speed-up on the measured machine. The weights of a fast model (up to 270 KB per layer) fit
-the L2 cache, so reading them once per block instead of once per step saves nothing, and the split
-adds a second kernel call per gate and step. The float weights are bigger (up to 2 MB per layer, read
-from L3) but the input part is only about 20-30 percent of them (`ni` 96, `ns` 384 in the largest
-layer); the recurrent part cannot be batched. LSTM layer time and `RecognizeLine` time, ms per line,
-Core i7-6700HQ, .NET 10, `dotproduct=fma`, int8 AVX2, best of 7 rounds, `TESS_LSTM_BENCH=1`:
+LSTM layer time and `RecognizeLine` time, ms per line, Core i7-6700HQ, .NET 10, `dotproduct=fma`,
+int8 AVX2, best of 7 rounds:
 
 | Model, image | LSTM step | LSTM batched | RecognizeLine step | RecognizeLine batched |
 |---|---:|---:|---:|---:|
 | fast eng `trainingtimes.tif` | 0.64 | 0.70 | 8.50 | 8.54 |
-| fast eng `deslant.tif` | 1.29 | 1.35 | 3.85 | 4.05 |
 | fast ara `arabic.tif` | 4.46 | 4.83 | 8.25 | 8.79 |
-| fast hin `devatest.png` | 4.39 | 4.62 | 12.01 | 11.66 |
 | fast deu `eurotext.tif` line | 10.98 | 11.20 | 20.40 | 20.31 |
-| best eng `trainingtimes.tif` | 3.46 | 3.82 | 11.37 | 11.22 |
 | best eng `deslant.tif` | 5.99 | 6.63 | 7.64 | 8.32 |
 | best ara `arabic.tif` | 18.43 | 20.64 | 22.70 | 24.76 |
-| best hin `devatest.png` | 12.41 | 14.24 | 19.51 | 20.84 |
 | best deu `eurotext.tif` line | 46.85 | 55.51 | 63.10 | 72.49 |
 
-A profile of the layers shows where the time is: for the fast models the gate products are at most about
-40 percent of the LSTM time (timers around each gate call, which add some overhead); the rest is the table based `Tanh` and `Logistic` (scalar, 5 per output
-and step), the `FloatToInt8` conversions and the copies. A register-blocked kernel (several time steps
-per weight load) could save about a sixth of the input part of the int8 products at best. More promising
-are vectorizing the activation functions (the same IEEE operations, so still exact) and batching
-several lines per forward pass (M6.4), where the recurrent part becomes a matrix product too.
+Why: the weights of the fast models (up to 270 KB per layer) fit the L2 cache, so reading them once per
+block saves nothing, and the split adds a second kernel call per gate and step. The best models are
+dominated by the recurrent part (`ni` 96, `ns` 384 in the largest layer), which cannot be batched over time.
 
-Reproduce: `TESS_LSTM_BENCH=1 TESSERACT_MANAGED_DOTPRODUCT=fma TESS_CORPUS_DIR=artifacts/corpus dotnet test tests/Tesseract.Managed.Tests -c Release -f net10.0 --filter FloatSimdKernelTests.LstmBatchSpeed --logger "console;verbosity=detailed"`.
+Profile finding: in the fast models the gate products are at most about 40 percent of the LSTM time
+(measured with timers around each gate call, which add overhead). The rest is the table based `Tanh` and
+`Logistic` (scalar, 5 per output and step), the `FloatToInt8` conversions and the copies.
+
+Measure with `TESS_LSTM_BENCH=1 TESS_CORPUS_DIR=artifacts/corpus dotnet test tests/Tesseract.Managed.Tests -c Release -f net10.0 --filter FloatSimdKernelTests.LstmSpeed --logger "console;verbosity=detailed"`
+(set `TESSERACT_MANAGED_DOTPRODUCT=fma` to measure the SIMD float kernel; the test process uses the generic sum otherwise).

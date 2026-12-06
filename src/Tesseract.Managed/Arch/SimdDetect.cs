@@ -34,10 +34,6 @@ internal static class SimdDetect
     // simddetect.h: DotProduct.
     internal static DotProductFunction DotProduct = DotProductGeneric;
 
-    // True if DotProduct is one of the SIMD kernels, false for the generic sequential sum.
-    // The batched LSTM float path (a split sum) is only valid for the kernels.
-    internal static bool DotProductIsKernel;
-
     // simddetect.h: TanhVector.
     internal static VectorFunction TanhVector = TanhVectorGeneric;
 
@@ -104,7 +100,6 @@ internal static class SimdDetect
         FloatToInt8Vector = FloatToInt8VectorGeneric;
         RowDotProducts = RowDotProductsGeneric;
         DotProduct = kernel != null ? kernel.Function : DotProductGeneric;
-        DotProductIsKernel = kernel != null;
         IntSimdMatrix.intSimdMatrix = useIntKernel ? IntSimdMatrix.SelectBest() : null;
     }
 
