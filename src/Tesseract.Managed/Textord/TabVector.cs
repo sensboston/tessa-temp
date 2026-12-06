@@ -50,6 +50,7 @@ internal sealed class TabVector
     private bool needs_evaluation_;
     private TabAlignment alignment_;
     private readonly ConsList<BLOBNBOX> boxes_ = new ConsList<BLOBNBOX>();
+    private readonly ConsList<TabVector> partners_ = new ConsList<TabVector>();
 
     // tabvector.h: TabVector::TabVector(). Empty vector used by geometry-focused operations.
     internal TabVector()
@@ -498,6 +499,98 @@ internal sealed class TabVector
     internal TabAlignment alignment()
     {
         return alignment_;
+    }
+
+    // tabvector.h: TabVector::partners.
+    internal ConsList<TabVector> partners()
+    {
+        return partners_;
+    }
+
+    // tabvector.cpp: TabVector::AddPartner.
+    internal void AddPartner(TabVector partner)
+    {
+        if (IsSeparator() || partner.IsSeparator())
+        {
+            return;
+        }
+        ConsList<TabVector>.Iterator it = new ConsList<TabVector>.Iterator(partners_);
+        for (it.MarkCyclePt(); !it.CycledList(); it.Forward())
+        {
+            if (it.Data() == partner)
+            {
+                return;
+            }
+        }
+        it.AddToEnd(partner);
+    }
+
+    // tabvector.cpp: TabVector::IsAPartner.
+    internal bool IsAPartner(TabVector other)
+    {
+        ConsList<TabVector>.Iterator it = new ConsList<TabVector>.Iterator(partners_);
+        for (it.MarkCyclePt(); !it.CycledList(); it.Forward())
+        {
+            if (it.Data() == other)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // tabvector.h: TabVector::Partnerless.
+    internal bool Partnerless()
+    {
+        return partners_.Empty();
+    }
+
+    // tabvector.cpp: TabVector::GetSinglePartner.
+    internal TabVector? GetSinglePartner()
+    {
+        if (partners_.Length() != 1)
+        {
+            return null;
+        }
+        ConsList<TabVector>.Iterator it = new ConsList<TabVector>.Iterator(partners_);
+        return it.Data();
+    }
+
+    // tabvector.cpp: TabVector::MergeWith.
+    // Merges ordered box lists, refits in parallel, and transfers partner references.
+    internal void MergeWith(ICOORD vertical, TabVector other)
+    {
+        extended_ymin_ = Math.Min(extended_ymin_, other.extended_ymin_);
+        extended_ymax_ = Math.Max(extended_ymax_, other.extended_ymax_);
+        if (other.IsRagged())
+        {
+            alignment_ = other.alignment_;
+        }
+        ConsList<BLOBNBOX>.Iterator other_it = new ConsList<BLOBNBOX>.Iterator(other.boxes_);
+        for (other_it.MarkCyclePt(); !other_it.CycledList(); other_it.Forward())
+        {
+            ExtendToBox(other_it.Data());
+        }
+        Fit(vertical, true);
+        ConsList<TabVector>.Iterator partner_it = new ConsList<TabVector>.Iterator(other.partners_);
+        for (partner_it.MarkCyclePt(); !partner_it.CycledList(); partner_it.Forward())
+        {
+            TabVector partner = partner_it.Data();
+            AddPartner(partner);
+            ConsList<TabVector>.Iterator reverse_it = new ConsList<TabVector>.Iterator(partner.partners_);
+            for (reverse_it.MarkCyclePt(); !reverse_it.CycledList(); reverse_it.Forward())
+            {
+                if (reverse_it.Data() == other)
+                {
+                    reverse_it.Extract();
+                    partner.AddPartner(this);
+                    break;
+                }
+            }
+        }
+        other.partners_.ShallowClear();
+        other.boxes_.ShallowClear();
+        other.needs_refit_ = false;
     }
 
 }
