@@ -59,15 +59,15 @@ public sealed class ParagraphsReferenceTests
     {
         if (case_id == 400)
         {
-            int[] left = { 15, 15, 0, 0, 0, 0, 0, 0, 0, 0, 0, 8 };
-            int[] right = { 20, 20, 0, 0, 0, 0, 0, 0, 0, 0, 20, 20 };
-            return new RowCase(left[row_id], right[row_id], row_id == 11 ? 16 : 5, row_id == 11 ? 1 : 2,
+            int[] leftStops = { 15, 15, 0, 0, 0, 0, 0, 0, 0, 0, 0, 8 };
+            int[] rightStops = { 20, 20, 0, 0, 0, 0, 0, 0, 0, 0, 20, 20 };
+            return new RowCase(leftStops[row_id], rightStops[row_id], row_id == 11 ? 16 : 5, row_id == 11 ? 1 : 2,
                 true, false, false, false, false, false, false, row_id != 0, false);
         }
         if (case_id == 401)
         {
-            int[] right = { 0, 0, 12, 12, 30, 30, 12, 12 };
-            return new RowCase(0, right[row_id], 8, row_id == 7 ? 1 : 2,
+            int[] rightStops = { 0, 0, 12, 12, 30, 30, 12, 12 };
+            return new RowCase(0, rightStops[row_id], 8, row_id == 7 ? 1 : 2,
                 true, false, false, false, false, false, false, row_id != 0, false);
         }
         int kind = case_id % 10;
