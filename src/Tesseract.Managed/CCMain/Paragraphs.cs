@@ -1,6 +1,9 @@
-// Port of Tesseract 5.5.5 src/ccmain/paragraphs.cpp: the ASCII list-marker recognizer.
-// The paragraph classifier and the MutableIterator adapter are not ported in this first slice;
-// they are deliberately not approximated here.
+// Port of Tesseract 5.5.5 src/ccmain/paragraphs.h, paragraphs_internal.h and paragraphs.cpp:
+// RowInfo and paragraph word-feature recognition (ASCII and Unicode).
+//
+// Not ported: paragraph classification (RowScratchRegisters, GeometricClassify, StrongModel,
+// ParagraphTheory and DetectParagraphs), row initialization from MutableIterator, and paragraph
+// assignment. These functions have not been approximated.
 
 using System;
 using Tesseract.CCStruct;
