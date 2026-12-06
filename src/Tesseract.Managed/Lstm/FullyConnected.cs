@@ -31,9 +31,6 @@ internal sealed class FullyConnected : Network
     // fullyconnected.h: weights_, read access for the LSTM, the tests and the dumps.
     internal WeightMatrix Weights => weights_;
 
-    // fullyconnected.h: int_mode_. The input mode saved by SetupForward.
-    private bool int_mode_;
-
 
     // fullyconnected.cpp: FullyConnected::OutputShape. Returns the shape output from the
     // network given an input shape (which may be partially unknown ie zero).
@@ -140,7 +137,7 @@ internal sealed class FullyConnected : Network
     // false in case of error.
     internal override bool DeSerialize(TFile fp)
     {
-        if (!weights_.DeSerialize(IsTraining(), fp))
+        if (!weights_.DeSerialize(IsTraining(), fp, kernels_))
         {
             return false;
         }
@@ -198,13 +195,13 @@ internal sealed class FullyConnected : Network
     // fullyconnected.cpp: FullyConnected::SetupForward. Saves the input mode for reusable forward steps.
     internal void SetupForward(NetworkIO input, TransposedArray? inputTranspose)
     {
-        int_mode_ = input.int_mode;
+        // Upstream saves the input mode in int_mode_ here; the field was only used by assertions, and a field written
+        // during Forward cannot live in a layer that engines share.
     }
 
     // fullyconnected.cpp: FullyConnected::ForwardTimeStep(const TFloat*, int, TFloat*).
     internal void ForwardTimeStep(ReadOnlySpan<float> input, int time, Span<float> outputLine)
     {
-        Debug.Assert(!int_mode_);
         weights_.MatrixDotVector(input, outputLine);
         ForwardTimeStep(outputLine);
     }
@@ -212,7 +209,6 @@ internal sealed class FullyConnected : Network
     // fullyconnected.cpp: FullyConnected::ForwardTimeStep(const int8_t*, TFloat*).
     internal void ForwardTimeStep(ReadOnlySpan<sbyte> input, Span<float> outputLine)
     {
-        Debug.Assert(int_mode_);
         weights_.MatrixDotVector(input, outputLine);
         ForwardTimeStep(outputLine);
     }

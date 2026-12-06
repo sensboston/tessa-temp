@@ -33,6 +33,7 @@
 using System;
 using System.Collections.Generic;
 using Leptonica;
+using Tesseract.Arch;
 using Tesseract.CCStruct;
 using Tesseract.CCUtil;
 using DictClass = Tesseract.Dict.Dict;
@@ -114,6 +115,7 @@ internal sealed class LSTMRecognizer
     // lstmrecognizer.cpp: LSTMRecognizer::LSTMRecognizer().
     internal LSTMRecognizer()
     {
+        scratch_space_.Randomizer = randomizer_;
         network_ = null;
         training_flags_ = 0;
         training_iteration_ = 0;
@@ -295,14 +297,14 @@ internal sealed class LSTMRecognizer
     // lstmrecognizer.cpp: LSTMRecognizer::Load. Loads a model from mgr, including the
     // dictionary only if lang is not null. The dictionary (LoadDictionary) is M2.2: until
     // then a non-empty lang is rejected rather than loaded without its dictionary.
-    internal bool Load(ParamsVectors? params_, string lang, TessdataManager mgr)
+    internal bool Load(ParamsVectors? params_, string lang, TessdataManager mgr, KernelSet? kernels = null)
     {
         TFile fp = new TFile();
         if (!mgr.GetComponent(TessdataType.TESSDATA_LSTM, fp))
         {
             return false;
         }
-        if (!DeSerialize(mgr, fp))
+        if (!DeSerialize(mgr, fp, kernels))
         {
             return false;
         }
@@ -369,9 +371,9 @@ internal sealed class LSTMRecognizer
     // lstmrecognizer.cpp: LSTMRecognizer::DeSerialize. Reads from the given file. Returns
     // false in case of error. If mgr contains a unicharset and recoder, then they are taken
     // from there, otherwise, they are part of the serialization in fp.
-    internal bool DeSerialize(TessdataManager? mgr, TFile fp)
+    internal bool DeSerialize(TessdataManager? mgr, TFile fp, KernelSet? kernels = null)
     {
-        network_ = Network.CreateFromFile(fp);
+        network_ = Network.CreateFromFile(fp, kernels);
         if (network_ == null)
         {
             return false;
@@ -432,7 +434,6 @@ internal sealed class LSTMRecognizer
         {
             return false;
         }
-        network_.SetRandomizer(randomizer_);
         network_.CacheXScaleFactor(network_.XScaleFactor());
         return true;
     }

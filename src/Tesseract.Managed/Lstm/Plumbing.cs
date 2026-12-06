@@ -72,17 +72,6 @@ internal abstract class Plumbing : Network
         }
     }
 
-    // plumbing.cpp: Plumbing::SetRandomizer. Provides a pointer to a TRand for any
-    // networks that care to use it. Note that randomizer is a borrowed pointer that should
-    // outlive the network and should not be deleted by any of the networks.
-    internal override void SetRandomizer(TRand? randomizer)
-    {
-        foreach (Network i in stack_)
-        {
-            i.SetRandomizer(randomizer);
-        }
-    }
-
     // plumbing.cpp: Plumbing::AddToStack. Adds the given network to the stack.
     internal virtual void AddToStack(Network network)
     {
@@ -300,7 +289,7 @@ internal abstract class Plumbing : Network
         }
         for (uint i = 0; i < size; ++i)
         {
-            Network? network = CreateFromFile(fp);
+            Network? network = CreateFromFile(fp, kernels_);
             if (network == null)
             {
                 return false;

@@ -20,6 +20,7 @@
 //   fails. There is no TFNetwork class.
 using System;
 using System.Globalization;
+using Tesseract.Arch;
 using Tesseract.CCUtil;
 
 namespace Tesseract.Lstm;
@@ -134,8 +135,9 @@ internal abstract class Network
     // network.h: name_. A unique name for this layer.
     protected string name_;
 
-    // network.h: randomizer_. Random number generator.
-    protected TRand? randomizer_;
+    // The kernels the weights of this layer and its children use; set by CreateFromFile before DeSerialize. Not part of
+    // upstream (there the selection is process wide).
+    protected KernelSet? kernels_;
 
     // network.cpp: Network::Network().
     protected Network()
@@ -148,7 +150,6 @@ internal abstract class Network
         no_ = 0;
         num_weights_ = 0;
         name_ = string.Empty;
-        randomizer_ = null;
     }
 
     // network.cpp: Network::Network(NetworkType, const std::string&, int, int).
@@ -162,7 +163,6 @@ internal abstract class Network
         no_ = no;
         num_weights_ = 0;
         name_ = name;
-        randomizer_ = null;
     }
 
     // network.h: type().
@@ -254,14 +254,6 @@ internal abstract class Network
         network_flags_ = (int)flags;
     }
 
-    // network.cpp: Network::SetRandomizer. Provides a pointer to a TRand for any networks
-    // that care to use it. Note that randomizer is a borrowed pointer that should outlive
-    // the network and should not be deleted by any of the networks.
-    internal virtual void SetRandomizer(TRand? randomizer)
-    {
-        randomizer_ = randomizer;
-    }
-
     // network.cpp: Network::SetupNeedsBackprop. Sets needs_to_backprop_ to needs_backprop
     // and returns true if needs_backprop || any weights in this network so the next layer
     // forward can be told to produce backprop for this layer if needed.
@@ -330,7 +322,7 @@ internal abstract class Network
     // network.cpp: Network::CreateFromFile. Reads from the given file. Returns null in
     // case of error. Determines the type of the serialized class and calls its
     // DeSerialize on a new object of the appropriate type, which is returned.
-    internal static Network? CreateFromFile(TFile fp)
+    internal static Network? CreateFromFile(TFile fp, KernelSet? kernels = null)
     {
         NetworkType type;       // Type of the derived network class.
         TrainingState training; // Are we currently training?
@@ -443,6 +435,7 @@ internal abstract class Network
             network.training_ = training;
             network.needs_to_backprop_ = needs_to_backprop;
             network.network_flags_ = network_flags;
+            network.kernels_ = kernels;
             network.num_weights_ = num_weights;
             if (!network.DeSerialize(fp))
             {

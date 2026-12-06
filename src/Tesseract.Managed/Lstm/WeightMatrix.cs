@@ -29,6 +29,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Threading;
 using Tesseract.Arch;
 
 using Tesseract.CCUtil;
@@ -85,8 +86,10 @@ internal sealed class WeightMatrix
     // weightmatrix.h: int_mode_.
     private bool intMode;
 
-    // weightmatrix.h: float_from_int_.
-    private bool floatFromInt;
+    // weightmatrix.h: float_from_int_ and the float copy of the int8 weights (wf_ in upstream). Built at most once and
+    // published as a whole with a compare-exchange, so engines that share the matrix never see a half-built copy; the
+    // copy is a pure function of wi and scales, so a racing build gives the same bits.
+    private Generic2DArray<float>? floatFromIntWeights;
 
     // weightmatrix.h: use_adam_.
     private bool useAdam;
@@ -99,6 +102,11 @@ internal sealed class WeightMatrix
 
     private IntSimdMatrix? shapedFor;
 
+    // The float and int8 kernels of the network this matrix belongs to. Set by DeSerialize (the network passes its
+    // KernelSet); a matrix that is not deserialized (the unit tests) takes the set that the static fields describe when
+    // it is made. Never written afterwards.
+    private KernelSet kernels = KernelSet.Current;
+
     // weightmatrix.h: WeightMatrix().
     internal WeightMatrix()
     {
@@ -109,11 +117,8 @@ internal sealed class WeightMatrix
     // weightmatrix.h: RoundInputs.
     internal int RoundInputs(int size)
     {
-        if (!intMode || IntSimdMatrix.intSimdMatrix == null)
-        {
-            return size;
-        }
-        return IntSimdMatrix.intSimdMatrix.RoundInputs(size);
+        // Every kernel of this port has num_inputs_per_register 1 (see IntSimdMatrix), so there is no rounding.
+        return size;
     }
 
     // weightmatrix.h: is_int_mode.
@@ -138,7 +143,7 @@ internal sealed class WeightMatrix
     internal ReadOnlySpan<sbyte> Int8Weights => wi.Data;
 
     // Test access: the float weights as loaded (wf_), row-major dim1 x dim2.
-    internal ReadOnlySpan<float> FloatWeights => wf.Data;
+    internal ReadOnlySpan<float> FloatWeights => intMode ? FloatFromInt().Data : wf.Data;
 
     // Test access: scales_ as loaded (including the 1 / INT8_MAX factor).
     internal ReadOnlySpan<float> Scales => CollectionsMarshal.AsSpan(scales);
@@ -192,7 +197,7 @@ internal sealed class WeightMatrix
     // weightmatrix.cpp: MatrixDotVectorInternal.
     // Computes matrix.vector v = Wu. u is of size W.dim2() - add_bias_fwd and the
     // output v is of size W.dim1() - skip_bias_back.
-    private static void MatrixDotVectorInternal(Generic2DArray<float> w, bool addBiasFwd, bool skipBiasBack, ReadOnlySpan<float> u, Span<float> v)
+    private void MatrixDotVectorInternal(Generic2DArray<float> w, bool addBiasFwd, bool skipBiasBack, ReadOnlySpan<float> u, Span<float> v)
     {
         int numResults = w.Dim1 - (skipBiasBack ? 1 : 0);
         int extent = w.Dim2 - (addBiasFwd ? 1 : 0);
@@ -200,7 +205,7 @@ internal sealed class WeightMatrix
         {
             return;
         }
-        SimdDetect.RowDotProducts(w.Data, w.Dim2, numResults, u.Slice(0, extent), v);
+        kernels.RowDotProducts(w.Data, w.Dim2, numResults, u.Slice(0, extent), v);
         if (addBiasFwd)
         {
             for (int i = 0; i < numResults; ++i)
@@ -212,9 +217,10 @@ internal sealed class WeightMatrix
 
     // weightmatrix.cpp: WeightMatrix::DeSerialize. Reads from the given file.
     // Returns false in case of error.
-    internal bool DeSerialize(bool training, TFile fp)
+    internal bool DeSerialize(bool training, TFile fp, KernelSet? kernelSet = null)
     {
-        floatFromInt = false;
+        kernels = kernelSet ?? KernelSet.Current;
+        floatFromIntWeights = null;
         if (!fp.DeSerialize(out byte mode))
         {
             return false;
@@ -276,7 +282,7 @@ internal sealed class WeightMatrix
             // IntSimdMatrix::intSimdMatrix->Init (shaped_w_). The scales are not padded:
             // the kernels read only the valid ones.
             shapedW = null;
-            shapedFor = IntSimdMatrix.intSimdMatrix;
+            shapedFor = kernels.IntKernel;
             if (shapedFor != null)
             {
                 shapedW = shapedFor.Init(wi.Data, wi.Dim1, wi.Dim2);
@@ -325,8 +331,7 @@ internal sealed class WeightMatrix
     // float copy of the weights, see InitFloatFromInt.
     internal void MatrixDotVector(ReadOnlySpan<float> u, Span<float> v)
     {
-        Debug.Assert(!intMode || floatFromInt);
-        MatrixDotVectorInternal(wf, true, false, u, v);
+        MatrixDotVectorInternal(intMode ? FloatFromInt() : wf, true, false, u, v);
     }
 
     // weightmatrix.cpp: WeightMatrix::InitFloatFromInt. Makes a float copy of the int
@@ -335,18 +340,28 @@ internal sealed class WeightMatrix
     // or if not in int mode.
     internal void InitFloatFromInt()
     {
-        if (!intMode || floatFromInt)
+        if (intMode)
         {
-            return;
+            FloatFromInt();
         }
-        floatFromInt = true;
+    }
+
+    // The float copy of the int8 weights; built on first use.
+    private Generic2DArray<float> FloatFromInt()
+    {
+        Generic2DArray<float>? existing = Volatile.Read(ref floatFromIntWeights);
+        if (existing != null)
+        {
+            return existing;
+        }
         int dim1 = wi.Dim1;
         int dim2 = wi.Dim2;
-        wf.ResizeNoInit(dim1, dim2);
+        Generic2DArray<float> copy = new Generic2DArray<float>();
+        copy.ResizeNoInit(dim1, dim2);
         for (int i = 0; i < dim1; ++i)
         {
             ReadOnlySpan<sbyte> iLine = wi[i];
-            Span<float> fLine = wf[i];
+            Span<float> fLine = copy[i];
             // scales_ includes a factor 1 / INT8_MAX for the int8 input.
             float scale = scales[i] * INT8_MAX;
             for (int j = 0; j < dim2; ++j)
@@ -354,6 +369,7 @@ internal sealed class WeightMatrix
                 fLine[j] = iLine[j] * scale;
             }
         }
+        return Interlocked.CompareExchange(ref floatFromIntWeights, copy, null) ?? copy;
     }
 
     // weightmatrix.cpp: WeightMatrix::MatrixDotVector(const int8_t *u, TFloat *v).

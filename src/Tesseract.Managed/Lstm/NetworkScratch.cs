@@ -11,6 +11,10 @@ namespace Tesseract.Lstm;
 internal sealed class NetworkScratch
 {
     internal bool int_mode;
+
+    // The random number generator of the engine that owns this scratch space. Layers that pad with noise (Convolve) use
+    // it, so a network that several engines share holds no random state (upstream: Network::SetRandomizer).
+    internal TRand? Randomizer;
     private readonly Stack<NetworkIO> int_stack_ = new();
     private readonly Stack<NetworkIO> float_stack_ = new();
     private readonly Stack<Generic2DArray<float>> vec_stack_ = new();

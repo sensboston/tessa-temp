@@ -62,7 +62,8 @@ internal sealed class IntSimdMatrix
     // TESSERACT_MANAGED_INTSIMD ("generic" or a kernel name).
     internal static IntSimdMatrix? intSimdMatrix;
 
-    private static IReadOnlyList<IntSimdMatrix>? available;
+    // Built once, thread safely (several engines may select kernels at the same time).
+    private static readonly Lazy<IReadOnlyList<IntSimdMatrix>> available = new Lazy<IReadOnlyList<IntSimdMatrix>>(BuildAvailable);
 
     static IntSimdMatrix()
     {
@@ -89,11 +90,11 @@ internal sealed class IntSimdMatrix
     }
 
     // All kernels that run on this machine, the portable one first, the best one last.
-    internal static IReadOnlyList<IntSimdMatrix> AvailableKernels
+    internal static IReadOnlyList<IntSimdMatrix> AvailableKernels => available.Value;
+
+    private static IReadOnlyList<IntSimdMatrix> BuildAvailable()
     {
-        get
         {
-            if (available == null)
             {
                 List<IntSimdMatrix> list = new List<IntSimdMatrix>();
                 list.Add(MakeKernel("portable", PortableKernel.LanesCount, IntSimdKernels.Run<PortableKernel>));
@@ -120,9 +121,8 @@ internal sealed class IntSimdMatrix
                     list.Add(MakeKernel("avxvnni", AvxVnniKernel.LanesCount, IntSimdKernels.Run<AvxVnniKernel>));
                 }
 #endif
-                available = list;
+                return list;
             }
-            return available;
         }
     }
 

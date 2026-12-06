@@ -24,6 +24,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
+using Tesseract.Arch;
 using Tesseract.CCUtil;
 using Tesseract.Lstm;
 
@@ -194,12 +195,15 @@ internal sealed partial class Tesseract
         // The various OcrEngineMode settings (see tesseract/publictypes.h) determine
         // which engine-specific data files need to be loaded. If LSTM_ONLY is
         // requested, the base Tesseract files are *Not* required.
+        // The kernels for the weights of this network are chosen here, from the final value of the parameter dotproduct
+        // (after the config files and the variables). Upstream selects them process wide in SIMDDetect::Update().
+        KernelSet kernels = Params.UpdateDotProduct();
         if (tessedit_ocr_engine_mode.Value == (int)OcrEngineMode.OEM_LSTM_ONLY)
         {
             if (mgr.IsComponentAvailable(TessdataType.TESSDATA_LSTM))
             {
                 lstm_recognizer_ = new LSTMRecognizer();
-                if (!lstm_recognizer_.Load(Params.MemberParams, lstm_use_matrix ? language : string.Empty, mgr))
+                if (!lstm_recognizer_.Load(Params.MemberParams, lstm_use_matrix ? language : string.Empty, mgr, kernels))
                 {
                     lstm_recognizer_ = null;
                     TessLog.TPrintf("Error: Failed to load the LSTM model from " + tessdata_path + "\n");

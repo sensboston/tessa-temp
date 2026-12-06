@@ -222,7 +222,7 @@ internal sealed partial class NetworkIO
     {
         if (int_mode)
         {
-            SimdDetect.FloatToInt8Vector(input.Slice(0, num_features), i_[t].Slice(offset, num_features));
+            FunctionsSimd.FloatToInt8Vector(input.Slice(0, num_features), i_[t].Slice(offset, num_features));
         }
         else
         {
@@ -526,10 +526,11 @@ internal sealed partial class NetworkIO
         }
     }
 
-    // networkio.cpp: NetworkIO::GetPadding. Only the generic kernel exists at this milestone.
+    // networkio.cpp: NetworkIO::GetPadding. Every int8 kernel of this port handles the tail of the inputs itself
+    // (num_inputs_per_register is 1, see IntSimdMatrix), so the padding is always 0 and does not depend on the kernel.
     private static int GetPadding(int num_features)
     {
-        return IntSimdMatrix.intSimdMatrix == null ? 0 : IntSimdMatrix.intSimdMatrix.RoundInputs(num_features) - num_features;
+        return 0;
     }
 
     // errcode.h: ASSERT_HOST in networkio.h/networkio.cpp.

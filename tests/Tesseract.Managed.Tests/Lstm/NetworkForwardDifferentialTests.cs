@@ -303,7 +303,6 @@ public sealed class NetworkForwardDifferentialTests
                     network = Network.CreateFromFile(fp);
                     Assert.NotNull(network);
                     Assert.Equal(0, fp.RemainingBytes);
-                    network!.SetRandomizer(randomizer);
                     caseCount = 0;
                     ++networks;
                     if (netName.Contains("lstm", StringComparison.Ordinal))
@@ -321,6 +320,7 @@ public sealed class NetworkForwardDifferentialTests
                                 ", scale " + fields[6] + ")",
                     };
                     run.Scratch.int_mode = fields[3] == "1";
+                    run.Scratch.Randomizer = randomizer;
                     seed = ulong.Parse(fields[4], CultureInfo.InvariantCulture);
                     input = null;
                     caseShape = fields[5];
