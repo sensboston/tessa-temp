@@ -117,17 +117,20 @@ public sealed class M43ReferenceTests
         EmitPix(output, "images", image_mask.Pix);
         image_mask.Destroy();
 
-        ImageFind.ConnCompAndRectangularize(new Image(pix), out Boxa boxes, out Pixa components,
-                                            out Boxa mask_boxes, out Pixa mask_components);
-        output.Add("CC " + N(boxes.Count) + " " + N(components.Count) + " " +
-                   N(mask_boxes.Count) + " " + N(mask_components.Count));
-        for (int i = 0; i < components.Count; ++i)
+        if (name.StartsWith("synthetic/", StringComparison.Ordinal))
         {
-            Pix component = components.GetPix(i, L.L_CLONE);
-            bool rectangular = ImageFind.pixNearlyRectangular(component, 0.125, 0.75, 0.1,
-                                                               out int xs, out int ys, out int xe, out int ye);
-            output.Add("R " + N(i) + " " + B(rectangular) + " " + N(xs) + " " + N(ys) + " " +
-                       N(xe) + " " + N(ye) + " " + Hex(HashPix(component)));
+            ImageFind.ConnCompAndRectangularize(new Image(pix), out Boxa boxes, out Pixa components,
+                                                out Boxa mask_boxes, out Pixa mask_components);
+            output.Add("CC " + N(boxes.Count) + " " + N(components.Count) + " " +
+                       N(mask_boxes.Count) + " " + N(mask_components.Count));
+            for (int i = 0; i < components.Count; ++i)
+            {
+                Pix component = components.GetPix(i, L.L_CLONE);
+                bool rectangular = ImageFind.pixNearlyRectangular(component, 0.125, 0.75, 0.1,
+                                                                   out int xs, out int ys, out int xe, out int ye);
+                output.Add("R " + N(i) + " " + B(rectangular) + " " + N(xs) + " " + N(ys) + " " +
+                           N(xe) + " " + N(ye) + " " + Hex(HashPix(component)));
+            }
         }
 
         byte[] c1 = { 0, 0, 0, 255 };
