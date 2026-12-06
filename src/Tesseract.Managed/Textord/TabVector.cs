@@ -512,6 +512,12 @@ internal sealed class TabVector
         return needs_refit_;
     }
 
+    // tabvector.h: TabVector::needs_evaluation.
+    internal bool needs_evaluation()
+    {
+        return needs_evaluation_;
+    }
+
     // tabvector.h: TabVector::set_top_constraints.
     internal void set_top_constraints(ConsList<TabConstraint>? constraints)
     {
