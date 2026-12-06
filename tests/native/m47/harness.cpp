@@ -32,6 +32,7 @@
 #include <allheaders.h>
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -257,14 +258,26 @@ std::string category_of(TO_BLOCK *block, const BLOBNBOX *target) {
 }
 
 void emit_blob_state(std::ostream &out, TO_BLOCK *block, const std::vector<BLOBNBOX *> &original,
+                     const std::vector<TBOX> &original_boxes,
+                     const std::vector<std::array<int, BND_COUNT>> &original_neighbours,
                      const std::unordered_map<const BLOBNBOX *, int> &ids) {
   for (size_t i = 0; i < original.size(); ++i) {
     BLOBNBOX *blob = original[i];
-    const TBOX &box = blob->bounding_box();
-    out << "B " << i << ' ' << category_of(block, blob) << ' ' << (blob->cblob() != nullptr) << ' '
-        << box_text(box);
-    for (int direction = 0; direction < BND_COUNT; ++direction) {
-      out << ' ' << id_of(ids, blob->neighbour(static_cast<BlobNeighbourDir>(direction)));
+    std::string category = category_of(block, blob);
+    bool still_listed = category != "gone";
+    // CCNonTextDetect's local dead_blobs list destroys removed BLOBNBOX objects on return.
+    // Use the captured input box/neighbours for those IDs, and encode the known post-remove_cblob
+    // state without dereferencing a freed native object.
+    bool has_cblob = still_listed && blob->cblob() != nullptr;
+    out << "B " << i << ' ' << category << ' ' << has_cblob << ' ' << box_text(original_boxes[i]);
+    if (still_listed) {
+      for (int direction = 0; direction < BND_COUNT; ++direction) {
+        out << ' ' << id_of(ids, blob->neighbour(static_cast<BlobNeighbourDir>(direction)));
+      }
+    } else {
+      for (int neighbour : original_neighbours[i]) {
+        out << ' ' << neighbour;
+      }
     }
     out << '\n';
   }
@@ -325,6 +338,18 @@ void run_case(std::ostream &out, const std::string &name, int width, int height,
   std::unordered_map<const BLOBNBOX *, int> ids;
   for (size_t i = 0; i < original.size(); ++i) ids[original[i]] = static_cast<int>(i);
   prepare_nontext_state(block, width);
+  std::vector<TBOX> original_boxes;
+  std::vector<std::array<int, BND_COUNT>> original_neighbours;
+  original_boxes.reserve(original.size());
+  original_neighbours.reserve(original.size());
+  for (BLOBNBOX *blob : original) {
+    original_boxes.push_back(blob->bounding_box());
+    std::array<int, BND_COUNT> neighbours{};
+    for (int direction = 0; direction < BND_COUNT; ++direction) {
+      neighbours[direction] = id_of(ids, blob->neighbour(static_cast<BlobNeighbourDir>(direction)));
+    }
+    original_neighbours.push_back(neighbours);
+  }
   Image photo_map = make_photo_map(width, height, mode);
   CCNonTextDetect detector(50, ICOORD(0, 0), ICOORD(static_cast<TDimension>(width), static_cast<TDimension>(height)));
   Image nontext_mask = detector.ComputeNonTextMask(false, photo_map, block);
@@ -332,7 +357,7 @@ void run_case(std::ostream &out, const std::string &name, int width, int height,
   out << "CASE " << name << ' ' << width << ' ' << height << ' ' << original.size() << ' ' << mode << '\n';
   out << "CCMASK " << pixGetWidth(nontext_mask) << ' ' << pixGetHeight(nontext_mask) << ' '
       << hex64(pix_hash(nontext_mask)) << '\n';
-  emit_blob_state(out, block, original, ids);
+  emit_blob_state(out, block, original, original_boxes, original_neighbours, ids);
   emit_projection(out, block, width, height, nontext_mask, ids);
   out << "ENDCASE\n";
 }
