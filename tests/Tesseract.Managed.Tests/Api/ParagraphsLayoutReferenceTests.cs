@@ -52,7 +52,7 @@ public sealed class ParagraphsLayoutReferenceTests
         Assert.True(File.Exists(image_path), "Missing page image: " + image_path);
         var actual = new StringBuilder();
         actual.Append("HARNESS\tparagraph-layout\t1\n");
-        using var image = Pix.Read(image_path);
+        Pix image = Pix.Read(image_path);
         using var api = new TessBaseApi();
         var variables = new[] { new System.Collections.Generic.KeyValuePair<string, string>("dotproduct", "generic") };
         Assert.Equal(0, api.Init(models, "eng", OcrEngineMode.OEM_LSTM_ONLY, null, variables));
