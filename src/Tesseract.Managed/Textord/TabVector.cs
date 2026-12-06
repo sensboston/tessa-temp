@@ -217,10 +217,16 @@ internal sealed class TabVector
         endpt_ = point;
     }
 
-    // tabvector.h: TabVector::VOverlap.
-    internal int VOverlap(int y1, int y2)
+    // tabvector.h: TabVector::VOverlap(const TabVector&).
+    internal int VOverlap(TabVector other)
     {
-        return Math.Min(endpt_.y(), y1) - Math.Max(startpt_.y(), y2);
+        return Math.Min(other.endpt_.y(), endpt_.y()) - Math.Max(other.startpt_.y(), startpt_.y());
+    }
+
+    // tabvector.h: TabVector::VOverlap(int, int).
+    internal int VOverlap(int top_y, int bottom_y)
+    {
+        return Math.Min(top_y, (int)endpt_.y()) - Math.Max(bottom_y, (int)startpt_.y());
     }
 
     // tabvector.cpp: TabVector::XYFlip.
@@ -250,6 +256,54 @@ internal sealed class TabVector
     internal bool IsRightTab()
     {
         return alignment_ == TabAlignment.TA_RIGHT_ALIGNED || alignment_ == TabAlignment.TA_RIGHT_RAGGED;
+    }
+
+    // tabvector.h: TabVector::IsSeparator.
+    internal bool IsSeparator()
+    {
+        return alignment_ == TabAlignment.TA_SEPARATOR;
+    }
+
+    // tabvector.h: TabVector::IsCenterTab.
+    internal bool IsCenterTab()
+    {
+        return alignment_ == TabAlignment.TA_CENTER_JUSTIFIED;
+    }
+
+    // tabvector.h: TabVector::IsLeftOf.
+    internal bool IsLeftOf(TabVector other)
+    {
+        return sort_key_ < other.sort_key_;
+    }
+
+    // tabvector.h: TabVector::ExtendedOverlap.
+    internal int ExtendedOverlap(int top_y, int bottom_y)
+    {
+        return Math.Min(top_y, extended_ymax_) - Math.Max(bottom_y, extended_ymin_);
+    }
+
+    // tabvector.h: TabVector::ReflectInYAxis.
+    internal void ReflectInYAxis()
+    {
+        startpt_.set_x((short)-startpt_.x());
+        endpt_.set_x((short)-endpt_.x());
+        sort_key_ = -sort_key_;
+        if (alignment_ == TabAlignment.TA_LEFT_ALIGNED)
+        {
+            alignment_ = TabAlignment.TA_RIGHT_ALIGNED;
+        }
+        else if (alignment_ == TabAlignment.TA_RIGHT_ALIGNED)
+        {
+            alignment_ = TabAlignment.TA_LEFT_ALIGNED;
+        }
+        if (alignment_ == TabAlignment.TA_LEFT_RAGGED)
+        {
+            alignment_ = TabAlignment.TA_RIGHT_RAGGED;
+        }
+        else if (alignment_ == TabAlignment.TA_RIGHT_RAGGED)
+        {
+            alignment_ = TabAlignment.TA_LEFT_RAGGED;
+        }
     }
 
     // tabvector.h: TabVector::IsRagged.
