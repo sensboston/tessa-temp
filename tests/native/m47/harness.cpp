@@ -338,7 +338,7 @@ void run_case(std::ostream &out, const std::string &name, int width, int height,
 }
 
 void run_corpus_case(std::ostream &out, const std::string &name, const fs::path &path, int page_index) {
-  Image bin = pixRead(path.string().c_str());
+  Pix *bin = pixRead(path.string().c_str());
   if (bin == nullptr || pixGetDepth(bin) != 1) {
     std::cerr << "cannot read 1 bpp input " << path << '\n';
     std::exit(2);
@@ -351,13 +351,13 @@ void run_corpus_case(std::ostream &out, const std::string &name, const fs::path 
   }
   CCStruct cc;
   Textord textord(&cc);
-  BLOCK_LIST blocks;
-  BLOCK_IT block_it(&blocks);
-  block_it.add_to_end(new BLOCK("", true, 0, 0, 0, 0, static_cast<TDimension>(width),
-                                static_cast<TDimension>(height)));
-  TO_BLOCK_LIST to_blocks;
+  tesseract::BLOCK_LIST blocks;
+  tesseract::BLOCK_IT block_it(&blocks);
+  block_it.add_to_end(new tesseract::BLOCK("", true, 0, 0, 0, 0, static_cast<TDimension>(width),
+                                           static_cast<TDimension>(height)));
+  tesseract::TO_BLOCK_LIST to_blocks;
   textord.find_components(bin, &blocks, &to_blocks);
-  TO_BLOCK_IT to_block_it(&to_blocks);
+  tesseract::TO_BLOCK_IT to_block_it(&to_blocks);
   if (to_block_it.empty()) {
     std::cerr << "find_components returned no block for " << name << '\n';
     std::exit(2);
