@@ -283,6 +283,10 @@ public sealed class FpChopDifferentialTests
         C_OUTLINE_FRAG_LIST right = new C_OUTLINE_FRAG_LIST();
         bool chopped = FpChop.fixed_chop_coutline(source, ChopCoordinate(boundary),
                                                   boundary.PitchError, left, right);
+        if (boundary.Name == "left_plus_pitch_error2")
+        {
+            Assert.False(chopped, "A cut exactly one pitch error from the left edge must be rejected.");
+        }
         lines.Add("CHOP " + CaseName(shape, boundary) + " " + N(ChopCoordinate(boundary)) + " " +
                   Hex32(FBits(boundary.PitchError)) + " " + (chopped ? "1" : "0"));
         DumpFragmentPair(lines, left, right);
