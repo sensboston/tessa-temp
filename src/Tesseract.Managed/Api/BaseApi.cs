@@ -3,10 +3,12 @@
 //
 // Ported: Version, SetInputName, SetOutputName, SetVariable, SetDebugVariable, variable getters, Init (datapath form),
 // InitForAnalysePage, language accessors, config readers, PrintVariables, SetPageSegMode, GetPageSegMode, SetImage,
-// SetInputImage, input metadata accessors, SetSourceResolution, SetRectangle, GetThresholdedImage, Recognize,
+// SetInputImage, input metadata accessors, SetSourceResolution, SetRectangle, GetThresholdedImage, TesseractRect,
+// AnalyseLayout, component and box/UNLV output, GetTextDirection, GetGradient, TextLength, Recognize,
 // GetIterator, GetMutableIterator, GetLTRIterator, GetUTF8Text, GetTSVText, hOCR / ALTO / PAGE / WordStr / LSTM box
 // renderers, MeanTextConf, AllWordConfidences, Clear, End, IsValidWord, IsValidCharacter, dictionary accessors,
-// DetectParagraphs, and internal members InternalSetImage, Threshold, FindLines and ClearResults.
+// SetDictFunc, SetProbabilityInContextFunc, set_min_orientation_margin, ClearPersistentCache, ProcessPages, and
+// internal members InternalSetImage, Threshold, FindLines and ClearResults.
 //
 // Not ported, and why:
 // - ProcessPages does not support URL or stdin streaming because the managed API has no CURL or native FILE stream
@@ -14,8 +16,7 @@
 // - GetBlockTextOrientations returns rotations already present in the block list; PSM_AUTO and related AutoPageSeg
 //   orientation data are M4.17.
 // - PrintFontsTable is under #ifndef DISABLED_LEGACY_ENGINE. DetectOrientationScript, DetectOS, GetOsdText,
-//   AdaptToWordStr and ClearAdaptiveClassifier are legacy-engine-only. SetDictFunc and SetProbabilityInContextFunc
-//   are legacy callbacks. ScrollView output is omitted.
+//   AdaptToWordStr and ClearAdaptiveClassifier are legacy-engine-only. ScrollView output is omitted.
 // - Init from a memory buffer or with a FileReader is not ported. RecognizeMultiColumn (textord_auto_columns) throws
 //   NotImplementedException as the column-finding path is M4.12.
 // - The alpha-channel removal of PNG input in SetImage(Pix) is not available because Leptonica.Managed Pix has no

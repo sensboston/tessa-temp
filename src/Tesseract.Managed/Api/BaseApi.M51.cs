@@ -1,25 +1,26 @@
 // Port of the remaining non-renderer TessBaseAPI members from Tesseract 5.5.5 src/api/baseapi.cpp.
 //
-// Not ported yet, and why:
-// - ProcessPages supports filesystem images, TIFF pages and file lists. URL and stdin streaming are
-//   omitted because managed code has no CURL or native FILE stream interface.
-// - GetBlockTextOrientations can only return block rotations already present in the layout; the
-//   orientation data from AutoPageSeg is not available until M4.17.
-// - ClearPersistentCache clears unused DAWGs in every live per-engine cache; managed Dict caches are
-//   separate instead of sharing C++'s process-wide singleton (Dict/Dict.cs, architecture section 10).
-// - PrintFontsTable is under #ifndef DISABLED_LEGACY_ENGINE. DetectOrientationScript, DetectOS,
-//   GetOsdText, AdaptToWordStr and ClearAdaptiveClassifier are legacy-engine-only. SetDictFunc and
-//   SetProbabilityInContextFunc expose legacy callbacks and are not part of the managed LSTM API.
-// - ScrollView output methods are omitted.
+// Ported in this file and its M51 partials: input/language metadata, config and debug parameters, parameter printing,
+// dictionary and unichar access, TesseractRect, text direction/length, component images, box and UNLV output, page
+// processing, cache clearing and the other small public accessors.
 //
-// Methods below preserve the upstream baseapi.cpp function names.
+// Not ported, and why:
+// - ProcessPages supports filesystem images, TIFF pages and file lists. URL and stdin streaming are omitted because
+//   managed code has no CURL or native FILE stream interface.
+// - GetBlockTextOrientations returns rotations present in the current block list; PSM_AUTO orientation data from
+//   AutoPageSeg is unavailable until M4.17.
+// - PrintFontsTable is inside #ifndef DISABLED_LEGACY_ENGINE. DetectOrientationScript, DetectOS, GetOsdText,
+//   AdaptToWordStr and ClearAdaptiveClassifier are also legacy-engine-only. ScrollView output methods are omitted.
+//
+// ClearPersistentCache sweeps unused DAWGs from all live engine-local caches. Unlike upstream's shared singleton, the
+// managed Dict retains the per-engine cache model documented in architecture section 10.
+// Methods preserve upstream baseapi.cpp names where the managed API exposes the corresponding operation.
 
 using System;
 using System.Collections.Generic;
 using System.IO;
 using Leptonica;
 using Tesseract.CCMain;
-using Tesseract.CCStruct;
 using Tesseract.CCUtil;
 using Tesseract.Dict;
 using TessEngine = Tesseract.CCMain.Tesseract;
@@ -79,32 +80,20 @@ public sealed partial class TessBaseApi
     internal void ReadConfigFile(string filename)
     {
         ArgumentNullException.ThrowIfNull(filename);
-        if (tesseract_ == null)
-        {
-            return;
-        }
-        tesseract_.Params.ReadConfigFile(filename);
+        tesseract_!.Params.ReadConfigFile(filename);
     }
 
     // baseapi.cpp: TessBaseAPI::ReadDebugConfigFile.
     internal void ReadDebugConfigFile(string filename)
     {
         ArgumentNullException.ThrowIfNull(filename);
-        if (tesseract_ == null)
-        {
-            return;
-        }
-        tesseract_.Params.ReadDebugConfigFile(filename);
+        tesseract_!.Params.ReadDebugConfigFile(filename);
     }
 
     // baseapi.cpp: TessBaseAPI::PrintVariables.
     internal string PrintVariables()
     {
-        if (tesseract_ == null)
-        {
-            return string.Empty;
-        }
-        return tesseract_.Params.PrintVariables();
+        return tesseract_!.Params.PrintVariables();
     }
 
     // baseapi.cpp: TessBaseAPI::GetInputImage.
@@ -120,9 +109,9 @@ public sealed partial class TessBaseApi
     }
 
     // baseapi.cpp: TessBaseAPI::GetDatapath.
-    internal string? GetDatapath()
+    internal string GetDatapath()
     {
-        return tesseract_?.datadir;
+        return tesseract_!.datadir;
     }
 
     // baseapi.cpp: TessBaseAPI::GetSourceYResolution.
@@ -188,5 +177,45 @@ public sealed partial class TessBaseApi
     internal static void ClearPersistentCache()
     {
         DawgCache.DeleteUnusedDawgsInAllCaches();
+    }
+
+    // baseapi.cpp: TessBaseAPI::SetDictFunc.
+    internal void SetDictFunc(LetterIsOkayFunction function)
+    {
+        if (tesseract_ != null)
+        {
+            tesseract_.getDict().letter_is_okay_ = function;
+        }
+    }
+
+    // baseapi.cpp: TessBaseAPI::SetProbabilityInContextFunc.
+    internal void SetProbabilityInContextFunc(ProbabilityInContextFunction function)
+    {
+        if (tesseract_ != null)
+        {
+            tesseract_.getDict().probability_in_context_ = function;
+            for (int i = 0; i < tesseract_.sub_langs_.Count; i++)
+            {
+                tesseract_.sub_langs_[i].getDict().probability_in_context_ = function;
+            }
+        }
+    }
+
+    // baseapi.h: TessBaseAPI::tesseract.
+    internal TessEngine? tesseract()
+    {
+        return tesseract_;
+    }
+
+    // baseapi.h: TessBaseAPI::oem.
+    internal OcrEngineMode oem()
+    {
+        return last_oem_requested_;
+    }
+
+    // baseapi.cpp: TessBaseAPI::set_min_orientation_margin.
+    internal void set_min_orientation_margin(double margin)
+    {
+        tesseract_!.min_orientation_margin.SetValue(margin);
     }
 }

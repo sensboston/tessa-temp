@@ -161,6 +161,17 @@ public sealed class BaseApiTests
         Assert.False(string.IsNullOrEmpty(api.GetDatapath()));
         api.SetInputName("page.tif");
         Assert.Equal("page.tif", api.GetInputName());
+        Assert.True(api.PrintVariables().Contains("tessedit_pageseg_mode", StringComparison.Ordinal));
+        Assert.True(api.SetDebugVariable("paragraph_debug_level", "1"));
+        Assert.True(api.GetIntVariable("paragraph_debug_level", out int debugLevel));
+        Assert.Equal(1, debugLevel);
+        int characterId = api.Tess!.unicharset.unichar_to_id("A");
+        Assert.True(api.IsValidCharacter("A"));
+        Assert.Equal("A", api.GetUnichar(characterId));
+        Assert.True(api.NumDawgs() >= 0);
+        Assert.Null(api.GetDawg(api.NumDawgs()));
+        Assert.Equal(OcrEngineMode.OEM_DEFAULT, api.oem());
+        TessBaseApi.ClearPersistentCache();
 
         Pix image = WhitePix(48, 32);
         api.SetImage(image);
