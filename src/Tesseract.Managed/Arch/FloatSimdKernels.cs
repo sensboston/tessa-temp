@@ -47,14 +47,15 @@ internal static class FloatSimdKernels
     // Name of the environment variable that overrides what "auto" selects.
     internal const string OverrideVariable = "TESSERACT_MANAGED_DOTPRODUCT";
 
-    private static IReadOnlyList<Kernel>? available;
+    // Built once, thread safely (several engines may select kernels at the same time).
+    private static readonly Lazy<IReadOnlyList<Kernel>> available = new Lazy<IReadOnlyList<Kernel>>(BuildAvailable);
 
     // All kernels that run on this machine, the portable one first.
-    internal static IReadOnlyList<Kernel> AvailableKernels
+    internal static IReadOnlyList<Kernel> AvailableKernels => available.Value;
+
+    private static IReadOnlyList<Kernel> BuildAvailable()
     {
-        get
         {
-            if (available == null)
             {
                 List<Kernel> list = new List<Kernel>();
                 if (Vector128.IsHardwareAccelerated)
@@ -78,9 +79,8 @@ internal static class FloatSimdKernels
                 {
                     list.Add(new Kernel("avx512", DotProductAvx512));
                 }
-                available = list;
+                return list;
             }
-            return available;
         }
     }
 

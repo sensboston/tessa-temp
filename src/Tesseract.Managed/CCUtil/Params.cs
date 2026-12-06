@@ -1371,14 +1371,14 @@ internal sealed class LstmParams
         ParamUtils.ResetToDefaults(GlobalParams, MemberParams);
     }
 
-    // simddetect.cpp: SIMDDetect::Update() effect on the instance's dotproduct parameter.
-    // The value of the parameter selects the float and int8 kernels (see SimdDetect.Update)
-    // and is replaced by the method in use. As upstream, the selection is process wide.
-    internal void UpdateDotProduct()
+    // simddetect.cpp: SIMDDetect::Update() effect on the instance's dotproduct parameter. The value of the parameter
+    // selects the float and int8 kernels (see KernelSet.Select) and is replaced by the method in use. Unlike upstream
+    // the selection is not process wide: the returned set goes to the network that is loaded next.
+    internal Arch.KernelSet UpdateDotProduct()
     {
-        Arch.SimdDetect.dotproduct = dotproductParam.CStr();
-        Arch.SimdDetect.Update();
-        dotproductParam.SetValue(Arch.SimdDetect.dotproduct);
+        Arch.KernelSet set = Arch.KernelSet.Select(dotproductParam.CStr());
+        dotproductParam.SetValue(set.Method);
+        return set;
     }
 
     // tessedit.cpp: Tesseract::init_tesseract_lang_data (parameter & config initialization phase).

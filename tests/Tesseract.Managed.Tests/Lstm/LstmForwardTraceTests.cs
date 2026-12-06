@@ -97,7 +97,6 @@ public sealed class LstmForwardTraceTests
         var recognizer = new LSTMRecognizer();
         Assert.True(recognizer.Load(null, string.Empty, manager), "Could not load " + modelPath);
         var model = new Model { Root = recognizer.GetNetworkObject(), SampleIteration = recognizer.SampleIteration };
-        model.Root.SetRandomizer(model.Randomizer);
         model.ConvolveCount = CountConvolve(model.Root);
         return model;
     }
@@ -258,7 +257,7 @@ public sealed class LstmForwardTraceTests
             model.Randomizer.set_seed(unchecked((ulong)((long)model.SampleIteration * 0x10000001L)));
             model.Randomizer.IntRand();
             var actual = new NetworkIO();
-            net.Forward(false, input, null, new NetworkScratch(), actual);
+            net.Forward(false, input, null, new NetworkScratch { Randomizer = model.Randomizer }, actual);
             string? difference = NetworkForwardDifferentialTests.Difference(actual, expected!);
             if (difference != null)
             {
@@ -296,7 +295,7 @@ public sealed class LstmForwardTraceTests
         model.Randomizer.set_seed(unchecked((ulong)((long)model.SampleIteration * 0x10000001L)));
         model.Randomizer.IntRand();
         var actual = new NetworkIO();
-        net.Forward(false, input, null, new NetworkScratch(), actual);
+        net.Forward(false, input, null, new NetworkScratch { Randomizer = model.Randomizer }, actual);
         if (!line.Layers.TryGetValue((pass, path), out RecordedTensor? expected))
         {
             totals.Failures.Add(label + " pass " + pass + " " + path + ": no recorded tensor");

@@ -115,19 +115,19 @@ internal static class Functions
     // functions.h: FuncInplace<FFunc>.
     internal static void FuncInplaceFFunc(Span<float> inout)
     {
-        SimdDetect.LogisticVector(inout, inout);
+        FunctionsSimd.LogisticVector(inout, inout);
     }
 
     // functions.h: FuncInplace<GFunc>.
     internal static void FuncInplaceGFunc(Span<float> inout)
     {
-        SimdDetect.TanhVector(inout, inout);
+        FunctionsSimd.TanhVector(inout, inout);
     }
 
     // functions.h: FuncInplace<HFunc>.
     internal static void FuncInplaceHFunc(Span<float> inout)
     {
-        SimdDetect.TanhVector(inout, inout);
+        FunctionsSimd.TanhVector(inout, inout);
     }
 
     // functions.h: FuncMultiply.
@@ -154,7 +154,7 @@ internal static class Functions
             }
             return;
         }
-        SimdDetect.TanhVector(u, output);
+        FunctionsSimd.TanhVector(u, output);
         MultiplyVectorsInPlace(v, output);
     }
 

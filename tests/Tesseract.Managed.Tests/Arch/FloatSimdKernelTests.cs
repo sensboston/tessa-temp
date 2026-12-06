@@ -348,7 +348,7 @@ public sealed class FloatSimdKernelTests : IDisposable
         // The Convolve layers draw the padding from the randomizer: the same seed for every node.
         rand.set_seed(0x10000001UL);
         rand.IntRand();
-        net.Forward(false, input, null, new NetworkScratch(), actual);
+        net.Forward(false, input, null, new NetworkScratch { Randomizer = rand }, actual);
         layers.Add((path, Flatten(actual)));
         if (net is Plumbing plumbing)
         {
@@ -521,7 +521,6 @@ public sealed class FloatSimdKernelTests : IDisposable
             var inputs = new NetworkIO();
             Assert.True(recognizer.RecognizeLine(data, 0.0f, false, false, false, out _, inputs, new NetworkIO()));
             Network net = recognizer.GetNetworkObject();
-            net.SetRandomizer(rand);
             var genericLayers = new List<(string Path, float[] Values)>();
             string genericText = TextOf(recognizer, Walk(net, Copy(inputs), "root", genericLayers, rand));
             if (recognizers.Count == 1 && genericLayers.Count > 0 && layersCompared == 0)
@@ -644,7 +643,6 @@ public sealed class FloatSimdKernelTests : IDisposable
             run.Inputs.Add(Flatten(inputs));
             run.Finals.Add(Flatten(finals));
             Network net = recognizer.GetNetworkObject();
-            net.SetRandomizer(rand);
             var layers = new List<(string Path, float[] Values)>();
             run.Text.Add(TextOf(recognizer, Walk(net, Copy(inputs), "root", layers, rand)) + "|" + TextOf(recognizer, finals));
             run.Layers.Add(layers);
@@ -746,17 +744,27 @@ public sealed class FloatSimdKernelTests : IDisposable
                     }
                     double bestLine = double.MaxValue;
                     double bestLstm = double.MaxValue;
+                    // The forward pass of the network alone, timed with a Stopwatch around Forward.
+                    Network lstmNet = recognizer.GetNetworkObject();
+                    var lstmInputs = new NetworkIO();
+                    recognizer.RecognizeLine(data, 0.0f, false, false, false, out _, lstmInputs, new NetworkIO());
+                    var lstmScratch = new NetworkScratch { Randomizer = new TRand() };
                     for (int round = 0; round < 7; ++round)
                     {
-                        LSTM.ForwardTicks = 0;
                         var sw = Stopwatch.StartNew();
                         for (int i = 0; i < 5; ++i)
                         {
                             recognizer.RecognizeLine(data, 0.0f, false, false, false, out _, new NetworkIO(), new NetworkIO());
                         }
                         sw.Stop();
+                        var fw = Stopwatch.StartNew();
+                        for (int i = 0; i < 5; ++i)
+                        {
+                            lstmNet.Forward(false, lstmInputs, null, lstmScratch, new NetworkIO());
+                        }
+                        fw.Stop();
                         bestLine = Math.Min(bestLine, sw.Elapsed.TotalMilliseconds / 5);
-                        bestLstm = Math.Min(bestLstm, LSTM.ForwardTicks * 1000.0 / Stopwatch.Frequency / 5);
+                        bestLstm = Math.Min(bestLstm, fw.Elapsed.TotalMilliseconds / 5);
                     }
                     output.WriteLine(quality + " " + lang + " " + image + " (" + SimdDetect.dotproduct + ", int8 " + (IntSimdMatrix.intSimdMatrix?.name ?? "generic") +
                                      "): LSTM " + bestLstm.ToString("F2") + " ms, RecognizeLine " + bestLine.ToString("F2") + " ms");

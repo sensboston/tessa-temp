@@ -94,7 +94,7 @@ internal sealed class Convolve : Network
                 if (!xIndex.AddOffset(x, FD_WIDTH))
                 {
                     output.Randomize(t, outIx, yScale * ni_,
-                        randomizer_ ?? throw new InvalidOperationException("Convolve requires a network randomizer for padding."));
+                        scratch.Randomizer ?? throw new InvalidOperationException("Convolve requires the randomizer of the scratch space for padding."));
                 }
                 else
                 {
@@ -105,7 +105,7 @@ internal sealed class Convolve : Network
                         if (!yIndex.AddOffset(y, FD_HEIGHT))
                         {
                             output.Randomize(t, outIy, ni_,
-                                randomizer_ ?? throw new InvalidOperationException("Convolve requires a network randomizer for padding."));
+                                scratch.Randomizer ?? throw new InvalidOperationException("Convolve requires the randomizer of the scratch space for padding."));
                         }
                         else
                         {

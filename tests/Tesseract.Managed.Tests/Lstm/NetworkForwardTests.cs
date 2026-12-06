@@ -85,8 +85,7 @@ public sealed class NetworkForwardTests
         NetworkIO input = MakeInput();
         NetworkIO output = new NetworkIO();
         Convolve layer = new Convolve("convolve", 1, 1, 1);
-        layer.SetRandomizer(new Tesseract.CCUtil.TRand());
-        layer.Forward(false, input, null, new NetworkScratch(), output);
+        layer.Forward(false, input, null, new NetworkScratch { Randomizer = new Tesseract.CCUtil.TRand() }, output);
         Assert.Equal(9, output.NumFeatures());
         for (int t = 0; t < input.Width(); ++t)
         {
@@ -114,7 +113,7 @@ public sealed class NetworkForwardTests
         Network layer = Network.CreateFromFile(file)!;
         NetworkIO input = MakeInput();
         NetworkIO output = new NetworkIO();
-        layer.Forward(false, input, null, new NetworkScratch(), output);
+        layer.Forward(false, input, null, new NetworkScratch { Randomizer = new Tesseract.CCUtil.TRand() }, output);
         if (type == NetworkType.NT_SOFTMAX || type == NetworkType.NT_SOFTMAX_NO_CTC ||
             type == NetworkType.NT_LOGISTIC)
         {
