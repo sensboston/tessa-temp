@@ -14,10 +14,11 @@ public sealed class IntSimdKernelTests
 
     public IntSimdKernelTests(ITestOutputHelper output) => this.output = output;
 
-    // Kernels with a 16 bit intermediate need the inputs in [-127, 127].
+    // Kernels that apply the sign of the weight to the input (and AVX2 / AVX-512BW, with a 16 bit
+    // intermediate) need the inputs in [-127, 127]: negating -128 wraps.
     private static bool NeedsSymmetricInputs(IntSimdMatrix k)
     {
-        return k.name == "avx2" || k.name == "avx512bw";
+        return k.name == "avx2" || k.name == "avx512bw" || k.name == "avxvnni";
     }
 
     private static void Fill(Random rnd, sbyte[] a, int mode, bool allowMinValue)

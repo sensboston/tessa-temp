@@ -13,8 +13,9 @@
 //   in [-127, 127] (upstream clips them: FloatToInt8 and the random fill never make
 //   -128). Then a pair sum is at most 2 * 128 * 127 = 32512 < 32767, so it never
 //   saturates. The weights may use the whole range of int8.
-// - The VNNI, NEON dot product and portable kernels have no 16 bit intermediate and are
-//   exact for every int8 input.
+// - AVX-VNNI and AVX-512 also apply the sign of the weight to the input, so they too need
+//   inputs in [-127, 127] (negating -128 would wrap), but they have no 16 bit step.
+// - The NEON dot product, AdvSimd and portable kernels are exact for every int8 input.
 // - The final step is the same as the generic one: (total + bias * 127) as int, converted
 //   to float, multiplied by the float scale. The conversion rounds to nearest even in
 //   both, and there is no fused multiply-add, so the floats are bit identical.
