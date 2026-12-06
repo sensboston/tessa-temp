@@ -390,6 +390,30 @@ benchmark shows a gain for batch processing.
 Targets that wrappers cannot reach: NativeAOT, trimming, browser-wasm, linux-arm64,
 containers without native libraries.
 
+**NativeAOT and trimming.** The library sets `IsAotCompatible`, so the trim, AOT and
+single-file analyzers run on every build and give no warnings. The CLI sample can be
+published with NativeAOT (needs the MSVC C++ build tools and `vswhere.exe` on `PATH`):
+
+    dotnet publish samples/Tesseract.Managed.Cli -c Release -r win-x64 -p:PublishAot=true -f net10.0
+
+The AOT option is off by default. The only warnings left come from the ILGPU assembly that
+Leptonica.Managed depends on (IL2104, IL3053, IL3000, IL3002); the CLI keeps them as plain
+warnings for AOT publish. The AOT build allows the x86-64-v3 instruction set (AVX2, FMA; the exe then needs a CPU that has them)
+so that the float kernel is the same one the JIT picks; with the default baseline target
+the confidence values of tessdata_best differ in the 7th digit. With that setting, text and
+TSV output are byte for byte equal to the JIT build on the tested pages (tessdata_fast and
+tessdata_best, `--psm 6`).
+
+Measured on one Windows x64 machine (net10.0, wall clock of the whole process, five runs,
+tessdata_fast, `--psm 6`; the machine was not idle, so read it as a rough guide):
+
+| | JIT | NativeAOT |
+|---|---:|---:|
+| size of the publish output | 9.2 MB (with ILGPU and Leptonica.Managed dlls) | 11.7 MB (one exe) |
+| one-word image (HelloGoogle) | 1.1 s | 0.2-0.3 s |
+| one text paragraph (phototest) | 2.2-2.4 s | 0.5 s |
+| one page block (eurotext) | 2.4-2.8 s | 0.8 s |
+
 ## 11. Open questions
 
 1. Public API names: keep `TessBaseAPI`-like method names, or a more .NET-style surface

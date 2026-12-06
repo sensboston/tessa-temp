@@ -8,6 +8,20 @@
     <IsPackable>false</IsPackable>
   </PropertyGroup>
 
+  <!-- NativeAOT is a publish option, not the default build:
+       dotnet publish samples/Tesseract.Managed.Cli -c Release -r win-x64 -p:PublishAot=true -f net10.0 -->
+  <PropertyGroup Condition="'$(PublishAot)' == 'true'">
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- These come from the ILGPU assembly that Leptonica.Managed brings in, not from this repo. -->
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);IL2104;IL3053;IL3000;IL3002</WarningsNotAsErrors>
+  </PropertyGroup>
+
+  <!-- NativeAOT targets baseline x64 by default, so the code would pick the portable float kernel
+       instead of the AVX2/FMA one that the JIT picks. Allow the same instruction sets. -->
+  <PropertyGroup Condition="'$(PublishAot)' == 'true' and $(RuntimeIdentifier.EndsWith('-x64'))">
+    <IlcInstructionSet>x86-64-v3</IlcInstructionSet>
+  </PropertyGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\..\src\Tesseract.Managed\Tesseract.Managed.csproj" />
   </ItemGroup>
