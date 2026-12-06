@@ -82,7 +82,7 @@ internal sealed class CCNonTextDetect : BlobGrid
         }
         noise_density_ = ComputeNoiseDensity(debug, photo_map, good_grid);
         good_grid.Clear(); // Not needed any more.
-        Image pix = noise_density_!.ThresholdToPix(max_noise_count_);
+        Image pix = noise_density_!.ThresholdToPix(-1);
         // The pixWrite and ScrollView code in this function is debug output and is not ported.
         // Large and medium blobs are not text if they overlap with "a lot" of small blobs.
         MarkAndDeleteNonTextBlobs(blob_block.large_blobs, kMaxLargeOverlapsWithSmall, pix);
