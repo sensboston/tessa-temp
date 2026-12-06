@@ -216,7 +216,7 @@ internal sealed class CCNonTextDetect : BlobGrid
                 // The upstream ScrollView drawing is debug output and is not ported.
                 // remove_cblob clears the blob reference before it is moved to dead_blobs.
                 _ = blob.remove_cblob();
-                dead_it.AddToEnd(blob_it.Extract());
+                dead_it.AddToEnd(blob_it.Extract()!);
             }
         }
     }

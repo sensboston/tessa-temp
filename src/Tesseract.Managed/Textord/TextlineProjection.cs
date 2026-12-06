@@ -97,7 +97,7 @@ internal sealed class TextlineProjection
             if (BoxOutOfHTextline(box, null, debug) && !blob.UniquelyVertical())
             {
                 blob.ClearNeighbours();
-                small_it.AddToEnd(it.Extract());
+                small_it.AddToEnd(it.Extract()!);
             }
         }
     }
