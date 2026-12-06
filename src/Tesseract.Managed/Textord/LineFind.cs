@@ -195,6 +195,51 @@ internal static class LineFind
         return music_mask;
     }
 
+    // linefind.cpp: FindLineVectors.
+    private static void FindLineVectors(ICOORD bleft, ICOORD tright, BLOBNBOX_LIST line_bblobs,
+                                        ref int vertical_x, ref int vertical_y,
+                                        ConsList<TabVector> vectors)
+    {
+        BLOBNBOX_LIST.Iterator bbox_it = new BLOBNBOX_LIST.Iterator(line_bblobs);
+        int b_count = 0;
+        AlignedBlob blob_grid = new AlignedBlob(kLineFindGridSize, bleft, tright);
+        for (bbox_it.MarkCyclePt(); !bbox_it.CycledList(); bbox_it.Forward())
+        {
+            BLOBNBOX bblob = bbox_it.Data();
+            bblob.set_left_tab_type(TabType.TT_MAYBE_ALIGNED);
+            bblob.set_left_rule(bleft.x());
+            bblob.set_right_rule(tright.x());
+            bblob.set_left_crossing_rule(bleft.x());
+            bblob.set_right_crossing_rule(tright.x());
+            blob_grid.InsertBBox(false, true, bblob);
+            ++b_count;
+        }
+        if (b_count == 0)
+        {
+            return;
+        }
+        GridSearch<BLOBNBOX> lsearch = new GridSearch<BLOBNBOX>(blob_grid);
+        ConsList<TabVector>.Iterator vector_it = new ConsList<TabVector>.Iterator(vectors);
+        vertical_x = 0;
+        vertical_y = 1;
+        lsearch.StartFullSearch();
+        BLOBNBOX? bbox;
+        while ((bbox = lsearch.NextFullSearch()) != null)
+        {
+            if (bbox.left_tab_type() == TabType.TT_MAYBE_ALIGNED)
+            {
+                TBOX box = bbox.bounding_box();
+                AlignedBlobParams align_params = new AlignedBlobParams(vertical_x, vertical_y, box.width());
+                TabVector? vector = blob_grid.FindVerticalAlignment(align_params, bbox, ref vertical_x, ref vertical_y);
+                if (vector != null)
+                {
+                    vector.Freeze();
+                    vector_it.AddToEnd(vector);
+                }
+            }
+        }
+    }
+
     // linefind.cpp: GetLineMasks.
     private static void GetLineMasks(int resolution, Image src_pix, bool detect_music,
                                      out Image? pix_vline, out Image? pix_non_vline,

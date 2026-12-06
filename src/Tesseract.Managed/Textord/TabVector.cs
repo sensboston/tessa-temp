@@ -8,10 +8,9 @@
 //   by AlignedBlob and the tests (startpt, endpt, extended_ymin, sort_key, mean_width,
 //   intersects_other_lines, boxes).
 // Not ported yet (M4.4): the partners and constraints (TabVector_LIST, TabConstraint, top and
-// bottom constraints), percent_score_, the needs_refit_ and needs_evaluation_ flags (only Evaluate
-// and the merge code read them), Evaluate, MergeWith and the other merge functions, ExtendToBox,
-// SetYStart, SetYEnd, Rotate, the ragged copy constructor, ShallowCopy, Freeze, the XYFlip and
-// ReflectInYAxis helpers, Delete, Print, Debug and Display.
+// bottom constraints), percent_score_, needs_evaluation_, Evaluate, MergeWith and the other merge
+// functions, the ragged copy constructor, Delete, Print, Debug and Display. ExtendToBox, SetYStart,
+// SetYEnd, Rotate, ShallowCopy, Freeze, XYFlip and ReflectInYAxis are ported.
 //
 // Notes on fidelity:
 // - BLOBNBOX_CLIST is ConsList<BLOBNBOX>; boxes_ is that list.
