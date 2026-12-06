@@ -87,7 +87,7 @@ internal static class LineFinder
                 if (!set && run_start >= 0)
                 {
                     int run_length = b - run_start;
-                    if (run_length >= min_length && run_length <= max_thin + min_length)
+                    if (run_length >= min_length)
                     {
                         if (line_start < 0)
                         {
