@@ -428,13 +428,11 @@ void section_working(Lines &lines, const std::vector<TBOX> &boxes, int w, int h)
   for (wit.mark_cycle_pt(); !wit.cycled_list(); wit.forward()) {
     sets.push_back(wit.data());
   }
-  ColPartition_LIST extra;
-  fill_parts(boxes, 40, 60, &extra);
-  ColPartition_IT eit(&extra);
-  size_t k = 0;
-  for (eit.mark_cycle_pt(); !eit.cycled_list(); eit.forward(), ++k) {
-    if (!sets.empty()) {
-      sets[k % sets.size()]->AddPartition(eit.data());
+  // AddPartition takes ownership of the partition, so each one is made here and not kept in a
+  // second list (that would free it twice).
+  if (!sets.empty()) {
+    for (size_t i = 40, k = 0; i < 60 && i < boxes.size(); ++i, ++k) {
+      sets[k % sets.size()]->AddPartition(make_part(boxes[i]));
     }
   }
   wit.move_to_first();

@@ -406,15 +406,14 @@ public sealed class ColPartitionDifferentialTests
         {
             sets.Add(wit.Data());
         }
-        ColPartition_LIST extra = new ColPartition_LIST();
-        FillParts(boxes, 40, 60, extra);
-        ColPartition_IT eit = new ColPartition_IT(extra);
-        int k = 0;
-        for (eit.MarkCyclePt(); !eit.CycledList(); eit.Forward(), k++)
+        // AddPartition takes ownership of the partition, so each one is made here and not kept in a
+        // second list (the native harness would free it twice).
+        if (sets.Count > 0)
         {
-            if (sets.Count > 0)
+            int k = 0;
+            for (int i = 40; i < 60 && i < boxes.Count; i++, k++)
             {
-                sets[k % sets.Count].AddPartition(eit.Data());
+                sets[k % sets.Count].AddPartition(MakePart(boxes[i]));
             }
         }
         wit.MoveToFirst();
