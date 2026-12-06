@@ -155,10 +155,7 @@ internal static class Functions
             return;
         }
         SimdDetect.TanhVector(u, output);
-        for (int i = 0; i < output.Length; ++i)
-        {
-            output[i] *= v[i];
-        }
+        MultiplyVectorsInPlace(v, output);
     }
 
     // functions.h: SoftmaxInPlace.
@@ -204,6 +201,12 @@ internal static class Functions
     // functions.h: MultiplyVectorsInPlace.
     internal static void MultiplyVectorsInPlace(ReadOnlySpan<float> src, Span<float> inout)
     {
+        FunctionsSimd.MultiplyVectorsInPlace(src, inout);
+    }
+
+    // The scalar reference of MultiplyVectorsInPlace (the vector version is bit-equal).
+    internal static void MultiplyVectorsInPlaceScalar(ReadOnlySpan<float> src, Span<float> inout)
+    {
         Debug.Assert(src.Length == inout.Length);
         for (int i = 0; i < inout.Length; ++i)
         {
@@ -213,6 +216,12 @@ internal static class Functions
 
     // functions.h: MultiplyAccumulate.
     internal static void MultiplyAccumulate(ReadOnlySpan<float> u, ReadOnlySpan<float> v, Span<float> output)
+    {
+        FunctionsSimd.MultiplyAccumulate(u, v, output);
+    }
+
+    // The scalar reference of MultiplyAccumulate (the vector version is bit-equal).
+    internal static void MultiplyAccumulateScalar(ReadOnlySpan<float> u, ReadOnlySpan<float> v, Span<float> output)
     {
         Debug.Assert(u.Length == v.Length);
         Debug.Assert(v.Length == output.Length);
@@ -230,6 +239,12 @@ internal static class Functions
 
     // functions.h: ClipVector.
     internal static void ClipVector(Span<float> vec, float lower, float upper)
+    {
+        FunctionsSimd.ClipVector(vec, lower, upper);
+    }
+
+    // The scalar reference of ClipVector (the vector version is bit-equal).
+    internal static void ClipVectorScalar(Span<float> vec, float lower, float upper)
     {
         for (int i = 0; i < vec.Length; ++i)
         {

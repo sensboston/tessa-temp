@@ -188,7 +188,7 @@ public sealed class TordMainTests
 
     [Theory]
     [InlineData(5, "")]
-    [InlineData(6, "fixed_pitch_words")]
+    [InlineData(6, "")]
     [InlineData(7, "")]
     [InlineData(8, "")]
     [InlineData(10, "")]
@@ -200,8 +200,8 @@ public sealed class TordMainTests
         BLOCK_LIST blocks = new BLOCK_LIST();
         if (stage.Length == 0)
         {
-            // PSM 5, 7, 8, 10 and 13 reach the end (PSM 8, 10 and 13 make a single word; PSM 5 and 7 take the
-            // proportional path of make_words).
+            // PSM 5, 6, 7, 8, 10 and 13 reach the end (PSM 8, 10 and 13 make a single word; PSM 5 and 7 take
+            // the proportional path of make_words, while PSM 6 exercises fixed-pitch chopping).
             tess.SegmentPage(null, blocks, null, null);
         }
         else
@@ -265,7 +265,7 @@ public sealed class TordMainTests
         TesseractEngine tess = MakeEngine(page, "6");
         tess.set_right_to_left(true);
         BLOCK_LIST blocks = new BLOCK_LIST();
-        Assert.Throws<NotImplementedException>(() => tess.SegmentPage(null, blocks, null, null));
+        tess.SegmentPage(null, blocks, null, null);
         Assert.True(blocks.First()!.right_to_left());
     }
 
@@ -316,11 +316,10 @@ public sealed class TordMainTests
             NotImplementedException ex = Assert.Throws<NotImplementedException>(
                 () => tess.SegmentPage(System.IO.Path.Combine(dir, "page.tif"), new BLOCK_LIST(), null, null));
             Assert.StartsWith("read_unlv_file", ex.Message);
-            // No zone file next to the image: the page is segmented as usual.
+            // No zone file next to the image: the page is segmented as usual. The fixed-pitch
+            // path now runs through the ported word chops instead of stopping at fixed_pitch_words.
             BLOCK_LIST blocks = new BLOCK_LIST();
-            ex = Assert.Throws<NotImplementedException>(
-                () => tess.SegmentPage(System.IO.Path.Combine(dir, "other.tif"), blocks, null, null));
-            Assert.StartsWith("fixed_pitch_words", ex.Message);
+            tess.SegmentPage(System.IO.Path.Combine(dir, "other.tif"), blocks, null, null);
         }
         finally
         {

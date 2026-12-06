@@ -1,9 +1,25 @@
 // Port of Tesseract 5.5.5 src/arch/intsimdmatrix.h and src/arch/intsimdmatrix.cpp.
-// Only the generic path is ported. Init, the shaped weights and the SIMD
-// variants (AVX2, SSE, NEON, RVV) are not ported. They are M6. For the
-// generic path intSimdMatrix is null.
+// The shaped weight layout and the kernels follow the design of
+// intsimdmatrixavx2.cpp, intsimdmatrixneon.cpp and intsimdmatrixsse.cpp (groups
+// of 4 inputs, outputs in registers, bias after the weights of a register set),
+// but they are written with System.Runtime.Intrinsics, see IntSimdKernels.cs.
+//
+// Differences from upstream:
+// - The kernels need no padding of the input and of the output vectors: the
+//   tail of the inputs and the partial last register set are handled inside the
+//   kernel. So num_outputs_per_register and num_inputs_per_register are 1 and
+//   RoundInputs and RoundOutputs are the identity. The layout parameters are in
+//   shape_lanes and shape_registers.
+// - There is one kernel per instruction set, picked by name (Name).
+// - The SSE and RVV variants are not ported: the portable Vector128 kernel
+//   takes the place of SSE.
+// For the generic path intSimdMatrix is null.
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
+using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.Arm;
+using System.Runtime.Intrinsics.X86;
 
 namespace Tesseract.Arch;
 
@@ -28,8 +44,30 @@ internal sealed class IntSimdMatrix
     // intsimdmatrix.h: num_inputs_per_group_.
     internal int num_inputs_per_group;
 
-    // intsimdmatrix.h: intSimdMatrix.
+    // Name of the kernel, for diagnostics and for the override by name.
+    internal string name = "generic";
+
+    // Number of 32 bit outputs in one hardware register. The shaped weights are
+    // padded to a multiple of this. 0 for a matrix without a layout.
+    internal int shape_lanes;
+
+    // Number of registers that make a block of outputs (the rest is done one register at a time).
+    internal int shape_registers = 4;
+
+    // Name of the environment variable that overrides the default selection.
+    internal const string OverrideVariable = "TESSERACT_MANAGED_INTSIMD";
+
+    // intsimdmatrix.h: intSimdMatrix. Null means the generic path. By default the best
+    // kernel of this machine, or the one named in the environment variable
+    // TESSERACT_MANAGED_INTSIMD ("generic" or a kernel name).
     internal static IntSimdMatrix? intSimdMatrix;
+
+    private static IReadOnlyList<IntSimdMatrix>? available;
+
+    static IntSimdMatrix()
+    {
+        intSimdMatrix = SelectBest();
+    }
 
     // intsimdmatrix.h: IntSimdMatrix.
     internal IntSimdMatrix(MatrixDotVectorFunction? func, int numOutputsPerRegister, int maxOutputRegisters, int numInputsPerRegister, int numInputsPerGroup)
@@ -39,6 +77,148 @@ internal sealed class IntSimdMatrix
         max_output_registers = maxOutputRegisters;
         num_inputs_per_register = numInputsPerRegister;
         num_inputs_per_group = numInputsPerGroup;
+    }
+
+    private static IntSimdMatrix MakeKernel(string name, int lanes, MatrixDotVectorFunction func)
+    {
+        IntSimdMatrix m = new IntSimdMatrix(func, 1, 4, 1, 4);
+        m.name = name;
+        m.shape_lanes = lanes;
+        m.shape_registers = 4;
+        return m;
+    }
+
+    // All kernels that run on this machine, the portable one first, the best one last.
+    internal static IReadOnlyList<IntSimdMatrix> AvailableKernels
+    {
+        get
+        {
+            if (available == null)
+            {
+                List<IntSimdMatrix> list = new List<IntSimdMatrix>();
+                list.Add(MakeKernel("portable", PortableKernel.LanesCount, IntSimdKernels.Run<PortableKernel>));
+                if (AdvSimd.Arm64.IsSupported)
+                {
+                    list.Add(MakeKernel("advsimd", AdvSimdKernel.LanesCount, IntSimdKernels.Run<AdvSimdKernel>));
+                }
+                if (Dp.IsSupported && AdvSimd.IsSupported)
+                {
+                    list.Add(MakeKernel("dotprod", DotProdKernel.LanesCount, IntSimdKernels.Run<DotProdKernel>));
+                }
+                if (Avx2.IsSupported)
+                {
+                    list.Add(MakeKernel("avx2", Avx2Kernel.LanesCount, IntSimdKernels.Run<Avx2Kernel>));
+                }
+                if (Vector512.IsHardwareAccelerated && Avx512BW.IsSupported)
+                {
+                    list.Add(MakeKernel("avx512bw", Avx512Kernel.LanesCount, IntSimdKernels.Run<Avx512Kernel>));
+                }
+#if NET10_0_OR_GREATER
+                // AvxVnni is a preview API on .NET 8, so the kernel is built for .NET 10 only.
+                if (AvxVnni.IsSupported && Avx2.IsSupported)
+                {
+                    list.Add(MakeKernel("avxvnni", AvxVnniKernel.LanesCount, IntSimdKernels.Run<AvxVnniKernel>));
+                }
+#endif
+                available = list;
+            }
+            return available;
+        }
+    }
+
+    // Finds an available kernel by name; null for "generic" and for unknown or unavailable names.
+    internal static IntSimdMatrix? FindKernel(string kernelName)
+    {
+        foreach (IntSimdMatrix m in AvailableKernels)
+        {
+            if (m.name == kernelName)
+            {
+                return m;
+            }
+        }
+        return null;
+    }
+
+    // Picks the kernel for this machine. Order of preference: AVX-VNNI (.NET 10),
+    // AVX2 on x64 (AVX512BW alone is never the default: AVX2 is as fast and does not
+    // risk a lower clock), the ARM64 dot product, AdvSimd, then the portable Vector128 kernel.
+    internal static IntSimdMatrix? SelectBest()
+    {
+        string? requested = Environment.GetEnvironmentVariable(OverrideVariable);
+        if (!string.IsNullOrEmpty(requested))
+        {
+            if (requested == "generic")
+            {
+                return null;
+            }
+            IntSimdMatrix? forced = FindKernel(requested);
+            if (forced != null)
+            {
+                return forced;
+            }
+        }
+        string[] order = { "avxvnni", "avx2", "dotprod", "advsimd" };
+        foreach (string n in order)
+        {
+            IntSimdMatrix? m = FindKernel(n);
+            if (m != null)
+            {
+                return m;
+            }
+        }
+        return FindKernel("portable");
+    }
+
+    // intsimdmatrix.cpp: IntSimdMatrix::Init. Computes a reshaped copy of the weight matrix w
+    // (dim1 rows of dim2 values, the last one is the bias). Layout: the outputs are padded to
+    // a multiple of shape_lanes and cut into sets, first sets of shape_registers * shape_lanes
+    // outputs, then sets of shape_lanes outputs. A set holds, for each group of 4 inputs, 4
+    // weights of every output of the set, then the biases of the set. Missing values are 0.
+    internal sbyte[] Init(ReadOnlySpan<sbyte> w, int dim1, int dim2)
+    {
+        int numOut = dim1;
+        int numIn = dim2 - 1;
+        int groups = (numIn + 3) / 4;
+        int paddedOut = Roundup(numOut, shape_lanes);
+        sbyte[] shaped = new sbyte[paddedOut * (4 * groups + 1)];
+        int shapedIndex = 0;
+        int output = 0;
+        while (output < paddedOut)
+        {
+            int setSize = shape_lanes * shape_registers;
+            if (output + setSize > paddedOut)
+            {
+                setSize = shape_lanes;
+            }
+            for (int g = 0; g < groups; ++g)
+            {
+                for (int j = 0; j < setSize; ++j)
+                {
+                    for (int i = 0; i < 4; ++i)
+                    {
+                        int input = g * 4 + i;
+                        sbyte weight = 0;
+                        if (output + j < numOut && input < numIn)
+                        {
+                            weight = w[(output + j) * dim2 + input];
+                        }
+                        shaped[shapedIndex++] = weight;
+                    }
+                }
+            }
+            for (int j = 0; j < setSize; ++j)
+            {
+                sbyte weight = 0;
+                if (output + j < numOut)
+                {
+                    weight = w[(output + j) * dim2 + numIn];
+                }
+                shaped[shapedIndex++] = weight;
+            }
+            output += setSize;
+        }
+        Debug.Assert(shapedIndex == shaped.Length);
+        return shaped;
     }
 
     // intsimdmatrix.h: RoundInputs.

@@ -5,18 +5,19 @@
 //
 // The native harness runs the real TextordPage (find_components, make_rows or make_single_row, the
 // baselines, the real compute_fixed_pitch) on every page and writes the state of the TO_BLOCKs at
-// that point to states/<name>.txt: every TO_ROW with its blobs and outlines and its repeated char
-// words. This test rebuilds identical TO_ROWs from the state (the hash of every blob is checked), so
-// it does not depend on the ports of makerow, baselinedetect and topitch, and then repeats every
-// scenario of the harness on the port: the words made by to_spacing and make_real_words under many
-// parameter sets, and direct calls of the functions. Every scenario must write the identical lines
+// that point to states/<name>.txt: every TO_ROW with its blobs and outlines, repeated char words and
+// fixed-pitch character-cell boundaries. This test rebuilds identical TO_ROWs from the state (the
+// hash of every blob is checked), so it does not depend on the ports of makerow, baselinedetect and
+// topitch. It then repeats every harness scenario on the port, comparing words made by to_spacing and
+// make_real_words under many parameter sets, along with direct function calls. Every scenario must
+// write the identical lines
 // (sections "S name count hash" with the lines; a long section is shortened to its first 12 and last
 // 4 lines, the hash covers all of them). The scenario code is mirrored from the harness: keep both
 // files in step.
 //
-// The calls that the port does not have yet are not made: compute_fixed_pitch (the state already
-// has its result) and fixed_pitch_words (a block with a row that the real make_real_words gives to
-// it is written as "BKSKIP" by the harness and is skipped here).
+// compute_fixed_pitch remains upstream-only: the state already has its result, including the
+// character-cell boundaries. The managed replay runs fixed_pitch_words on the port and compares the
+// completed BLOCK rows and words against upstream.
 //
 // TESS_TOSPACE_EXPECTED names the harness output, TESS_TOSPACE_REFERENCE the directory with the
 // states. In CI a missing reference is a failure; locally the test is skipped.
@@ -38,6 +39,7 @@ using C_BLOB_IT = Tesseract.CCUtil.IntrusiveForwardList<Tesseract.CCStruct.C_BLO
 using C_BLOB_LIST = Tesseract.CCUtil.IntrusiveForwardList<Tesseract.CCStruct.C_BLOB>;
 using C_OUTLINE_IT = Tesseract.CCUtil.IntrusiveForwardList<Tesseract.CCStruct.C_OUTLINE>.Iterator;
 using CCStructBase = Tesseract.CCStruct.CCStruct;
+using ICOORDELT_IT = Tesseract.CCUtil.IntrusiveForwardList<Tesseract.CCStruct.ICOORDELT>.Iterator;
 using ROW_IT = Tesseract.CCUtil.IntrusiveForwardList<Tesseract.CCStruct.ROW>.Iterator;
 using TextordClass = Tesseract.Textord.Textord;
 using TO_BLOCK_IT = Tesseract.CCUtil.IntrusiveForwardList<Tesseract.CCStruct.TO_BLOCK>.Iterator;
@@ -319,6 +321,7 @@ public sealed class TospaceDifferentialTests
         internal int SpaceThreshold;
         internal float KernSize;
         internal float SpaceSize;
+        internal readonly List<(short X, short Y)> CharCells = new List<(short, short)>();
         internal int Segments;
         internal int[] Xcoords = Array.Empty<int>();
         internal QUAD_COEFFS[] Quads = Array.Empty<QUAD_COEFFS>();
@@ -474,6 +477,7 @@ public sealed class TospaceDifferentialTests
             };
             int reps = PI(t[21]);
             int blobs = PI(t[22]);
+            int charCells = PI(t[23]);
             string[] sp = Next("SP");
             r.Segments = PI(sp[1]);
             if (r.Segments > 0)
@@ -490,6 +494,11 @@ public sealed class TospaceDifferentialTests
                     r.Quads[i] = new QUAD_COEFFS(PD(sp[at]), PF(sp[at + 1]), PF(sp[at + 2]));
                     at += 3;
                 }
+            }
+            for (int i = 0; i < charCells; ++i)
+            {
+                string[] cell = Next("CC");
+                r.CharCells.Add(((short)PI(cell[1]), (short)PI(cell[2])));
             }
             for (int i = 0; i < reps; ++i)
             {
@@ -643,6 +652,11 @@ public sealed class TospaceDifferentialTests
         {
             r.baseline.xcoords = (int[])s.Xcoords.Clone();
             r.baseline.quadratics = (QUAD_COEFFS[])s.Quads.Clone();
+        }
+        ICOORDELT_IT cellIt = new ICOORDELT_IT(r.char_cells);
+        foreach ((short x, short y) in s.CharCells)
+        {
+            cellIt.AddToEnd(new ICOORDELT(x, y));
         }
         WERD_IT wit = new WERD_IT(r.rep_words);
         foreach (SWerd w in s.Reps)
@@ -841,6 +855,8 @@ public sealed class TospaceDifferentialTests
     private static readonly Scenario[] WordScenarios =
     {
         new Scenario("base"),
+        new Scenario("fpchop0", ("textord_fp_chop_error", "0", "2")),
+        new Scenario("fpchop5", ("textord_fp_chop_error", "5", "2")),
         new Scenario("force", ("textord_force_make_prop_words", "1", "0")),
         new Scenario("chop", ("textord_chopper_test", "1", "0")),
         new Scenario("oldto",
@@ -960,40 +976,11 @@ public sealed class TospaceDifferentialTests
                N(r.blob_list().Length()) + " " + N(r.rep_words.Length());
     }
 
-    // Does the real make_real_words give a row of the block to fixed_pitch_words?
-    private static bool BlockHasFixedRow(Engine e, TO_BLOCK tb)
-    {
-        Wordseg ws = e.Tx.wordseg;
-        if (ws.textord_chopper_test.Value || ws.textord_force_make_prop_words.Value)
-        {
-            return false;
-        }
-        POLY_BLOCK? pb = tb.block!.pdblk.poly_block();
-        if (pb != null && !pb.IsText())
-        {
-            return false;
-        }
-        foreach (TO_ROW r in RowsOf(tb))
-        {
-            if (!r.blob_list().Empty() &&
-                (r.pitch_decision == PITCH_TYPE.PITCH_DEF_FIXED || r.pitch_decision == PITCH_TYPE.PITCH_CORR_FIXED))
-            {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private static void ResultLines(List<string> l, List<TO_BLOCK> tbs, List<bool> skipped)
+    private static void ResultLines(List<string> l, List<TO_BLOCK> tbs)
     {
         for (int i = 0; i < tbs.Count; ++i)
         {
             TO_BLOCK tb = tbs[i];
-            if (skipped[i])
-            {
-                l.Add("BKSKIP " + N(i));
-                continue;
-            }
             l.Add("BK " + N(i));
             foreach (TO_ROW r in RowsOf(tb))
             {
@@ -1112,24 +1099,16 @@ public sealed class TospaceDifferentialTests
         {
             MutateReps(tbs, s.RepMode);
         }
-        List<bool> skipped = new List<bool>();
-        foreach (TO_BLOCK tb in tbs)
-        {
-            skipped.Add(BlockHasFixedRow(e, tb));
-        }
         string prefix = s.Name + ".";
         Observe(output, prefix, e, tbs, ref g);
         // make_words after the unported compute_fixed_pitch: to_spacing and make_real_words.
         e.Tx.to_spacing(blocks);
         for (int i = 0; i < tbs.Count; ++i)
         {
-            if (!skipped[i])
-            {
-                e.Tx.wordseg.make_real_words(e.Tx, tbs[i]);
-            }
+            e.Tx.wordseg.make_real_words(e.Tx, tbs[i]);
         }
         List<string> l = new List<string>();
-        ResultLines(l, tbs, skipped);
+        ResultLines(l, tbs);
         Emit(output, prefix + "words", l);
     }
 

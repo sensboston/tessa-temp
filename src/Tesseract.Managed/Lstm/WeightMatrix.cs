@@ -21,9 +21,10 @@
 //   debugging only.
 // - The deserialization of the old (non FAST_FLOAT) float format: upstream
 //   rejects it under FAST_FLOAT, and so does this port.
-// - IntSimdMatrix::Init and shaped_w_: the SIMD layouts are M6. The port always
-//   runs the generic path (IntSimdMatrix.intSimdMatrix is null), as the
-//   reference does with dotproduct=generic.
+// - IntSimdMatrix::Init and shaped_w_ follow upstream, with the kernels of
+//   Arch/IntSimdKernels.cs. The kernel that shaped the weights is remembered, so
+//   a later change of the global selection cannot mix layouts. With
+//   IntSimdMatrix.intSimdMatrix null the generic path runs. Both give the same bits.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -92,6 +93,11 @@ internal sealed class WeightMatrix
 
     // weightmatrix.h: scales_.
     private readonly List<float> scales = new List<float>();
+
+    // weightmatrix.h: shaped_w_ and the kernel it was made for (null: generic path).
+    private sbyte[]? shapedW;
+
+    private IntSimdMatrix? shapedFor;
 
     // weightmatrix.h: WeightMatrix().
     internal WeightMatrix()
@@ -267,9 +273,14 @@ internal sealed class WeightMatrix
                 }
                 scales.Add((float)(val / INT8_MAX));
             }
-            // IntSimdMatrix::intSimdMatrix->Init (shaped_w_, rounded scales) is not
-            // ported (M6): the generic path has no intSimdMatrix.
-            Debug.Assert(IntSimdMatrix.intSimdMatrix == null);
+            // IntSimdMatrix::intSimdMatrix->Init (shaped_w_). The scales are not padded:
+            // the kernels read only the valid ones.
+            shapedW = null;
+            shapedFor = IntSimdMatrix.intSimdMatrix;
+            if (shapedFor != null)
+            {
+                shapedW = shapedFor.Init(wi.Data, wi.Dim1, wi.Dim2);
+            }
         }
         else
         {
@@ -350,8 +361,11 @@ internal sealed class WeightMatrix
     internal void MatrixDotVector(ReadOnlySpan<sbyte> u, Span<float> v)
     {
         Debug.Assert(intMode);
-        // The SIMD branch (intSimdMatrix->matrixDotVectorFunction with shaped_w_) is not
-        // ported (M6); intSimdMatrix is null.
+        if (shapedFor != null && shapedW != null)
+        {
+            shapedFor.matrixDotVectorFunction!(wi.Dim1, wi.Dim2, shapedW, CollectionsMarshal.AsSpan(scales), u.Slice(0, wi.Dim2 - 1), v.Slice(0, wi.Dim1));
+            return;
+        }
         IntSimdMatrix.MatrixDotVector(wi.Data, CollectionsMarshal.AsSpan(scales), u.Slice(0, wi.Dim2 - 1), v.Slice(0, wi.Dim1));
     }
 

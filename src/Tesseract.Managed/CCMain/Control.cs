@@ -10,11 +10,11 @@
 //   blamer_pass, script_pos_pass, output_pass), ReassignDiacritics, the adaptive classifier calls, the
 //   classification and seam budgets, classify_word_pass2, match_word_pass_n and the legacy fallback of
 //   classify_word_pass1. The functions that only these passes call (docqual.cpp, fixspace.cpp,
-//   superscript.cpp, reject.cpp, output.cpp) are not compiled in the LSTM build either.
+//   superscript.cpp, reject.cpp) are not compiled in the LSTM build either. output.cpp is compiled, but
+//   output_pass and write_results are not reached from the LSTM build (see CCMain/Output.cs).
 // - recog_pseudo_word, recog_interactive (the interactive editor of pgedit.cpp), check_debug_pt,
 //   acceptable_word_string and check_abbreviation: only the interactive and legacy code calls them.
-// - font_style_pass (ccmain/fontstyle.cpp) runs when lstm_font_attributes is true: it throws
-//   NotImplementedException (not in a milestone before M5; the parameter is false by default).
+// - font_style_pass (ccmain/fontstyle.cpp) runs when lstm_font_attributes is true (CCMain/FontStyle.cs).
 // - Debug printing: the classify_debug_level and multilang_debug_level messages, tessedit_dump_choices
 //   and the timing message are kept as TessLog output; the blamer debug is not ported.
 //
@@ -325,7 +325,7 @@ internal sealed partial class Tesseract
         // for them from the image.
         if (lstm_font_attributes && AnyLSTMLang())
         {
-            throw new NotImplementedException("font_style_pass (ccmain/fontstyle.cpp): not in the milestones before M5");
+            font_style_pass(page_res);
         }
 
         // Write results pass.

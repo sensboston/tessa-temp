@@ -1,7 +1,7 @@
 // Port of Tesseract 5.5.5 src/arch/dotproduct.cpp and src/arch/dotproduct.h.
 // DotProductGeneric is in src/arch/simddetect.cpp. Its loop is the same as
 // DotProductNative in dotproduct.cpp. The SIMD variants (AVX, AVX512, FMA,
-// SSE, NEON) are not ported. They are M6.
+// SSE, NEON) are in FloatSimdKernels.cs (M6.2).
 using System;
 using System.Diagnostics;
 

@@ -256,7 +256,7 @@ public sealed partial class TessBaseApi : IDisposable
             {
                 return -1;
             }
-            // tesseract.cpp calls SIMDDetect::Update() after Init; this build has the generic dot product only.
+            // tesseract.cpp calls SIMDDetect::Update() after Init.
             tesseract_.Params.UpdateDotProduct();
         }
 
