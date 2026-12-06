@@ -137,7 +137,7 @@ static void DumpAllComponents(std::ostream &out, const std::string &run, TessBas
   Boxa *boxes = api.GetRegions(&images);
   DumpComponents(out, run, "regions", boxes, images, nullptr, nullptr);
   images = nullptr; blocks = nullptr; paras = nullptr;
-  Boxa *boxes = api.GetTextlines(false, 0, &images, &blocks, &paras);
+  boxes = api.GetTextlines(false, 0, &images, &blocks, &paras);
   DumpComponents(out, run, "lines", boxes, images, blocks, paras);
   delete[] blocks; delete[] paras;
   images = nullptr; blocks = nullptr;
