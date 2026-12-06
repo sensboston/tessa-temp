@@ -137,4 +137,41 @@ internal static class LineFind
         }
         return rect_pix.CountPixels(null);
     }
+
+    // linefind.cpp: FilterFalsePositives.
+    private static int FilterFalsePositives(int resolution, Image nonline_pix, Image intersection_pix, Image line_pix)
+    {
+        int min_thick_length = (int)(resolution * kThickLengthMultiple);
+        Boxa boxa = line_pix.Pix!.ConnComp(out Pixa pixa, 8);
+        int nboxes = boxa.Count;
+        int remaining_boxes = nboxes;
+        for (int i = 0; i < nboxes; ++i)
+        {
+            Box box = boxa.GetBox(i, L.L_CLONE);
+            int box_width = box.Width;
+            int box_height = box.Height;
+            Pix comp_pix = pixa.GetPix(i, L.L_CLONE);
+            int max_width = MaxStrokeWidth(new Image(comp_pix));
+            bool bad_line = false;
+            if (box_width >= kMinThickLineWidth && box_height >= kMinThickLineWidth &&
+                box_width < min_thick_length && box_height < min_thick_length && max_width > kMinThickLineWidth)
+            {
+                bad_line = true;
+            }
+            if (!bad_line && NumTouchingIntersections(box, intersection_pix) < 2)
+            {
+                int nonline_count = CountPixelsAdjacentToLine(max_width, box, nonline_pix);
+                if (nonline_count > box_height * box_width * kMaxNonLineDensity)
+                {
+                    bad_line = true;
+                }
+            }
+            if (bad_line)
+            {
+                line_pix.Pix!.ClearInRect(box);
+                --remaining_boxes;
+            }
+        }
+        return remaining_boxes;
+    }
 }
