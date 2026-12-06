@@ -24,6 +24,17 @@ public sealed class ImageFindPixelTests
     }
 
     [Fact]
+    public void CountPixelsInRotatedBoxCountsTheClippedImageRegion()
+    {
+        Pix pix = Pix.Create(10, 10, 1);
+        pix.SetInRect(Box.Create(2, 5, 3, 2));
+        TBOX image_box = new TBOX(0, 0, 10, 10);
+        TBOX box = new TBOX(2, 3, 5, 5);
+        Assert.Equal(6, ImageFind.CountPixelsInRotatedBox(box, image_box, new FCOORD(1.0f, 0.0f),
+                                                         new Image(pix)));
+    }
+
+    [Fact]
     public void BoundsWithinRectReturnsForegroundBounds()
     {
         Pix pix = Pix.Create(10, 10, 1);

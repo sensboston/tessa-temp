@@ -8,9 +8,9 @@
 //   by AlignedBlob and the tests (startpt, endpt, extended_ymin, sort_key, mean_width,
 //   intersects_other_lines, boxes).
 // Not ported yet (M4.4): the partners and constraints (TabVector_LIST, TabConstraint, top and
-// bottom constraints), percent_score_, needs_evaluation_, Evaluate, MergeWith and the other merge
-// functions, the ragged copy constructor, Delete, Print, Debug and Display. ExtendToBox, SetYStart,
-// SetYEnd, Rotate, ShallowCopy, Freeze, XYFlip and ReflectInYAxis are ported.
+// bottom constraints), percent_score_, needs_evaluation_, Evaluate, partner merge functions, the
+// ragged copy constructor, Delete, Print, Debug and Display. ExtendToBox, SetYStart, SetYEnd,
+// Rotate, ShallowCopy, Freeze, XYFlip and ReflectInYAxis are ported.
 //
 // Notes on fidelity:
 // - BLOBNBOX_CLIST is ConsList<BLOBNBOX>; boxes_ is that list.
@@ -65,7 +65,7 @@ internal sealed class TabVector
     }
 
     // tabvector.h: TabVector::TabVector.
-    private TabVector()
+    internal TabVector()
     {
     }
 
@@ -224,6 +224,24 @@ internal sealed class TabVector
         }
         Fit(vertical, true);
         other.boxes_.ShallowClear();
+    }
+
+    // tabvector.h: TabVector::set_startpt.
+    internal void set_startpt(ICOORD point)
+    {
+        startpt_ = point;
+    }
+
+    // tabvector.h: TabVector::set_endpt.
+    internal void set_endpt(ICOORD point)
+    {
+        endpt_ = point;
+    }
+
+    // tabvector.h: TabVector::VOverlap.
+    internal int VOverlap(int top_y, int bottom_y)
+    {
+        return Math.Min(top_y, endpt_.y()) - Math.Max(bottom_y, startpt_.y());
     }
 
     // tabvector.cpp: TabVector::SetYStart.

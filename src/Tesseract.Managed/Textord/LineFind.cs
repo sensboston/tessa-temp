@@ -105,7 +105,7 @@ internal static class LineFinder
         {
             return 0;
         }
-        Pix? rect_pix = intersection_pix.Pix.ClipRectangle(line_box, out _);
+        Pix? rect_pix = intersection_pix.Pix!.ClipRectangle(line_box, out _);
         if (rect_pix == null)
         {
             return 0;
@@ -160,7 +160,7 @@ internal static class LineFinder
             {
                 if (music_mask == null)
                 {
-                    music_mask = new Image(Pix.Create(pix_vline.Pix.Width, pix_vline.Pix.Height, 1));
+                    music_mask = new Image(Pix.Create(pix_vline.Pix!.Width, pix_vline.Pix!.Height, 1));
                 }
                 music_mask.Pix!.SetInRect(box);
             }
@@ -174,13 +174,13 @@ internal static class LineFinder
             for (int i = 0; i < nboxes; ++i)
             {
                 Box box = boxa.GetBox(i, L.L_CLONE);
-                Pix? rect_pix = music_mask.Pix.ClipRectangle(box, out _);
+                Pix? rect_pix = music_mask.Pix!.ClipRectangle(box, out _);
                 int music_pixels = rect_pix!.CountPixels(null);
                 rect_pix = pix_closed.Pix!.ClipRectangle(box, out _);
                 int all_pixels = rect_pix!.CountPixels(null);
                 if (music_pixels < kMinMusicPixelFraction * all_pixels)
                 {
-                    music_mask.Pix.ClearInRect(box);
+                    music_mask.Pix!.ClearInRect(box);
                 }
             }
             if (music_mask.IsZero())
@@ -334,7 +334,7 @@ internal static class LineFinder
         BLOBNBOX_LIST line_bblobs = new BLOBNBOX_LIST();
         GetLineBoxes(false, pix_vline, pix_intersections ?? new Image(null), line_cblobs, line_bblobs);
         ICOORD bleft = new ICOORD(0, 0);
-        ICOORD tright = new ICOORD((short)src_pix.Pix!.Width, (short)src_pix.Pix.Height);
+        ICOORD tright = new ICOORD((short)src_pix.Pix!.Width, (short)src_pix.Pix!.Height);
         FindLineVectors(bleft, tright, line_bblobs, ref vertical_x, ref vertical_y, vectors);
         if (!vectors.Empty())
         {
@@ -365,7 +365,7 @@ internal static class LineFinder
         BLOBNBOX_LIST line_bblobs = new BLOBNBOX_LIST();
         GetLineBoxes(true, pix_hline, pix_intersections ?? new Image(null), line_cblobs, line_bblobs);
         int width = src_pix.Pix!.Width;
-        int height = src_pix.Pix.Height;
+        int height = src_pix.Pix!.Height;
         ICOORD bleft = new ICOORD(0, 0);
         ICOORD tright = new ICOORD((short)height, (short)width);
         FindLineVectors(bleft, tright, line_bblobs, ref vertical_x, ref vertical_y, vectors);
