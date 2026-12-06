@@ -113,3 +113,31 @@ Profile finding: in the fast models the gate products are at most about 40 perce
 
 Measure with `TESS_LSTM_BENCH=1 TESS_CORPUS_DIR=artifacts/corpus dotnet test tests/Tesseract.Managed.Tests -c Release -f net10.0 --filter FloatSimdKernelTests.LstmSpeed --logger "console;verbosity=detailed"`
 (set `TESSERACT_MANAGED_DOTPRODUCT=fma` to measure the SIMD float kernel; the test process uses the generic sum otherwise).
+
+## Vector activations and cell update (M6.3 follow-up)
+
+The table based `Tanh` and `Logistic`, `FloatToInt8Vector`, `MultiplyVectorsInPlace`,
+`MultiplyAccumulate` and `ClipVector` have `Vector128/256` versions (`Lstm/FunctionsSimd.cs`).
+Every element goes through exactly the same IEEE single operations as the scalar code (separate
+multiply and add, the same truncated table index, the sign handled with a select on `x < 0`), so
+they are bit-equal to the scalar code for every input and are used for every `dotproduct` value,
+also `generic`. The table values are read with scalar loads (a gather needs `unsafe`). The scalar
+functions stay as the reference: `FunctionsSimdTests` compares every helper with them on negative
+zero, every table boundary and its neighbours, huge, tiny and denormal values, rounding ties and
+lengths 0 to 40; the bit-exact native comparisons are unchanged.
+
+LSTM layer time and `RecognizeLine` time, ms per line, Core i7-6700HQ, int8 AVX2, best of 7 rounds
+(`LstmSpeed`), before / after:
+
+| Model, image | dotproduct | LSTM | RecognizeLine |
+|---|---|---:|---:|
+| fast eng `trainingtimes.tif` | generic | 0.63 / 0.39 | 8.56 / 8.40 |
+| fast eng `deslant.tif` | generic | 1.19 / 0.65 | 3.98 / 3.17 |
+| fast ara `arabic.tif` | generic | 4.40 / 2.62 | 9.15 / 6.58 |
+| fast hin `devatest.png` | generic | 4.57 / 2.64 | 12.50 / 9.51 |
+| fast deu `eurotext.tif` line | generic | 10.25 / 5.81 | 19.71 / 14.62 |
+| best eng `deslant.tif` | fma | 5.67 / 5.15 | 7.50 / 6.98 |
+| best ara `arabic.tif` | fma | 18.04 / 16.69 | 22.28 / 20.51 |
+| best hin `devatest.png` | fma | 12.73 / 11.65 | 19.08 / 17.97 |
+| best deu `eurotext.tif` line | fma | 44.66 / 38.74 | 60.73 / 53.96 |
+| best deu `eurotext.tif` line | generic | 255.39 / 244.17 | 280.55 / 268.09 |
