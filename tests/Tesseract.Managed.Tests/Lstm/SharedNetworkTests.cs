@@ -156,6 +156,110 @@ public sealed class SharedNetworkTests
         }
     }
 
+    // The first use of a freshly loaded network by several threads at once: lazily built parts (the float copy of int8
+    // weights) are built while others read them. The reference comes from a second load, so the shared network is
+    // untouched until the threads start together.
+    [Fact]
+    public async Task FirstConcurrentUseOfFreshNetworkMatchesReference()
+    {
+        string? corpus = Corpus();
+        if (corpus == null)
+        {
+            return;
+        }
+        const int threads = 8;
+        const int loads = 40;
+        var failures = new List<string>();
+        foreach ((string quality, string lang) in new[] { ("fast", "eng"), ("fast", "ara"), ("fast", "hin") })
+        {
+            string[] images = Cases.Where(c => c.Quality == quality && c.Lang == lang).Select(c => c.Image).ToArray();
+            LSTMRecognizer reference = LoadRecognizer(corpus, quality, lang);
+            var refRand = new TRand();
+            var refScratch = new NetworkScratch { Randomizer = refRand };
+            Pix[] refPix = images.Select(i => Pix.Read(Path.Combine(corpus, i))).ToArray();
+            string[] expected = refPix.Select(p => ForwardLine(reference, reference.GetNetworkObject(), p, refScratch, refRand)).ToArray();
+            for (int load = 0; load < loads; ++load)
+            {
+                LSTMRecognizer shared = LoadRecognizer(corpus, quality, lang);
+                Network net = shared.GetNetworkObject();
+                using var barrier = new Barrier(threads);
+                Task[] tasks = Enumerable.Range(0, threads).Select(thread => Task.Factory.StartNew(() =>
+                {
+                    var rand = new TRand();
+                    var scratch = new NetworkScratch { Randomizer = rand };
+                    Pix[] mine = images.Select(i => Pix.Read(Path.Combine(corpus, i))).ToArray();
+                    int index = thread % mine.Length;
+                    barrier.SignalAndWait();
+                    string actual = ForwardLine(shared, net, mine[index], scratch, rand);
+                    if (actual != expected[index])
+                    {
+                        lock (failures)
+                        {
+                            failures.Add(quality + " " + lang + " load " + load + " thread " + thread);
+                        }
+                    }
+                }, TaskCreationOptions.LongRunning)).ToArray();
+                await Task.WhenAll(tasks);
+            }
+        }
+        Assert.Empty(failures);
+    }
+
+    // The float copy of the int8 weights is built on first use. Many threads that use a fresh matrix at the same time
+    // must all get the finished copy (a large matrix makes the build slow enough for the threads to meet).
+    [Fact]
+    public async Task FloatCopyOfInt8WeightsIsPublishedWhole()
+    {
+        const int no = 512;
+        const int ni = 1024;
+        const int threads = 8;
+        const int matrices = 40;
+        byte[] blob = WeightMatrixTestHelper.ConvertFloatBlobToInt(WeightMatrixTestHelper.MakeFloatWeightMatrix(no, ni + 1, 1.0f, new TRand()), no, ni + 1);
+        var reference = new WeightMatrix();
+        Assert.True(WeightMatrixTestHelper.DeserializeWeightMatrix(blob, reference));
+        reference.InitFloatFromInt();
+        var u = new float[ni];
+        var rand = new TRand();
+        for (int i = 0; i < ni; ++i)
+        {
+            u[i] = (float)rand.SignedRand(1.0);
+        }
+        var expected = new float[no];
+        reference.MatrixDotVector(u, expected);
+        var failures = new List<int>();
+        for (int m = 0; m < matrices; ++m)
+        {
+            var shared = new WeightMatrix();
+            Assert.True(WeightMatrixTestHelper.DeserializeWeightMatrix(blob, shared));
+            using var barrier = new Barrier(threads);
+            Task[] tasks = Enumerable.Range(0, threads).Select(thread => Task.Factory.StartNew(() =>
+            {
+                var actual = new float[no];
+                barrier.SignalAndWait();
+                try
+                {
+                    shared.MatrixDotVector(u, actual);
+                    if (!actual.AsSpan().SequenceEqual(expected))
+                    {
+                        lock (failures)
+                        {
+                            failures.Add(m);
+                        }
+                    }
+                }
+                catch (Exception)
+                {
+                    lock (failures)
+                    {
+                        failures.Add(m);
+                    }
+                }
+            }, TaskCreationOptions.LongRunning)).ToArray();
+            await Task.WhenAll(tasks);
+        }
+        Assert.Empty(failures);
+    }
+
     // Many networks that were loaded with different kernels run at the same time: each keeps its own selection.
     [Fact]
     public void NetworksWithDifferentKernelsDoNotInterfere()
