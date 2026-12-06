@@ -1152,7 +1152,7 @@ internal sealed partial class ColPartition : IntrusiveList<ColPartition>.Link, I
         {
             return false;
         }
-        return false;
+        return true;
     }
 
     // colpartition.cpp: ColPartition::OverlapSplitBlob.

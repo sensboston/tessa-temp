@@ -295,7 +295,7 @@ internal sealed class ColPartitionSet : IntrusiveForwardList<ColPartitionSet>.Li
                 break;
             }
         }
-        return true;
+        return false;
     }
 
     // colpartitionset.cpp: ColPartitionSet::UnmatchedWidth.
