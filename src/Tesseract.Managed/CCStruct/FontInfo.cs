@@ -2,10 +2,9 @@
 // iterators read.
 //
 // Not ported: FontSpacingInfo, the spacing vector (init_spacing, add_spacing, get_spacing),
-// operator==, Serialize / DeSerialize and the FontInfoTable. The LSTM build never makes a FontInfo
-// (the font classifier is part of the legacy engine and font_style_pass of lstm_font_attributes
-// is not ported), so WERD_RES::fontinfo stays null; the class exists so that
-// LTRResultIterator::WordFontAttributes keeps the code path of upstream.
+// Serialize / DeSerialize and the FontInfoTable. The LSTM build makes a FontInfo only in
+// font_style_pass of lstm_font_attributes (CCMain/FontStyle.cs: fonts without a name), so
+// WERD_RES::fontinfo stays null otherwise; LTRResultIterator::WordFontAttributes reads the class.
 
 namespace Tesseract.CCStruct;
 
@@ -27,6 +26,41 @@ internal sealed class FontInfo
         name = null;
         properties = 0;
         universal_id = 0;
+    }
+
+    // fontinfo.h: FontInfo::operator==.
+    // Fonts without a name are only equal to themselves.
+    public static bool operator ==(FontInfo? lhs, FontInfo? rhs)
+    {
+        if (ReferenceEquals(lhs, rhs))
+        {
+            return true;
+        }
+        if (lhs is null || rhs is null)
+        {
+            return false;
+        }
+        if (lhs.name == null || rhs.name == null)
+        {
+            return false;
+        }
+        return string.Equals(lhs.name, rhs.name, System.StringComparison.Ordinal);
+    }
+
+    // fontinfo.h: FontInfo::operator!= (the negation of operator==).
+    public static bool operator !=(FontInfo? lhs, FontInfo? rhs)
+    {
+        return !(lhs == rhs);
+    }
+
+    public override bool Equals(object? obj)
+    {
+        return obj is FontInfo other && this == other;
+    }
+
+    public override int GetHashCode()
+    {
+        return name == null ? System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(this) : name.GetHashCode();
     }
 
     // fontinfo.h: FontInfo::is_italic.

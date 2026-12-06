@@ -187,6 +187,7 @@ internal sealed partial class Tesseract
         lstm_choice_iterations = ParamsLookup.FindInt(m, "lstm_choice_iterations");
         lstm_rating_coefficient = ParamsLookup.FindDouble(m, "lstm_rating_coefficient");
         lstm_font_attributes = ParamsLookup.FindBool(m, "lstm_font_attributes");
+        unrecognised_char = FindString(m, "unrecognised_char");
         tessedit_init_config_only = ParamsLookup.FindBool(m, "tessedit_init_config_only");
         tessedit_write_params_to_file = FindString(m, "tessedit_write_params_to_file");
         tessedit_train_line_recognizer = ParamsLookup.FindBool(m, "tessedit_train_line_recognizer");
@@ -247,6 +248,8 @@ internal sealed partial class Tesseract
     {
         pix_binary_?.Destroy();
         pix_binary_ = null;
+        pix_removed_lines_?.Destroy();
+        pix_removed_lines_ = null;
         pix_grey_?.Destroy();
         pix_grey_ = null;
         pix_thresholds_?.Destroy();
@@ -401,6 +404,8 @@ internal sealed partial class Tesseract
     {
         pix_binary_?.Destroy();
         pix_binary_ = null;
+        pix_removed_lines_?.Destroy();
+        pix_removed_lines_ = null;
     }
 
     // tesseractclass.h: Tesseract::pix_binary.

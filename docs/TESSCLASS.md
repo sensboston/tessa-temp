@@ -26,7 +26,7 @@ parameters and the shared global parameters (`LstmParams(LstmParams)`).
   the LSTM build either.
 - Training: `TrainLineRecognizer`, `TrainFromBoxes`, `GetLineData`, the box and applybox members.
 - Interactive: `recog_pseudo_word`, `recog_interactive`, `check_debug_pt`, the debug images.
-- `font_style_pass` (`ccmain/fontstyle.cpp`, runs only with `lstm_font_attributes`): throws `NotImplementedException`.
+- `font_style_pass` (`ccmain/fontstyle.cpp`, runs only with `lstm_font_attributes`): ported, see `FONTSTYLE.md`.
 - `ShiroRekhaSplitter` (M3.14): only its state and the `NO_SPLIT` behavior; another strategy throws
   `NotImplementedException`.
 - `acceptable_word_string` and `check_abbreviation`: only the legacy code calls them.

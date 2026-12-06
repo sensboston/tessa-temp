@@ -19,8 +19,9 @@ calls of upstream (`PageIterator::Next`, `PageIterator::IsAtBeginningOf`, `PageI
 ## Not ported
 
 - `GetParamsTrainingBundle` (only without `DISABLED_LEGACY_ENGINE`).
-- `FontInfo`: the spacing vector, `operator==`, serialization and the font table. The LSTM build never makes a `FontInfo`
-  (`font_style_pass` is not ported), so `WordFontAttributes` always takes the "no font" branch.
+- `FontInfo`: the spacing vector, serialization and the font table. The LSTM build makes a `FontInfo` only in
+  `font_style_pass` (`lstm_font_attributes`, see `FONTSTYLE.md`); without that parameter `WordFontAttributes` takes the
+  "no font" branch.
 - The destructors and the `delete` calls.
 
 ## Tests

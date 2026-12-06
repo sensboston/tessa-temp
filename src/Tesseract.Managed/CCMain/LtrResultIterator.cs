@@ -17,7 +17,7 @@
 // - ChoiceIterator keeps a reference to the iterator it was made from where upstream keeps a pointer to its
 //   blob_index_ (tstep_index_): Timesteps reads the current index of that iterator. The std::vector iterator
 //   LSTM_choice_it_ is an index into LSTM_choices_ (Count is end()).
-// - WordFontAttributes: WERD_RES::fontinfo is a FontInfo (the LSTM build never sets it, see FontInfo.cs).
+// - WordFontAttributes: WERD_RES::fontinfo is a FontInfo (only font_style_pass sets it in the LSTM build, see FontStyle.cs).
 // - WordLattice returns the lattice bytes of the BlamerBundle.
 
 using System;
