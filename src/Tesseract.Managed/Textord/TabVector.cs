@@ -45,12 +45,13 @@ internal sealed class TabVector
     private int extended_ymin_;
     private int extended_ymax_;
     private int sort_key_;
-    private int percent_score_;
     private int mean_width_;
     private bool intersects_other_lines_;
     private TabAlignment alignment_;
     private bool needs_refit_;
     private bool needs_evaluation_;
+    internal bool needs_refit() => needs_refit_;
+    internal bool needs_evaluation() => needs_evaluation_;
     private ConsList<TabConstraint>? top_constraints_;
     private ConsList<TabConstraint>? bottom_constraints_;
     private readonly ConsList<BLOBNBOX> boxes_ = new ConsList<BLOBNBOX>();

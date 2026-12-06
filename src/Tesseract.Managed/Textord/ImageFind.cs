@@ -96,11 +96,12 @@ internal static class ImageFind
                                              out int x_end, out int y_end)
     {
         x_start = 0;
-        x_end = pix.Width;
+        Pix source = pix.Pix!;
+        x_end = source.Width;
         y_start = 0;
-        y_end = pix.Height;
-        uint[] data = pix.Data;
-        int wpl = pix.Wpl;
+        y_end = source.Height;
+        uint[] data = source.Data;
+        int wpl = source.Wpl;
         bool any_cut;
         bool left_done = false;
         bool right_done = false;
@@ -161,7 +162,7 @@ internal static class ImageFind
         for (int i = 0; i < npixes; ++i)
         {
             Pix img_pix = pixa!.GetPix(i, L.L_CLONE);
-            if (pixNearlyRectangular(img_pix, kMinRectangularFraction, kMaxRectangularFraction,
+            if (pixNearlyRectangular(new Image(img_pix), kMinRectangularFraction, kMaxRectangularFraction,
                                      kMaxRectangularGradient, out int x_start, out int y_start,
                                      out int x_end, out int y_end))
             {

@@ -126,7 +126,7 @@ public sealed class M43ReferenceTests
             for (int i = 0; i < components.Count; ++i)
             {
                 Pix component = components.GetPix(i, L.L_CLONE);
-                bool rectangular = ImageFind.pixNearlyRectangular(component, 0.125, 0.75, 0.1,
+                bool rectangular = ImageFind.pixNearlyRectangular(new Image(component), 0.125, 0.75, 0.1,
                                                                    out int xs, out int ys, out int xe, out int ye);
                 output.Add("R " + N(i) + " " + B(rectangular) + " " + N(xs) + " " + N(ys) + " " +
                            N(xe) + " " + N(ye) + " " + Hex(HashPix(component)));
