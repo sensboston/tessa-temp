@@ -1,12 +1,10 @@
-// Port of Tesseract 5.5.5 src/textord/bbgrid.h and bbgrid.cpp, the parts the page-level code of
-// M3.6 needs: GridBase, BBGrid and GridSearch (the whole template code), and the sort functions.
+// Port of Tesseract 5.5.5 src/textord/bbgrid.h and bbgrid.cpp: GridBase, IntGrid, BBGrid, GridSearch,
+// the sort functions and the two TraceOnReducedPix functions. M3.6 ported the template code of
+// BBGrid and GridSearch; M4.2 adds IntGrid, CountCellElements and the trace functions.
 //
-// Not ported yet (M4.2 ports the rest of bbgrid together with blobgrid and alignedblob):
-// - IntGrid: it is not used by BBGrid except in CountCellElements, which needs it and is left out
-//   with it.
-// - TraceOutlineOnReducedPix and TraceBlockOnReducedPix: only the column finder calls them.
+// Not ported:
 // - BBGrid::MakeWindow, DisplayBoxes, TabEventHandler and HandleClick: ScrollView drawing and
-//   tprintf only (the first two are compiled out with GRAPHICS_DISABLED).
+//   tprintf only, compiled out with GRAPHICS_DISABLED.
 //
 // Notes on fidelity:
 // - BBC_CLIST and BBC_C_IT are ConsList<BBC> (CLIST) and its iterator; BBC is a reference type
@@ -16,6 +14,9 @@
 //   search order never depends on the set order.
 // - GridSearch::it_ = &list is SetToList, which builds the iterator the same way as the C++
 //   converting constructor followed by the copy.
+// - Upstream IntGrid::AnyZeroInRect and ThresholdToPix use Leptonica pixRasterop with PIX_SET;
+//   the port fills the same rectangle directly, clipped to the Pix like pixRasterop clips.
+// - Upstream ASSERT_HOST failures throw TessErrorException.
 
 using System;
 using System.Collections.Generic;
@@ -23,6 +24,7 @@ using Tesseract.CCStruct;
 using Tesseract.CCUtil;
 using Leptonica;
 using Image = Tesseract.CCStruct.Image;
+using ICOORDELT_IT = Tesseract.CCUtil.IntrusiveForwardList<Tesseract.CCStruct.ICOORDELT>.Iterator;
 
 namespace Tesseract.Textord;
 
@@ -126,6 +128,219 @@ internal class GridBase
     {
         x = Helpers.ClipToRange(x, 0, gridwidth_ - 1);
         y = Helpers.ClipToRange(y, 0, gridheight_ - 1);
+    }
+}
+
+/// <summary>A grid of ints, one per cell (bbgrid.h: IntGrid).</summary>
+internal class IntGrid : GridBase
+{
+    // bbgrid.h: IntGrid::grid_. 2-d array of ints.
+    private int[]? grid_;
+
+    // bbgrid.cpp: IntGrid::IntGrid().
+    internal IntGrid()
+    {
+        grid_ = null;
+    }
+
+    // bbgrid.cpp: IntGrid::IntGrid(int gridsize, const ICOORD &bleft, const ICOORD &tright).
+    internal IntGrid(int gridsize, ICOORD bleft, ICOORD tright)
+    {
+        grid_ = null;
+        Init(gridsize, bleft, tright);
+    }
+
+    // bbgrid.cpp: IntGrid::Init.
+    // (Re)Initialize the grid. The gridsize is the size in pixels of each cell,
+    // and bleft, tright are the bounding box of everything to go in it.
+    internal new void Init(int gridsize, ICOORD bleft, ICOORD tright)
+    {
+        base.Init(gridsize, bleft, tright);
+        grid_ = new int[gridbuckets_];
+        Clear();
+    }
+
+    // bbgrid.cpp: IntGrid::Clear.
+    // Clear all the ints in the grid to zero.
+    internal void Clear()
+    {
+        for (int i = 0; i < gridbuckets_; ++i)
+        {
+            grid_![i] = 0;
+        }
+    }
+
+    // bbgrid.cpp: IntGrid::Rotate.
+    // Rotate the grid by rotation, keeping cell contents.
+    // rotation must be a multiple of 90 degrees.
+    // NOTE: due to partial cells, cell coverage in the rotated grid will be
+    // inexact. This is why there is no Rotate for the generic BBGrid.
+    internal void Rotate(FCOORD rotation)
+    {
+        if (!(rotation.x() == 0.0f || rotation.y() == 0.0f))
+        {
+            throw new TessErrorException("IntGrid.Rotate: ASSERT_HOST(rotation.x() == 0.0f || rotation.y() == 0.0f) failed.");
+        }
+        ICOORD old_bleft = bleft();
+        int old_width = gridwidth();
+        int old_height = gridheight();
+        TBOX box = new TBOX(bleft(), tright());
+        box.rotate(rotation);
+        int[] old_grid = grid_!;
+        grid_ = null;
+        Init(gridsize(), box.botleft(), box.topright());
+        // Iterate over the old grid, copying data to the rotated position in the new.
+        int oldi = 0;
+        FCOORD x_step = rotation;
+        x_step *= gridsize();
+        for (int oldy = 0; oldy < old_height; ++oldy)
+        {
+            FCOORD line_pos = new FCOORD((float)old_bleft.x(), (float)(old_bleft.y() + gridsize() * oldy));
+            line_pos.rotate(rotation);
+            for (int oldx = 0; oldx < old_width; ++oldx)
+            {
+                int grid_x;
+                int grid_y;
+                GridCoords((int)(line_pos.x() + 0.5), (int)(line_pos.y() + 0.5), out grid_x, out grid_y);
+                grid_![grid_y * gridwidth() + grid_x] = old_grid[oldi];
+                line_pos += x_step;
+                ++oldi;
+            }
+        }
+    }
+
+    // bbgrid.cpp: IntGrid::NeighbourhoodSum.
+    // Returns a new IntGrid containing values equal to the sum of all the
+    // neighbouring cells.
+    // For ease of implementation, edge cells are double counted, to make them
+    // have the same range as the non-edge cells.
+    internal IntGrid NeighbourhoodSum()
+    {
+        IntGrid sumgrid = new IntGrid(gridsize(), bleft(), tright());
+        for (int y = 0; y < gridheight(); ++y)
+        {
+            for (int x = 0; x < gridwidth(); ++x)
+            {
+                int cell_count = 0;
+                for (int yoffset = -1; yoffset <= 1; ++yoffset)
+                {
+                    for (int xoffset = -1; xoffset <= 1; ++xoffset)
+                    {
+                        int grid_x = x + xoffset;
+                        int grid_y = y + yoffset;
+                        ClipGridCoords(ref grid_x, ref grid_y);
+                        cell_count += GridCellValue(grid_x, grid_y);
+                    }
+                }
+                if (GridCellValue(x, y) > 1)
+                {
+                    sumgrid.SetGridCell(x, y, cell_count);
+                }
+            }
+        }
+        return sumgrid;
+    }
+
+    // bbgrid.h: IntGrid::GridCellValue.
+    internal int GridCellValue(int grid_x, int grid_y)
+    {
+        ClipGridCoords(ref grid_x, ref grid_y);
+        return grid_![grid_y * gridwidth_ + grid_x];
+    }
+
+    // bbgrid.h: IntGrid::SetGridCell.
+    internal void SetGridCell(int grid_x, int grid_y, int value)
+    {
+        if (!(grid_x >= 0 && grid_x < gridwidth()))
+        {
+            throw new TessErrorException("IntGrid.SetGridCell: ASSERT_HOST(grid_x >= 0 && grid_x < gridwidth()) failed.");
+        }
+        if (!(grid_y >= 0 && grid_y < gridheight()))
+        {
+            throw new TessErrorException("IntGrid.SetGridCell: ASSERT_HOST(grid_y >= 0 && grid_y < gridheight()) failed.");
+        }
+        grid_![grid_y * gridwidth_ + grid_x] = value;
+    }
+
+    // bbgrid.cpp: IntGrid::RectMostlyOverThreshold.
+    // Returns true if more than half the area of the rect is covered by grid
+    // cells that are over the threshold.
+    internal bool RectMostlyOverThreshold(TBOX rect, int threshold)
+    {
+        int min_x;
+        int min_y;
+        int max_x;
+        int max_y;
+        GridCoords(rect.left(), rect.bottom(), out min_x, out min_y);
+        GridCoords(rect.right(), rect.top(), out max_x, out max_y);
+        int total_area = 0;
+        for (int y = min_y; y <= max_y; ++y)
+        {
+            for (int x = min_x; x <= max_x; ++x)
+            {
+                int value = GridCellValue(x, y);
+                if (value > threshold)
+                {
+                    TBOX cell_box = new TBOX(
+                        unchecked((short)(x * gridsize_)),
+                        unchecked((short)(y * gridsize_)),
+                        unchecked((short)((x + 1) * gridsize_)),
+                        unchecked((short)((y + 1) * gridsize_)));
+                    // This is in-place box intersection.
+                    cell_box = cell_box.intersection(rect);
+                    total_area += cell_box.area();
+                }
+            }
+        }
+        return total_area * 2 > rect.area();
+    }
+
+    // bbgrid.cpp: IntGrid::AnyZeroInRect.
+    // Returns true if any cell value in the given rectangle is zero.
+    internal bool AnyZeroInRect(TBOX rect)
+    {
+        int min_x;
+        int min_y;
+        int max_x;
+        int max_y;
+        GridCoords(rect.left(), rect.bottom(), out min_x, out min_y);
+        GridCoords(rect.right(), rect.top(), out max_x, out max_y);
+        for (int y = min_y; y <= max_y; ++y)
+        {
+            for (int x = min_x; x <= max_x; ++x)
+            {
+                if (GridCellValue(x, y) == 0)
+                {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    // bbgrid.cpp: IntGrid::ThresholdToPix.
+    // Returns a full-resolution binary pix in which each cell over the given
+    // threshold is filled as a black square.
+    // Edge cells, which have a zero 4-neighbour, are not marked.
+    internal Image ThresholdToPix(int threshold)
+    {
+        Pix pix = Pix.Create(tright().x() - bleft().x(), tright().y() - bleft().y(), 1);
+        int cellsize = gridsize();
+        for (int y = 0; y < gridheight(); ++y)
+        {
+            for (int x = 0; x < gridwidth(); ++x)
+            {
+                if (GridCellValue(x, y) > threshold && GridCellValue(x - 1, y) > 0 &&
+                    GridCellValue(x + 1, y) > 0 && GridCellValue(x, y - 1) > 0 &&
+                    GridCellValue(x, y + 1) > 0)
+                {
+                    // pixRasterop(pix, x * cellsize, tright().y() - ((y + 1) * cellsize), cellsize,
+                    //             cellsize, PIX_SET, nullptr, 0, 0).
+                    BBGridTrace.FillRectangle(pix, x * cellsize, tright().y() - ((y + 1) * cellsize), cellsize, cellsize);
+                }
+            }
+        }
+        return new Image(pix);
     }
 }
 
@@ -294,6 +509,22 @@ internal class BBGrid<BBC> : GridBase
         GridSearch<BBC> rsearch = new GridSearch<BBC>(this);
         rsearch.StartRectSearch(rect);
         return rsearch.NextRectSearch() == null;
+    }
+
+    // bbgrid.h: BBGrid::CountCellElements.
+    // Returns a new IntGrid whose cells hold the number of elements of each cell.
+    internal IntGrid CountCellElements()
+    {
+        IntGrid intgrid = new IntGrid(gridsize(), bleft(), tright());
+        for (int y = 0; y < gridheight(); ++y)
+        {
+            for (int x = 0; x < gridwidth(); ++x)
+            {
+                int cell_count = grid_![y * gridwidth() + x].Length();
+                intgrid.SetGridCell(x, y, cell_count);
+            }
+        }
+        return intgrid;
     }
 
     // bbgrid.h: BBGrid::AssertNoDuplicates.
@@ -895,5 +1126,115 @@ internal static class BBGridSorts
             return result;
         }
         return p1.bounding_box().right() - p2.bounding_box().right();
+    }
+}
+
+/// <summary>
+/// The functions that trace an outline or a block onto a reduced Pix, one pixel per grid cell
+/// (bbgrid.h: TraceOutlineOnReducedPix, TraceBlockOnReducedPix and their helpers).
+/// </summary>
+internal static class BBGridTrace
+{
+    // bbgrid.cpp: GridReducedPix.
+    // Make a Pix of the correct scaled size for the TraceOutline functions.
+    private static Image GridReducedPix(TBOX box, int gridsize, ICOORD bleft, out int left, out int bottom)
+    {
+        // Compute grid bounds of the outline and pad all round by 1.
+        int grid_left = (box.left() - bleft.x()) / gridsize - 1;
+        int grid_bottom = (box.bottom() - bleft.y()) / gridsize - 1;
+        int grid_right = (box.right() - bleft.x()) / gridsize + 1;
+        int grid_top = (box.top() - bleft.y()) / gridsize + 1;
+        left = grid_left;
+        bottom = grid_bottom;
+        return new Image(Pix.Create(grid_right - grid_left + 1, grid_top - grid_bottom + 1, 1));
+    }
+
+    // ccstruct/image.h: Image::setDataBit (SET_DATA_BIT) on the word at offset + (n >> 5).
+    private static void SetDataBit(uint[] data, int offset, int n)
+    {
+        data[offset + (n >> 5)] |= 0x80000000u >> (n & 31);
+    }
+
+    // pixRasterop(pix, x, y, w, h, PIX_SET, nullptr, 0, 0): sets every pixel of the rectangle that
+    // lies inside the pix. As in Leptonica the rectangle is clipped to the pix.
+    internal static void FillRectangle(Pix pix, int x, int y, int w, int h)
+    {
+        int wpl = pix.Wpl;
+        int x_begin = Math.Max(x, 0);
+        int y_begin = Math.Max(y, 0);
+        int x_end = Math.Min(x + w, pix.Width);
+        int y_end = Math.Min(y + h, pix.Height);
+        for (int yy = y_begin; yy < y_end; ++yy)
+        {
+            for (int xx = x_begin; xx < x_end; ++xx)
+            {
+                SetDataBit(pix.Data, yy * wpl, xx);
+            }
+        }
+    }
+
+    // bbgrid.cpp: TraceOutlineOnReducedPix.
+    // Helper function to return a scaled Pix with one pixel per grid cell,
+    // set (black) where the given outline enters the corresponding grid cell,
+    // and clear where the outline does not touch the grid cell.
+    // Also returns the grid coords of the bottom-left of the Pix, in *left
+    // and *bottom, which corresponds to (0, 0) on the Pix.
+    // Note that the Pix is used upside-down, with (0, 0) being the bottom-left.
+    internal static Image TraceOutlineOnReducedPix(C_OUTLINE outline, int gridsize, ICOORD bleft, out int left, out int bottom)
+    {
+        TBOX box = outline.bounding_box();
+        Image pix = GridReducedPix(box, gridsize, bleft, out left, out bottom);
+        Pix p = pix.Pix!;
+        int wpl = p.Wpl;
+        uint[] data = p.Data;
+        int length = outline.pathlength();
+        ICOORD pos = outline.start_pos();
+        for (int i = 0; i < length; ++i)
+        {
+            int grid_x = (pos.x() - bleft.x()) / gridsize - left;
+            int grid_y = (pos.y() - bleft.y()) / gridsize - bottom;
+            SetDataBit(data, grid_y * wpl, grid_x);
+            pos += outline.step(i);
+        }
+        return pix;
+    }
+
+    // bbgrid.cpp: TraceBlockOnReducedPix.
+    // As TraceOutlineOnReducedPix above, but on a BLOCK instead of a C_OUTLINE.
+    internal static Image TraceBlockOnReducedPix(BLOCK block, int gridsize, ICOORD bleft, out int left, out int bottom)
+    {
+        TBOX box = block.pdblk.bounding_box();
+        Image pix = GridReducedPix(box, gridsize, bleft, out left, out bottom);
+        Pix p = pix.Pix!;
+        int wpl = p.Wpl;
+        uint[] data = p.Data;
+        ICOORDELT_IT it = new ICOORDELT_IT(block.pdblk.poly_block()!.points());
+        for (it.MarkCyclePt(); !it.CycledList();)
+        {
+            ICOORD pos = it.Data().coord;
+            it.Forward();
+            ICOORD next_pos = it.Data().coord;
+            ICOORD line_vector = next_pos - pos;
+            int major;
+            int minor;
+            ICOORD major_step;
+            ICOORD minor_step;
+            line_vector.setup_render(out major_step, out minor_step, out major, out minor);
+            int accumulator = major / 2;
+            while (pos != next_pos)
+            {
+                int grid_x = (pos.x() - bleft.x()) / gridsize - left;
+                int grid_y = (pos.y() - bleft.y()) / gridsize - bottom;
+                SetDataBit(data, grid_y * wpl, grid_x);
+                pos += major_step;
+                accumulator += minor;
+                if (accumulator >= major)
+                {
+                    accumulator -= major;
+                    pos += minor_step;
+                }
+            }
+        }
+        return pix;
     }
 }
