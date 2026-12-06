@@ -216,7 +216,6 @@ public sealed class ResultIteratorTests
         var api = new IteratorsTestApi();
         int rc = api.Init(Path.Combine(corpus, "models", "tessdata_" + c.Quality), c.Lang);
         Assert.Equal(0, rc);
-        api.DisableDevanagariSplit();
         api.SetPageSegMode(PageSegMode.PSM_RAW_LINE);
         api.SetImage(Pix.Read(Path.Combine(reference, "images", c.Image)));
         api.ExpectedRows = RowsOf(reference, c.Id);
