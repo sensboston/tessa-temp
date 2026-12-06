@@ -7,11 +7,15 @@ using Leptonica;
 using Tesseract.CCStruct;
 using Tesseract.CCUtil;
 using BLOBNBOX_LIST = Tesseract.CCUtil.IntrusiveForwardList<Tesseract.CCStruct.BLOBNBOX>;
+using C_BLOB_IT = Tesseract.CCUtil.IntrusiveForwardList<Tesseract.CCStruct.C_BLOB>.Iterator;
+using C_BLOB_LIST = Tesseract.CCUtil.IntrusiveForwardList<Tesseract.CCStruct.C_BLOB>;
+using C_OUTLINE_IT = Tesseract.CCUtil.IntrusiveForwardList<Tesseract.CCStruct.C_OUTLINE>.Iterator;
+using C_OUTLINE_LIST = Tesseract.CCUtil.IntrusiveForwardList<Tesseract.CCStruct.C_OUTLINE>;
 
 namespace Tesseract.Textord;
 
 /// <summary>Finds and removes ruling lines from a page image.</summary>
-internal static class LineFind
+internal static class LineFinder
 {
     // linefind.cpp: kThinLineFraction.
     private const int kThinLineFraction = 20;
@@ -195,6 +199,82 @@ internal static class LineFind
         return music_mask;
     }
 
+    // linefind.cpp: GetLineBoxes.
+    private static void GetLineBoxes(bool horizontal_lines, Image pix_lines, Image pix_intersections,
+                                     C_BLOB_LIST line_cblobs, BLOBNBOX_LIST line_bblobs)
+    {
+        Pix image = pix_lines.Pix!;
+        int wpl = image.Wpl;
+        int width = image.Width;
+        int height = image.Height;
+        uint[] data = image.Data;
+        if (horizontal_lines)
+        {
+            for (int y = 0; y < height; ++y)
+            {
+                for (int x = kCrackSpacing; x < width; x += kCrackSpacing)
+                {
+                    data[y * wpl + (x >> 5)] &= ~(0x80000000u >> (x & 31));
+                }
+            }
+        }
+        else
+        {
+            for (int y = kCrackSpacing; y < height; y += kCrackSpacing)
+            {
+                Array.Clear(data, wpl * y, wpl);
+            }
+        }
+        Boxa boxa = image.ConnComp(8);
+        ConvertBoxaToBlobs(width, height, boxa, line_cblobs);
+        C_BLOB_LIST.Iterator blob_it = new C_BLOB_LIST.Iterator(line_cblobs);
+        BLOBNBOX_LIST.Iterator bbox_it = new BLOBNBOX_LIST.Iterator(line_bblobs);
+        for (blob_it.MarkCyclePt(); !blob_it.CycledList(); blob_it.Forward())
+        {
+            C_BLOB cblob = blob_it.Data();
+            BLOBNBOX bblob = new BLOBNBOX(cblob);
+            bbox_it.AddToEnd(bblob);
+            TBOX bbox = bblob.bounding_box();
+            Box box = Box.Create(bbox.left(), bbox.bottom(), bbox.width(), bbox.height());
+            bblob.set_line_crossings(NumTouchingIntersections(box, pix_intersections));
+            if (horizontal_lines)
+            {
+                TBOX new_box = new TBOX((short)(height - bbox.top()), (short)bbox.left(),
+                                        (short)(height - bbox.bottom()), (short)bbox.right());
+                bblob.set_bounding_box(new_box);
+            }
+            else
+            {
+                TBOX new_box = new TBOX((short)bbox.left(), (short)(height - bbox.top()),
+                                        (short)bbox.right(), (short)(height - bbox.bottom()));
+                bblob.set_bounding_box(new_box);
+            }
+        }
+    }
+
+    // linefind.cpp: ConvertBoxaToBlobs.
+    private static void ConvertBoxaToBlobs(int image_width, int image_height, Boxa boxes, C_BLOB_LIST blobs)
+    {
+        C_OUTLINE_LIST outlines = new C_OUTLINE_LIST();
+        C_OUTLINE_IT outline_it = new C_OUTLINE_IT(outlines);
+        int nboxes = boxes.Count;
+        for (int i = 0; i < nboxes; ++i)
+        {
+            Box box = boxes.GetBox(i, L.L_CLONE);
+            ICOORD top_left = new ICOORD((short)box.X, (short)box.Y);
+            ICOORD bot_right = new ICOORD((short)(box.X + box.Width), (short)(box.Y + box.Height));
+            CRACKEDGE startpt = new CRACKEDGE();
+            startpt.pos = top_left;
+            C_OUTLINE outline = new C_OUTLINE(startpt, top_left, bot_right, 0);
+            outline_it.AddAfterThenMove(outline);
+        }
+        C_BLOB_LIST block_blobs = new C_BLOB_LIST();
+        C_BLOB_IT block_blob_it = new C_BLOB_IT(block_blobs);
+        C_BLOB.ConstructBlobsFromOutlines(true, outlines, block_blob_it, null);
+        C_BLOB_IT blob_it = new C_BLOB_IT(blobs);
+        blob_it.AddListAfter(block_blobs);
+    }
+
     // linefind.cpp: FindLineVectors.
     private static void FindLineVectors(ICOORD bleft, ICOORD tright, BLOBNBOX_LIST line_bblobs,
                                         ref int vertical_x, ref int vertical_y,
@@ -238,6 +318,133 @@ internal static class LineFind
                 }
             }
         }
+    }
+
+    // linefind.cpp: FindAndRemoveVLines.
+    private static void FindAndRemoveVLines(Image? pix_intersections, ref int vertical_x,
+                                            ref int vertical_y, ref Image? pix_vline,
+                                            Image pix_non_vline, Image src_pix,
+                                            ConsList<TabVector> vectors)
+    {
+        if (pix_vline == null)
+        {
+            return;
+        }
+        C_BLOB_LIST line_cblobs = new C_BLOB_LIST();
+        BLOBNBOX_LIST line_bblobs = new BLOBNBOX_LIST();
+        GetLineBoxes(false, pix_vline, pix_intersections ?? new Image(null), line_cblobs, line_bblobs);
+        ICOORD bleft = new ICOORD(0, 0);
+        ICOORD tright = new ICOORD((short)src_pix.Pix!.Width, (short)src_pix.Pix.Height);
+        FindLineVectors(bleft, tright, line_bblobs, ref vertical_x, ref vertical_y, vectors);
+        if (!vectors.Empty())
+        {
+            RemoveUnusedLineSegments(false, line_bblobs, pix_vline);
+            SubtractLinesAndResidue(pix_vline, pix_non_vline, src_pix);
+            ICOORD vertical = new ICOORD();
+            vertical.set_with_shrink(vertical_x, vertical_y);
+            TabVector.MergeSimilarTabVectors(vertical, vectors, null);
+        }
+        else
+        {
+            pix_vline.Destroy();
+            pix_vline = null;
+        }
+    }
+
+    // linefind.cpp: FindAndRemoveHLines.
+    private static void FindAndRemoveHLines(Image? pix_intersections, int vertical_x,
+                                            int vertical_y, ref Image? pix_hline,
+                                            Image pix_non_hline, Image src_pix,
+                                            ConsList<TabVector> vectors)
+    {
+        if (pix_hline == null)
+        {
+            return;
+        }
+        C_BLOB_LIST line_cblobs = new C_BLOB_LIST();
+        BLOBNBOX_LIST line_bblobs = new BLOBNBOX_LIST();
+        GetLineBoxes(true, pix_hline, pix_intersections ?? new Image(null), line_cblobs, line_bblobs);
+        int width = src_pix.Pix!.Width;
+        int height = src_pix.Pix.Height;
+        ICOORD bleft = new ICOORD(0, 0);
+        ICOORD tright = new ICOORD((short)height, (short)width);
+        FindLineVectors(bleft, tright, line_bblobs, ref vertical_x, ref vertical_y, vectors);
+        if (!vectors.Empty())
+        {
+            RemoveUnusedLineSegments(true, line_bblobs, pix_hline);
+            SubtractLinesAndResidue(pix_hline, pix_non_hline, src_pix);
+            ICOORD vertical = new ICOORD();
+            vertical.set_with_shrink(vertical_x, vertical_y);
+            TabVector.MergeSimilarTabVectors(vertical, vectors, null);
+            ConsList<TabVector>.Iterator h_it = new ConsList<TabVector>.Iterator(vectors);
+            for (h_it.MarkCyclePt(); !h_it.CycledList(); h_it.Forward())
+            {
+                h_it.Data().XYFlip();
+            }
+        }
+        else
+        {
+            pix_hline.Destroy();
+            pix_hline = null;
+        }
+    }
+
+    // linefind.cpp: FindAndRemoveLines.
+    internal static void FindAndRemoveLines(int resolution, Image pix, out int vertical_x,
+                                            out int vertical_y, out Image? pix_music_mask,
+                                            ConsList<TabVector> v_lines, ConsList<TabVector> h_lines)
+    {
+        vertical_x = 0;
+        vertical_y = 1;
+        GetLineMasks(resolution, pix, true, out Image? pix_vline, out Image? pix_non_vline,
+                     out Image? pix_hline, out Image? pix_non_hline,
+                     out Image? pix_intersections, out pix_music_mask);
+        if (pix_vline != null && pix_non_vline != null)
+        {
+            FindAndRemoveVLines(pix_intersections, ref vertical_x, ref vertical_y, ref pix_vline,
+                                pix_non_vline, pix, v_lines);
+        }
+        if (pix_intersections != null)
+        {
+            pix_intersections.Destroy();
+            pix_intersections = null;
+        }
+        if (pix_hline != null)
+        {
+            if (pix_vline != null)
+            {
+                pix_intersections = new Image(Pix.And(null, pix_vline.Pix!, pix_hline.Pix!));
+            }
+            if (FilterFalsePositives(resolution, pix_non_hline!, pix_intersections ?? new Image(null), pix_hline) == 0)
+            {
+                pix_hline.Destroy();
+                pix_hline = null;
+            }
+        }
+        FindAndRemoveHLines(pix_intersections, vertical_x, vertical_y, ref pix_hline,
+                            pix_non_hline ?? new Image(null), pix, h_lines);
+        if (pix_intersections != null)
+        {
+            pix_intersections.Destroy();
+            pix_intersections = null;
+        }
+        if (pix_vline != null && pix_hline != null)
+        {
+            pix_intersections = new Image(Pix.And(null, pix_vline.Pix!, pix_hline.Pix!));
+            Image pix_join_residue = new Image(Pix.DilateBrick(null, pix_intersections.Pix!, 5, 5));
+            Pix.SeedfillBinary(pix_join_residue.Pix!, pix_join_residue.Pix!, pix.Pix!, 8);
+            Pix.Subtract(pix.Pix!, pix.Pix!, pix_join_residue.Pix!);
+            pix_join_residue.Destroy();
+        }
+        if (pix_music_mask != null)
+        {
+            Pix.Subtract(pix.Pix!, pix.Pix!, pix_music_mask.Pix!);
+        }
+        pix_vline?.Destroy();
+        pix_non_vline?.Destroy();
+        pix_hline?.Destroy();
+        pix_non_hline?.Destroy();
+        pix_intersections?.Destroy();
     }
 
     // linefind.cpp: GetLineMasks.

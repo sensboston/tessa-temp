@@ -82,6 +82,150 @@ internal sealed class TabVector
         return copy;
     }
 
+    // tabvector.cpp: TabVector::MergeSimilarTabVectors.
+    internal static void MergeSimilarTabVectors(ICOORD vertical, ConsList<TabVector> vectors, BlobGrid? grid)
+    {
+        const int kSimilarVectorDist = 10;
+        const int kSimilarRaggedDist = 50;
+        ConsList<TabVector>.Iterator it1 = new ConsList<TabVector>.Iterator(vectors);
+        for (it1.MarkCyclePt(); !it1.CycledList(); it1.Forward())
+        {
+            TabVector v1 = it1.Data();
+            ConsList<TabVector>.Iterator it2 = new ConsList<TabVector>.Iterator(it1);
+            it2.Forward();
+            for (; !it2.AtFirst(); it2.Forward())
+            {
+                TabVector v2 = it2.Data();
+                if (v2.SimilarTo(vertical, v1, grid, kSimilarVectorDist, kSimilarRaggedDist))
+                {
+                    v2.MergeWith(vertical, it1.Extract()!);
+                    break;
+                }
+            }
+        }
+    }
+
+    // tabvector.cpp: TabVector::SimilarTo.
+    private bool SimilarTo(ICOORD vertical, TabVector other, BlobGrid? grid,
+                           int similar_vector_dist, int similar_ragged_dist)
+    {
+        if ((IsRightTab() && other.IsRightTab()) || (IsLeftTab() && other.IsLeftTab()))
+        {
+            if (ExtendedOverlap(other.extended_ymax_, other.extended_ymin_) < 0)
+            {
+                return false;
+            }
+            int v_scale = Math.Abs(vertical.y());
+            if (v_scale == 0)
+            {
+                v_scale = 1;
+            }
+            if (sort_key_ + similar_vector_dist * v_scale >= other.sort_key_ &&
+                sort_key_ - similar_vector_dist * v_scale <= other.sort_key_)
+            {
+                return true;
+            }
+            if (!IsRagged() || !other.IsRagged() ||
+                sort_key_ + similar_ragged_dist * v_scale < other.sort_key_ ||
+                sort_key_ - similar_ragged_dist * v_scale > other.sort_key_)
+            {
+                return false;
+            }
+            if (grid == null)
+            {
+                return true;
+            }
+            TabVector mover = IsRightTab() && sort_key_ < other.sort_key_ ? this : other;
+            int top_y = mover.endpt_.y();
+            int bottom_y = mover.startpt_.y();
+            int left = Math.Min(mover.XAtY(top_y), mover.XAtY(bottom_y));
+            int right = Math.Max(mover.XAtY(top_y), mover.XAtY(bottom_y));
+            int shift = Math.Abs(sort_key_ - other.sort_key_) / v_scale;
+            if (IsRightTab())
+            {
+                right += shift;
+            }
+            else
+            {
+                left -= shift;
+            }
+            GridSearch<BLOBNBOX> vsearch = new GridSearch<BLOBNBOX>(grid);
+            vsearch.StartVerticalSearch(left, right, top_y);
+            BLOBNBOX? blob;
+            while ((blob = vsearch.NextVerticalSearch(true)) != null)
+            {
+                TBOX box = blob.bounding_box();
+                if (box.top() > bottom_y)
+                {
+                    return true;
+                }
+                if (box.bottom() < top_y)
+                {
+                    continue;
+                }
+                int left_at_box = XAtY(box.bottom());
+                int right_at_box = left_at_box;
+                if (IsRightTab())
+                {
+                    right_at_box += shift;
+                }
+                else
+                {
+                    left_at_box -= shift;
+                }
+                if (Math.Min(right_at_box, box.right()) > Math.Max(left_at_box, box.left()))
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
+        return false;
+    }
+
+    // tabvector.h: TabVector::ExtendedOverlap.
+    private int ExtendedOverlap(int top_y, int bottom_y)
+    {
+        return Math.Min(top_y, extended_ymax_) - Math.Max(bottom_y, extended_ymin_);
+    }
+
+    // tabvector.cpp: TabVector::MergeWith.
+    private void MergeWith(ICOORD vertical, TabVector other)
+    {
+        extended_ymin_ = Math.Min(extended_ymin_, other.extended_ymin_);
+        extended_ymax_ = Math.Max(extended_ymax_, other.extended_ymax_);
+        if (other.IsRagged())
+        {
+            alignment_ = other.alignment_;
+        }
+        ConsList<BLOBNBOX>.Iterator it1 = new ConsList<BLOBNBOX>.Iterator(boxes_);
+        ConsList<BLOBNBOX>.Iterator it2 = new ConsList<BLOBNBOX>.Iterator(other.boxes_);
+        while (!it2.Empty())
+        {
+            BLOBNBOX bbox2 = it2.Extract()!;
+            it2.Forward();
+            TBOX box2 = bbox2.bounding_box();
+            BLOBNBOX bbox1 = it1.Data();
+            TBOX box1 = bbox1.bounding_box();
+            while (box1.bottom() < box2.bottom() && !it1.AtLast())
+            {
+                it1.Forward();
+                bbox1 = it1.Data();
+                box1 = bbox1.bounding_box();
+            }
+            if (box1.bottom() < box2.bottom())
+            {
+                it1.AddToEnd(bbox2);
+            }
+            else if (bbox1 != bbox2)
+            {
+                it1.AddBeforeStayPut(bbox2);
+            }
+        }
+        Fit(vertical, true);
+        other.boxes_.ShallowClear();
+    }
+
     // tabvector.cpp: TabVector::SetYStart.
     internal void SetYStart(int start_y)
     {
