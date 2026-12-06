@@ -1,0 +1,154 @@
+// Port of Tesseract 5.5.5 src/textord/imagefind.h and imagefind.cpp, pixel helpers only.
+// Not ported: FindImagePartitions and TransferImagePartsToImageMask and their ColPartitionGrid
+// helpers; these depend on M4.10 partition-grid work. FindImages' image-component pipeline remains
+// to be completed. DebugPixa and image display helpers are intentionally omitted.
+
+using System;
+using Leptonica;
+using Tesseract.CCStruct;
+
+namespace Tesseract.Textord;
+
+// imagefind.h: ImageFind. Static pixel-level image analysis helpers.
+internal static class ImageFind
+{
+    // imagefind.cpp: ImageFind::BoundsWithinRect.
+    // Shrinks the rectangle to the bounds of its foreground pixels.
+    internal static bool BoundsWithinRect(Image image, ref int x_start, ref int y_start,
+                                          ref int x_end, ref int y_end)
+    {
+        Pix? pix = image.Pix;
+        if (pix == null)
+        {
+            return false;
+        }
+        int left = Math.Max(0, x_start);
+        int top = Math.Max(0, y_start);
+        int right = Math.Min(pix.Width, x_end);
+        int bottom = Math.Min(pix.Height, y_end);
+        int min_x = right;
+        int min_y = bottom;
+        int max_x = left - 1;
+        int max_y = top - 1;
+        for (int y = top; y < bottom; ++y)
+        {
+            for (int x = left; x < right; ++x)
+            {
+                pix.GetPixel(x, y, out uint pixel);
+                if (pixel != 0)
+                {
+                    min_x = Math.Min(min_x, x);
+                    min_y = Math.Min(min_y, y);
+                    max_x = Math.Max(max_x, x);
+                    max_y = Math.Max(max_y, y);
+                }
+            }
+        }
+        if (max_x < min_x || max_y < min_y)
+        {
+            return false;
+        }
+        x_start = min_x;
+        y_start = min_y;
+        x_end = max_x + 1;
+        y_end = max_y + 1;
+        return true;
+    }
+
+    // imagefind.cpp: ImageFind::ColorDistanceFromLine.
+    // Returns the squared Euclidean distance from an RGB point to an RGB line.
+    internal static double ColorDistanceFromLine(byte[] line1, byte[] line2, byte[] point)
+    {
+        int[] line_vector = new int[4];
+        int[] point_vector = new int[4];
+        for (int i = 0; i < 4; ++i)
+        {
+            line_vector[i] = (int)line2[i] - (int)line1[i];
+            point_vector[i] = (int)point[i] - (int)line1[i];
+        }
+        line_vector[3] = 0;
+        int[] cross = new int[4];
+        cross[0] = line_vector[1] * point_vector[2] - line_vector[2] * point_vector[1];
+        cross[1] = line_vector[2] * point_vector[0] - line_vector[0] * point_vector[2];
+        cross[2] = line_vector[0] * point_vector[1] - line_vector[1] * point_vector[0];
+        cross[3] = 0;
+        double cross_sq = 0.0;
+        double line_sq = 0.0;
+        for (int i = 0; i < 4; ++i)
+        {
+            cross_sq += (double)cross[i] * cross[i];
+            line_sq += (double)line_vector[i] * line_vector[i];
+        }
+        if (line_sq == 0.0)
+        {
+            return 0.0;
+        }
+        return cross_sq / line_sq;
+    }
+
+    // imagefind.cpp: ImageFind::CountPixelsInRotatedBox.
+    // Counts foreground pixels in a box after mapping it from page coordinates to pix coordinates.
+    internal static int CountPixelsInRotatedBox(TBOX box, TBOX image_box, FCOORD rotation, Image image)
+    {
+        Pix? pix = image.Pix;
+        if (pix == null)
+        {
+            return 0;
+        }
+        box &= image_box;
+        if (box.null_box())
+        {
+            return 0;
+        }
+        box.rotate(rotation);
+        image_box.rotate(rotation);
+        int count = 0;
+        int x0 = box.left() - image_box.left();
+        int y0 = image_box.top() - box.top();
+        for (int y = 0; y < box.height(); ++y)
+        {
+            for (int x = 0; x < box.width(); ++x)
+            {
+                int px = x0 + x;
+                int py = y0 + y;
+                if (px >= 0 && px < pix.Width && py >= 0 && py < pix.Height)
+                {
+                    pix.GetPixel(px, py, out uint pixel);
+                    if (pixel != 0)
+                    {
+                        ++count;
+                    }
+                }
+            }
+        }
+        return count;
+    }
+
+    // imagefind.cpp: ImageFind::BlankImageInBetween.
+    // Returns true if the intervening region contains no foreground pixels.
+    internal static bool BlankImageInBetween(TBOX box1, TBOX box2, TBOX image_box,
+                                             FCOORD rotation, Image image)
+    {
+        TBOX search_box = box1;
+        search_box += box2;
+        if (box1.x_gap(box2) >= box1.y_gap(box2))
+        {
+            if (box1.x_gap(box2) <= 0)
+            {
+                return true;
+            }
+            search_box.set_left(Math.Min(box1.right(), box2.right()));
+            search_box.set_right(Math.Max(box1.left(), box2.left()));
+        }
+        else
+        {
+            if (box1.y_gap(box2) <= 0)
+            {
+                return true;
+            }
+            search_box.set_top(Math.Max(box1.bottom(), box2.bottom()));
+            search_box.set_bottom(Math.Min(box1.top(), box2.top()));
+        }
+        return CountPixelsInRotatedBox(search_box, image_box, rotation, image) == 0;
+    }
+}
