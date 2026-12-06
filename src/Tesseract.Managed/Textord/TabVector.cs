@@ -562,6 +562,62 @@ internal sealed class TabVector
         return it.Data();
     }
 
+    // tabvector.cpp: TabVector::SimilarTo.
+    // Checks alignment side, extended overlap, and the upstream aligned/ragged distance tolerance.
+    internal bool SimilarTo(ICOORD vertical, TabVector other)
+    {
+        if (!((IsRightTab() && other.IsRightTab()) || (IsLeftTab() && other.IsLeftTab())))
+        {
+            return false;
+        }
+        if (ExtendedOverlap(other.extended_ymax_, other.extended_ymin_) < 0)
+        {
+            return false;
+        }
+        int scale = Math.Abs((int)vertical.y());
+        if (scale == 0)
+        {
+            scale = 1;
+        }
+        if (sort_key_ + 10 * scale >= other.sort_key_ &&
+            sort_key_ - 10 * scale <= other.sort_key_)
+        {
+            return true;
+        }
+        if (!IsRagged() || !other.IsRagged() ||
+            sort_key_ + 50 * scale < other.sort_key_ ||
+            sort_key_ - 50 * scale > other.sort_key_)
+        {
+            return false;
+        }
+        // A null grid in upstream means there are no further obstacles to test.
+        return true;
+    }
+
+    // tabvector.cpp: TabVector::MergeSimilarTabVectors.
+    // Merges adjacent vectors when their side, extent and distance satisfy SimilarTo.
+    internal static void MergeSimilarTabVectors(ICOORD vertical, ConsList<TabVector> vectors)
+    {
+        ConsList<TabVector>.Iterator first = new ConsList<TabVector>.Iterator(vectors);
+        for (first.MarkCyclePt(); !first.CycledList(); first.Forward())
+        {
+            ConsList<TabVector>.Iterator second = new ConsList<TabVector>.Iterator(first);
+            second.Forward();
+            while (!second.AtFirst())
+            {
+                TabVector candidate = second.Data();
+                if (candidate.SimilarTo(vertical, first.Data()))
+                {
+                    TabVector removed = first.Data();
+                    first.Extract();
+                    candidate.MergeWith(vertical, removed);
+                    break;
+                }
+                second.Forward();
+            }
+        }
+    }
+
     // tabvector.cpp: TabVector::MergeWith.
     // Merges ordered box lists, refits in parallel, and transfers partner references.
     internal void MergeWith(ICOORD vertical, TabVector other)
