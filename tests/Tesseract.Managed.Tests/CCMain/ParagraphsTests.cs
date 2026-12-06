@@ -59,4 +59,64 @@ public sealed class ParagraphsTests
         Assert.False(emptyStarts);
         Assert.True(emptyEnds);
     }
+
+    // paragraphs.cpp: RowScratchRegisters::Init, AddStartLine and GetLineType.
+    [Fact]
+    public void RowScratchRegistersTrackStartAndBodyHypotheses()
+    {
+        var info = new RowInfo
+        {
+            pix_ldistance = 20,
+            pix_rdistance = 5
+        };
+        var row = new RowScratchRegisters();
+        row.Init(info);
+        var model = new ParagraphModel(ParagraphJustification.JUSTIFICATION_LEFT, 0, 20, 0, 0);
+
+        Assert.Equal(20, row.lindent_);
+        Assert.Equal(5, row.rindent_);
+        Assert.Equal(LineType.LT_UNKNOWN, row.GetLineType());
+
+        row.AddStartLine(model);
+        Assert.Equal(LineType.LT_START, row.GetLineType());
+        Assert.Equal(LineType.LT_START, row.GetLineType(model));
+
+        row.AddBodyLine(model);
+        Assert.Equal(LineType.LT_MULTIPLE, row.GetLineType(model));
+        row.SetUnknown();
+        Assert.Equal(LineType.LT_UNKNOWN, row.GetLineType());
+    }
+
+    // paragraphs.cpp: ValidFirstLine and ValidBodyLine.
+    [Fact]
+    public void ParagraphModelMatchesExpectedLeftIndents()
+    {
+        var model = new ParagraphModel(ParagraphJustification.JUSTIFICATION_LEFT, 0, 20, 0, 0);
+        var first = new RowScratchRegisters();
+        first.Init(new RowInfo { pix_ldistance = 20 });
+        var body = new RowScratchRegisters();
+        body.Init(new RowInfo { pix_ldistance = 0 });
+        var rows = new System.Collections.Generic.List<RowScratchRegisters> { first, body };
+
+        Assert.True(Paragraphs.ValidFirstLine(rows, 0, model));
+        Assert.False(Paragraphs.ValidBodyLine(rows, 0, model));
+        Assert.True(Paragraphs.ValidBodyLine(rows, 1, model));
+        Assert.False(Paragraphs.ValidFirstLine(rows, 1, model));
+        Assert.True(Paragraphs.RowsFitModel(rows, 0, 2, model));
+    }
+
+    // paragraphs.cpp: ParagraphTheory::AddModel, Fits and IndexOf.
+    [Fact]
+    public void ParagraphTheoryReusesComparableModels()
+    {
+        var models = new System.Collections.Generic.List<ParagraphModel>();
+        var theory = new ParagraphTheory(models);
+        var first = new ParagraphModel(ParagraphJustification.JUSTIFICATION_LEFT, 0, 20, 0, 0);
+        ParagraphModel stored = theory.AddModel(first);
+        ParagraphModel same = theory.AddModel(new ParagraphModel(ParagraphJustification.JUSTIFICATION_LEFT,
+                                                                 0, 20, 0, 0));
+        Assert.Same(stored, same);
+        Assert.Equal(0, theory.IndexOf(stored));
+        Assert.Equal(-1, theory.IndexOf(first));
+    }
 }

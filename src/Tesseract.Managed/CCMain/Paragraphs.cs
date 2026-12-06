@@ -36,7 +36,7 @@ internal sealed class RowInfo
 }
 
 /// <summary>Paragraph detection helpers (paragraphs.cpp).</summary>
-internal static class Paragraphs
+internal static partial class Paragraphs
 {
     // paragraphs.cpp: IsLatinLetter.
     private static bool IsLatinLetter(int ch)
