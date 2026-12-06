@@ -251,9 +251,17 @@ public sealed class ColPartitionDifferentialTests
         ColPartition_LIST list = new ColPartition_LIST();
         FillParts(boxes, 0, 60, list);
         ColPartition_IT it = new ColPartition_IT(list);
+        List<ColPartition> ps = new List<ColPartition>();
         for (it.MarkCyclePt(); !it.CycledList(); it.Forward())
         {
+            ps.Add(it.Data());
             lines.Add(PartText(it.Data()));
+        }
+        // ColPartition::OKMergeOverlap for neighbouring pairs, with two overlap allowances.
+        for (int i = 0; i + 1 < ps.Count; i++)
+        {
+            lines.Add("merge " + N(i) + " ok0=" + B(ps[i].OKMergeOverlap(ps[i], ps[i + 1], 0)) +
+                      " ok5=" + B(ps[i].OKMergeOverlap(ps[i], ps[i + 1], 5)));
         }
     }
 

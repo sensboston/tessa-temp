@@ -278,8 +278,16 @@ void section_parts(Lines &lines, const std::vector<TBOX> &boxes) {
   ColPartition_LIST list;
   fill_parts(boxes, 0, 60, &list);
   ColPartition_IT it(&list);
+  std::vector<ColPartition *> ps;
   for (it.mark_cycle_pt(); !it.cycled_list(); it.forward()) {
+    ps.push_back(it.data());
     lines.push_back(part_text(it.data()));
+  }
+  // ColPartition::OKMergeOverlap for neighbouring pairs, with two overlap allowances.
+  for (size_t i = 0; i + 1 < ps.size(); ++i) {
+    lines.push_back("merge " + N(static_cast<int>(i)) + " ok0=" +
+                    B(ps[i]->OKMergeOverlap(*ps[i], *ps[i + 1], 0, false)) + " ok5=" +
+                    B(ps[i]->OKMergeOverlap(*ps[i], *ps[i + 1], 5, false)));
   }
 }
 
