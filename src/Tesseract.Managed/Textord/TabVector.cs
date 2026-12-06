@@ -49,6 +49,7 @@ internal sealed class TabVector
     private int mean_width_;
     private bool intersects_other_lines_;
     private TabAlignment alignment_;
+    private bool needs_refit_;
     private readonly ConsList<BLOBNBOX> boxes_ = new ConsList<BLOBNBOX>();
 
     // tabvector.cpp: TabVector::TabVector(int extended_ymin, int extended_ymax,
@@ -62,6 +63,122 @@ internal sealed class TabVector
         alignment_ = alignment;
         ConsList<BLOBNBOX>.Iterator it = new ConsList<BLOBNBOX>.Iterator(boxes_);
         it.AddListAfter(boxes);
+    }
+
+    // tabvector.h: TabVector::TabVector.
+    private TabVector()
+    {
+    }
+
+    // tabvector.cpp: TabVector::ShallowCopy.
+    internal TabVector ShallowCopy()
+    {
+        TabVector copy = new TabVector();
+        copy.startpt_ = startpt_;
+        copy.endpt_ = endpt_;
+        copy.alignment_ = alignment_;
+        copy.extended_ymax_ = extended_ymax_;
+        copy.extended_ymin_ = extended_ymin_;
+        copy.intersects_other_lines_ = intersects_other_lines_;
+        return copy;
+    }
+
+    // tabvector.cpp: TabVector::SetYStart.
+    internal void SetYStart(int start_y)
+    {
+        startpt_.set_x((short)XAtY(start_y));
+        startpt_.set_y((short)start_y);
+    }
+
+    // tabvector.cpp: TabVector::SetYEnd.
+    internal void SetYEnd(int end_y)
+    {
+        endpt_.set_x((short)XAtY(end_y));
+        endpt_.set_y((short)end_y);
+    }
+
+    // tabvector.cpp: TabVector::Rotate.
+    internal void Rotate(FCOORD rotation)
+    {
+        startpt_.rotate(rotation);
+        endpt_.rotate(rotation);
+        int dx = endpt_.x() - startpt_.x();
+        int dy = endpt_.y() - startpt_.y();
+        if ((dy < 0 && Math.Abs(dy) > Math.Abs(dx)) || (dx < 0 && Math.Abs(dx) > Math.Abs(dy)))
+        {
+            (startpt_, endpt_) = (endpt_, startpt_);
+        }
+    }
+
+    // tabvector.h: TabVector::Freeze.
+    internal void Freeze()
+    {
+        boxes_.ShallowClear();
+    }
+
+    // tabvector.h: TabVector::XYFlip.
+    internal void XYFlip()
+    {
+        int x = startpt_.y();
+        startpt_.set_y((short)startpt_.x());
+        startpt_.set_x((short)x);
+        x = endpt_.y();
+        endpt_.set_y((short)endpt_.x());
+        endpt_.set_x((short)x);
+    }
+
+    // tabvector.h: TabVector::ReflectInYAxis.
+    internal void ReflectInYAxis()
+    {
+        startpt_.set_x((short)-startpt_.x());
+        endpt_.set_x((short)-endpt_.x());
+        sort_key_ = -sort_key_;
+        if (alignment_ == TabAlignment.TA_LEFT_ALIGNED)
+        {
+            alignment_ = TabAlignment.TA_RIGHT_ALIGNED;
+        }
+        else if (alignment_ == TabAlignment.TA_RIGHT_ALIGNED)
+        {
+            alignment_ = TabAlignment.TA_LEFT_ALIGNED;
+        }
+        if (alignment_ == TabAlignment.TA_LEFT_RAGGED)
+        {
+            alignment_ = TabAlignment.TA_RIGHT_RAGGED;
+        }
+        else if (alignment_ == TabAlignment.TA_RIGHT_RAGGED)
+        {
+            alignment_ = TabAlignment.TA_LEFT_RAGGED;
+        }
+    }
+
+    // tabvector.cpp: TabVector::ExtendToBox.
+    internal void ExtendToBox(BLOBNBOX new_blob)
+    {
+        TBOX new_box = new_blob.bounding_box();
+        ConsList<BLOBNBOX>.Iterator it = new ConsList<BLOBNBOX>.Iterator(boxes_);
+        if (!it.Empty())
+        {
+            BLOBNBOX blob = it.Data();
+            TBOX box = blob.bounding_box();
+            while (!it.AtLast() && box.top() <= new_box.top())
+            {
+                if (blob == new_blob)
+                {
+                    return;
+                }
+                it.Forward();
+                blob = it.Data();
+                box = blob.bounding_box();
+            }
+            if (box.top() >= new_box.top())
+            {
+                it.AddBeforeStayPut(new_blob);
+                needs_refit_ = true;
+                return;
+            }
+        }
+        needs_refit_ = true;
+        it.AddAfterStayPut(new_blob);
     }
 
     // tabvector.cpp: TabVector::FitVector.
