@@ -410,11 +410,21 @@ public sealed class ColPartitionDifferentialTests
             WorkingPartSet ws = wit.Data();
             lines.Add("W2 col=" + (ws.column() == null ? "null" : BoxText(ws.column()!.bounding_box())));
         }
+        // Three working sets made directly with the constructor, so that the AddPartition and MakeBlocks
+        // checks do not depend on ChangeWorkColumns making sets for this input.
+        WorkingPartSet_LIST direct = new WorkingPartSet_LIST();
+        WorkingPartSet_IT dit = new WorkingPartSet_IT(direct);
+        for (int c = 0; c < 3 && c < boxes.Count; c++)
+        {
+            dit.AddToEnd(new WorkingPartSet(MakePart(boxes[c])));
+        }
+        lines.Add("direct " + N(direct.Length()));
         // The partitions 40 to 60 go into the working sets round-robin with WorkingPartSet::AddPartition.
         List<WorkingPartSet> sets = new List<WorkingPartSet>();
-        for (wit.MarkCyclePt(); !wit.CycledList(); wit.Forward())
+        dit.MoveToFirst();
+        for (dit.MarkCyclePt(); !dit.CycledList(); dit.Forward())
         {
-            sets.Add(wit.Data());
+            sets.Add(dit.Data());
         }
         // AddPartition takes ownership of the partition, so each one is made here and not kept in a
         // second list (the native harness would free it twice).
@@ -426,10 +436,10 @@ public sealed class ColPartitionDifferentialTests
                 sets[k % sets.Count].AddPartition(MakePart(boxes[i]));
             }
         }
-        wit.MoveToFirst();
-        for (wit.MarkCyclePt(); !wit.CycledList(); wit.Forward())
+        dit.MoveToFirst();
+        for (dit.MarkCyclePt(); !dit.CycledList(); dit.Forward())
         {
-            WorkingPartSet ws = wit.Data();
+            WorkingPartSet ws = dit.Data();
             BLOCK_LIST blocks = new BLOCK_LIST();
             TO_BLOCK_LIST toBlocks = new TO_BLOCK_LIST();
             ws.ExtractCompletedBlocks(bleft, tright, kResolution, used, blocks, toBlocks);

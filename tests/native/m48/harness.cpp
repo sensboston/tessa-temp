@@ -433,10 +433,19 @@ void section_working(Lines &lines, const std::vector<TBOX> &boxes, int w, int h)
     WorkingPartSet *ws = wit.data();
     lines.push_back("W2 col=" + (ws->column() == nullptr ? std::string("null") : box_text(ws->column()->bounding_box())));
   }
+  // Three working sets made directly with the constructor, so that the AddPartition and MakeBlocks
+  // checks do not depend on ChangeWorkColumns making sets for this input.
+  WorkingPartSet_LIST direct;
+  WorkingPartSet_IT dit(&direct);
+  for (size_t c = 0; c < 3 && c < boxes.size(); ++c) {
+    dit.add_to_end(new WorkingPartSet(make_part(boxes[c])));
+  }
+  lines.push_back("direct " + N(direct.length()));
   // The partitions 40 to 60 go into the working sets round-robin with WorkingPartSet::AddPartition.
   std::vector<WorkingPartSet *> sets;
-  for (wit.mark_cycle_pt(); !wit.cycled_list(); wit.forward()) {
-    sets.push_back(wit.data());
+  dit.move_to_first();
+  for (dit.mark_cycle_pt(); !dit.cycled_list(); dit.forward()) {
+    sets.push_back(dit.data());
   }
   // AddPartition takes ownership of the partition, so each one is made here and not kept in a
   // second list (that would free it twice).
@@ -445,9 +454,9 @@ void section_working(Lines &lines, const std::vector<TBOX> &boxes, int w, int h)
       sets[k % sets.size()]->AddPartition(make_part(boxes[i]));
     }
   }
-  wit.move_to_first();
-  for (wit.mark_cycle_pt(); !wit.cycled_list(); wit.forward()) {
-    WorkingPartSet *ws = wit.data();
+  dit.move_to_first();
+  for (dit.mark_cycle_pt(); !dit.cycled_list(); dit.forward()) {
+    WorkingPartSet *ws = dit.data();
     tesseract::BLOCK_LIST blocks;
     tesseract::TO_BLOCK_LIST to_blocks;
     ws->ExtractCompletedBlocks(bleft, tright, kResolution, &used, &blocks, &to_blocks);
