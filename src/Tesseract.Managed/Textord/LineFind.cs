@@ -72,7 +72,7 @@ internal static class LineFinder
                 vector.set_endpt(new ICOORD((short)(x + width), (short)(image_height - y)));
             }
             vector.Freeze();
-            output.AddToEnd(vector);
+            new ConsList<TabVector>.Iterator(output).AddToEnd(vector);
         }
     }
 

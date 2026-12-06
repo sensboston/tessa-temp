@@ -241,9 +241,9 @@ internal sealed class TabVector
         int start_x = startpt_.x();
         int end_x = endpt_.x();
         startpt_.set_x(startpt_.y());
-        startpt_.set_y(start_x);
+        startpt_.set_y((short)start_x);
         endpt_.set_x(endpt_.y());
-        endpt_.set_y(end_x);
+        endpt_.set_y((short)end_x);
     }
 
     // tabvector.h: TabVector::BoxCount.
@@ -412,7 +412,7 @@ internal sealed class TabVector
         alignment_ = alignment;
         needs_refit_ = true;
         needs_evaluation_ = true;
-        boxes_.AddToEnd(blob);
+        new ConsList<BLOBNBOX>.Iterator(boxes_).AddToEnd(blob);
         TBOX box = blob.bounding_box();
         if (IsLeftTab())
         {

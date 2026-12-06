@@ -131,7 +131,7 @@ internal static class ImageFind
     }
 
     // imagefind.cpp: pixNearlyRectangular.
-    internal static bool PixNearlyRectangular(Image pix, double min_fraction, double max_fraction,
+    internal static bool PixNearlyRectangular(Pix pix, double min_fraction, double max_fraction,
                                               double max_skew_gradient, ref int x_start,
                                               ref int y_start, ref int x_end, ref int y_end)
     {
