@@ -7,11 +7,10 @@
 // - BoxCount, IsLeftTab, IsRightTab, IsRagged, SortKey, XAtY (both overloads), the accessors used
 //   by AlignedBlob and the tests (startpt, endpt, extended_ymin, sort_key, mean_width,
 //   intersects_other_lines, boxes).
-// Not ported yet (M4.4): the partners and constraints (TabVector_LIST, TabConstraint, top and
-// bottom constraints), percent_score_, the needs_refit_ and needs_evaluation_ flags (only Evaluate
-// and the merge code read them), Evaluate, MergeWith and the other merge functions, ExtendToBox,
-// SetYStart, SetYEnd, Rotate, the ragged copy constructor, ShallowCopy, Freeze, the XYFlip and
-// ReflectInYAxis helpers, Delete, Print, Debug and Display.
+// Not ported yet (M4.4): Evaluate (sets percent_score_) and FitAndEvaluateIfNeeded; both require
+// TabFind. Print, Debug and Display are debug output/drawing and are omitted. The ragged copy constructor,
+// constraints, partner management, Delete, merge functions, ExtendToBox, SetYStart, SetYEnd,
+// Rotate, ShallowCopy, Freeze, XYFlip and ReflectInYAxis are ported.
 //
 // Notes on fidelity:
 // - BLOBNBOX_CLIST is ConsList<BLOBNBOX>; boxes_ is that list.
@@ -49,7 +48,14 @@ internal sealed class TabVector
     private int mean_width_;
     private bool intersects_other_lines_;
     private TabAlignment alignment_;
+    private bool needs_refit_;
+    private bool needs_evaluation_;
+    internal bool needs_refit() => needs_refit_;
+    internal bool needs_evaluation() => needs_evaluation_;
+    private ConsList<TabConstraint>? top_constraints_;
+    private ConsList<TabConstraint>? bottom_constraints_;
     private readonly ConsList<BLOBNBOX> boxes_ = new ConsList<BLOBNBOX>();
+    private readonly ConsList<TabVector> partners_ = new ConsList<TabVector>();
 
     // tabvector.cpp: TabVector::TabVector(int extended_ymin, int extended_ymax,
     // TabAlignment alignment, BLOBNBOX_CLIST *boxes). The list of boxes is moved, not copied.
@@ -59,9 +65,559 @@ internal sealed class TabVector
         extended_ymax_ = extended_ymax;
         sort_key_ = 0;
         mean_width_ = 0;
+        needs_refit_ = true;
+        needs_evaluation_ = true;
         alignment_ = alignment;
         ConsList<BLOBNBOX>.Iterator it = new ConsList<BLOBNBOX>.Iterator(boxes_);
         it.AddListAfter(boxes);
+    }
+
+    // tabvector.h: TabVector::TabVector.
+    internal TabVector()
+    {
+    }
+
+    // tabvector.cpp: TabVector::TabVector(const TabVector&, TabAlignment, const ICOORD&, BLOBNBOX*).
+    internal TabVector(TabVector src, TabAlignment alignment, ICOORD vertical_skew, BLOBNBOX blob)
+    {
+        extended_ymin_ = src.extended_ymin_;
+        extended_ymax_ = src.extended_ymax_;
+        needs_refit_ = true;
+        needs_evaluation_ = true;
+        alignment_ = alignment;
+        ConsList<BLOBNBOX>.Iterator it = new ConsList<BLOBNBOX>.Iterator(boxes_);
+        it.AddToEnd(blob);
+        TBOX box = blob.bounding_box();
+        if (IsLeftTab())
+        {
+            startpt_ = box.botleft();
+            endpt_ = box.topleft();
+        }
+        else
+        {
+            startpt_ = box.botright();
+            endpt_ = box.topright();
+        }
+        sort_key_ = SortKey(vertical_skew, (startpt_.x() + endpt_.x()) / 2,
+                           (startpt_.y() + endpt_.y()) / 2);
+    }
+
+    // tabvector.cpp: TabVector::ShallowCopy.
+    internal TabVector ShallowCopy()
+    {
+        TabVector copy = new TabVector();
+        copy.startpt_ = startpt_;
+        copy.endpt_ = endpt_;
+        copy.alignment_ = alignment_;
+        copy.extended_ymax_ = extended_ymax_;
+        copy.extended_ymin_ = extended_ymin_;
+        copy.intersects_other_lines_ = intersects_other_lines_;
+        return copy;
+    }
+
+    // tabvector.cpp: TabVector::SetupConstraints.
+    internal void SetupConstraints()
+    {
+        TabConstraint.CreateConstraint(this, false);
+        TabConstraint.CreateConstraint(this, true);
+    }
+
+    // tabvector.cpp: TabVector::SetupPartnerConstraints.
+    internal void SetupPartnerConstraints()
+    {
+        ConsList<TabVector>.Iterator it = new ConsList<TabVector>.Iterator(partners_);
+        TabVector? prev_partner = null;
+        for (it.MarkCyclePt(); !it.CycledList(); it.Forward())
+        {
+            TabVector partner = it.Data();
+            if (partner.top_constraints_ == null || partner.bottom_constraints_ == null)
+            {
+                continue;
+            }
+            if (prev_partner == null)
+            {
+                if (TabConstraint.CompatibleConstraints(bottom_constraints_, partner.bottom_constraints_))
+                {
+                    TabConstraint.MergeConstraints(bottom_constraints_!, partner.bottom_constraints_!);
+                }
+            }
+            else if (TabConstraint.CompatibleConstraints(prev_partner.top_constraints_, partner.bottom_constraints_))
+            {
+                TabConstraint.MergeConstraints(prev_partner.top_constraints_!, partner.bottom_constraints_!);
+            }
+            prev_partner = partner;
+            if (it.AtLast() && TabConstraint.CompatibleConstraints(top_constraints_, partner.top_constraints_))
+            {
+                TabConstraint.MergeConstraints(top_constraints_!, partner.top_constraints_!);
+            }
+        }
+    }
+
+    // tabvector.cpp: TabVector::SetupPartnerConstraints(TabVector*).
+    internal void SetupPartnerConstraints(TabVector partner)
+    {
+        if (TabConstraint.CompatibleConstraints(bottom_constraints_, partner.bottom_constraints_))
+        {
+            TabConstraint.MergeConstraints(bottom_constraints_!, partner.bottom_constraints_!);
+        }
+        if (TabConstraint.CompatibleConstraints(top_constraints_, partner.top_constraints_))
+        {
+            TabConstraint.MergeConstraints(top_constraints_!, partner.top_constraints_!);
+        }
+    }
+
+    // tabvector.cpp: TabVector::ApplyConstraints.
+    internal void ApplyConstraints()
+    {
+        if (top_constraints_ != null)
+        {
+            TabConstraint.ApplyConstraints(top_constraints_);
+        }
+        if (bottom_constraints_ != null)
+        {
+            TabConstraint.ApplyConstraints(bottom_constraints_);
+        }
+    }
+
+    // tabvector.cpp: TabVector::MergeSimilarTabVectors.
+    internal static void MergeSimilarTabVectors(ICOORD vertical, ConsList<TabVector> vectors, BlobGrid? grid)
+    {
+        const int kSimilarVectorDist = 10;
+        const int kSimilarRaggedDist = 50;
+        ConsList<TabVector>.Iterator it1 = new ConsList<TabVector>.Iterator(vectors);
+        for (it1.MarkCyclePt(); !it1.CycledList(); it1.Forward())
+        {
+            TabVector v1 = it1.Data();
+            ConsList<TabVector>.Iterator it2 = new ConsList<TabVector>.Iterator(it1);
+            it2.Forward();
+            for (; !it2.AtFirst(); it2.Forward())
+            {
+                TabVector v2 = it2.Data();
+                if (v2.SimilarTo(vertical, v1, grid, kSimilarVectorDist, kSimilarRaggedDist))
+                {
+                    v2.MergeWith(vertical, it1.Extract()!);
+                    break;
+                }
+            }
+        }
+    }
+
+    // tabvector.cpp: TabVector::SimilarTo.
+    private bool SimilarTo(ICOORD vertical, TabVector other, BlobGrid? grid,
+                           int similar_vector_dist, int similar_ragged_dist)
+    {
+        if ((IsRightTab() && other.IsRightTab()) || (IsLeftTab() && other.IsLeftTab()))
+        {
+            if (ExtendedOverlap(other.extended_ymax_, other.extended_ymin_) < 0)
+            {
+                return false;
+            }
+            int v_scale = Math.Abs(vertical.y());
+            if (v_scale == 0)
+            {
+                v_scale = 1;
+            }
+            if (sort_key_ + similar_vector_dist * v_scale >= other.sort_key_ &&
+                sort_key_ - similar_vector_dist * v_scale <= other.sort_key_)
+            {
+                return true;
+            }
+            if (!IsRagged() || !other.IsRagged() ||
+                sort_key_ + similar_ragged_dist * v_scale < other.sort_key_ ||
+                sort_key_ - similar_ragged_dist * v_scale > other.sort_key_)
+            {
+                return false;
+            }
+            if (grid == null)
+            {
+                return true;
+            }
+            TabVector mover = IsRightTab() && sort_key_ < other.sort_key_ ? this : other;
+            int top_y = mover.endpt_.y();
+            int bottom_y = mover.startpt_.y();
+            int left = Math.Min(mover.XAtY(top_y), mover.XAtY(bottom_y));
+            int right = Math.Max(mover.XAtY(top_y), mover.XAtY(bottom_y));
+            int shift = Math.Abs(sort_key_ - other.sort_key_) / v_scale;
+            if (IsRightTab())
+            {
+                right += shift;
+            }
+            else
+            {
+                left -= shift;
+            }
+            GridSearch<BLOBNBOX> vsearch = new GridSearch<BLOBNBOX>(grid);
+            vsearch.StartVerticalSearch(left, right, top_y);
+            BLOBNBOX? blob;
+            while ((blob = vsearch.NextVerticalSearch(true)) != null)
+            {
+                TBOX box = blob.bounding_box();
+                if (box.top() > bottom_y)
+                {
+                    return true;
+                }
+                if (box.bottom() < top_y)
+                {
+                    continue;
+                }
+                int left_at_box = XAtY(box.bottom());
+                int right_at_box = left_at_box;
+                if (IsRightTab())
+                {
+                    right_at_box += shift;
+                }
+                else
+                {
+                    left_at_box -= shift;
+                }
+                if (Math.Min(right_at_box, box.right()) > Math.Max(left_at_box, box.left()))
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
+        return false;
+    }
+
+    // tabvector.h: TabVector::ExtendedOverlap.
+    private int ExtendedOverlap(int top_y, int bottom_y)
+    {
+        return Math.Min(top_y, extended_ymax_) - Math.Max(bottom_y, extended_ymin_);
+    }
+
+    // tabvector.cpp: TabVector::MergeWith.
+    private void MergeWith(ICOORD vertical, TabVector other)
+    {
+        extended_ymin_ = Math.Min(extended_ymin_, other.extended_ymin_);
+        extended_ymax_ = Math.Max(extended_ymax_, other.extended_ymax_);
+        if (other.IsRagged())
+        {
+            alignment_ = other.alignment_;
+        }
+        ConsList<BLOBNBOX>.Iterator it1 = new ConsList<BLOBNBOX>.Iterator(boxes_);
+        ConsList<BLOBNBOX>.Iterator it2 = new ConsList<BLOBNBOX>.Iterator(other.boxes_);
+        while (!it2.Empty())
+        {
+            BLOBNBOX bbox2 = it2.Extract()!;
+            it2.Forward();
+            TBOX box2 = bbox2.bounding_box();
+            BLOBNBOX bbox1 = it1.Data();
+            TBOX box1 = bbox1.bounding_box();
+            while (box1.bottom() < box2.bottom() && !it1.AtLast())
+            {
+                it1.Forward();
+                bbox1 = it1.Data();
+                box1 = bbox1.bounding_box();
+            }
+            if (box1.bottom() < box2.bottom())
+            {
+                it1.AddToEnd(bbox2);
+            }
+            else if (bbox1 != bbox2)
+            {
+                it1.AddBeforeStayPut(bbox2);
+            }
+        }
+        Fit(vertical, true);
+        other.Delete(this);
+    }
+
+    // tabvector.cpp: TabVector::Delete.
+    private void Delete(TabVector? replacement)
+    {
+        ConsList<TabVector>.Iterator it = new ConsList<TabVector>.Iterator(partners_);
+        for (it.MarkCyclePt(); !it.CycledList(); it.Forward())
+        {
+            TabVector partner = it.Data();
+            TabVector? partner_replacement = replacement;
+            if (partner_replacement != null && partner.IsAPartner(partner_replacement))
+            {
+                partner_replacement = null;
+            }
+            ConsList<TabVector>.Iterator partner_it = new ConsList<TabVector>.Iterator(partner.partners_);
+            for (partner_it.MarkCyclePt(); !partner_it.CycledList();)
+            {
+                if (partner_it.Data() == this)
+                {
+                    partner_it.Extract();
+                    if (partner_replacement != null)
+                    {
+                        partner_it.AddBeforeStayPut(partner_replacement);
+                    }
+                    partner_it.Forward();
+                }
+                else
+                {
+                    partner_it.Forward();
+                }
+            }
+            if (partner_replacement != null)
+            {
+                partner_replacement.AddPartner(partner);
+            }
+        }
+        partners_.ShallowClear();
+        boxes_.ShallowClear();
+    }
+
+    // tabvector.h: TabVector::set_startpt.
+    internal void set_startpt(ICOORD point)
+    {
+        startpt_ = point;
+    }
+
+    // tabvector.h: TabVector::set_endpt.
+    internal void set_endpt(ICOORD point)
+    {
+        endpt_ = point;
+    }
+
+    // tabvector.h: TabVector::VOverlap(const TabVector&).
+    internal int VOverlap(TabVector other)
+    {
+        return Math.Min(other.endpt_.y(), endpt_.y()) - Math.Max(other.startpt_.y(), startpt_.y());
+    }
+
+    // tabvector.h: TabVector::IsSeparator.
+    internal bool IsSeparator()
+    {
+        return alignment_ == TabAlignment.TA_SEPARATOR;
+    }
+
+    // tabvector.h: TabVector::IsCenterTab.
+    internal bool IsCenterTab()
+    {
+        return alignment_ == TabAlignment.TA_CENTER_JUSTIFIED;
+    }
+
+    // tabvector.h: TabVector::IsLeftOf.
+    internal bool IsLeftOf(TabVector other)
+    {
+        return sort_key_ < other.sort_key_;
+    }
+
+    // tabvector.h: TabVector::Partnerless.
+    internal bool Partnerless()
+    {
+        return partners_.Empty();
+    }
+
+    // tabvector.h: TabVector::partners.
+    internal ConsList<TabVector> partners()
+    {
+        return partners_;
+    }
+
+    // tabvector.h: TabVector::SortVectorsByKey.
+    internal static int SortVectorsByKey(TabVector tv1, TabVector tv2)
+    {
+        return tv1.sort_key_ - tv2.sort_key_;
+    }
+
+    // tabvector.cpp: TabVector::AddPartner.
+    internal void AddPartner(TabVector partner)
+    {
+        if (IsSeparator() || partner.IsSeparator())
+        {
+            return;
+        }
+        ConsList<TabVector>.Iterator it = new ConsList<TabVector>.Iterator(partners_);
+        if (!it.Empty())
+        {
+            it.MoveToLast();
+            if (it.Data() == partner)
+            {
+                return;
+            }
+        }
+        it.AddAfterThenMove(partner);
+    }
+
+    // tabvector.cpp: TabVector::IsAPartner.
+    internal bool IsAPartner(TabVector other)
+    {
+        ConsList<TabVector>.Iterator it = new ConsList<TabVector>.Iterator(partners_);
+        for (it.MarkCyclePt(); !it.CycledList(); it.Forward())
+        {
+            if (it.Data() == other)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // tabvector.cpp: TabVector::GetSinglePartner.
+    internal TabVector? GetSinglePartner()
+    {
+        if (partners_.Length() != 1)
+        {
+            return null;
+        }
+        return new ConsList<TabVector>.Iterator(partners_).Data();
+    }
+
+    // tabvector.cpp: TabVector::VerticalTextlinePartner.
+    internal TabVector? VerticalTextlinePartner(double vertical_gap_fraction = 0.5,
+                                                double vertical_box_ratio = 0.5)
+    {
+        if (partners_.Length() != 1)
+        {
+            return null;
+        }
+        TabVector partner = new ConsList<TabVector>.Iterator(partners_).Data();
+        ConsList<BLOBNBOX>.Iterator box_it1 = new ConsList<BLOBNBOX>.Iterator(boxes_);
+        ConsList<BLOBNBOX>.Iterator box_it2 = new ConsList<BLOBNBOX>.Iterator(partner.boxes_);
+        int width = startpt().x() - partner.startpt().x();
+        if (width < 0)
+        {
+            width = -width;
+        }
+        STATS gaps = new STATS(0, width * 2 - 1);
+        BLOBNBOX? prev_bbox = null;
+        box_it2.MarkCyclePt();
+        int num_matched = 0;
+        int num_unmatched = 0;
+        int total_widths = 0;
+        for (box_it1.MarkCyclePt(); !box_it1.CycledList(); box_it1.Forward())
+        {
+            BLOBNBOX bbox = box_it1.Data();
+            TBOX box = bbox.bounding_box();
+            if (prev_bbox != null)
+            {
+                gaps.add(box.bottom() - prev_bbox.bounding_box().top(), 1);
+            }
+            while (!box_it2.CycledList() && box_it2.Data() != bbox &&
+                   box_it2.Data().bounding_box().bottom() < box.bottom())
+            {
+                box_it2.Forward();
+            }
+            if (!box_it2.CycledList() && box_it2.Data() == bbox && bbox.region_type() >= BlobRegionType.BRT_UNKNOWN &&
+                (prev_bbox == null || prev_bbox.region_type() >= BlobRegionType.BRT_UNKNOWN))
+            {
+                ++num_matched;
+            }
+            else
+            {
+                ++num_unmatched;
+            }
+            total_widths += box.width();
+            prev_bbox = bbox;
+        }
+        if (num_unmatched + num_matched == 0)
+        {
+            return null;
+        }
+        double avg_width = total_widths * 1.0 / (num_unmatched + num_matched);
+        double max_gap = vertical_gap_fraction * avg_width;
+        int min_box_match = (int)((num_matched + num_unmatched) * vertical_box_ratio);
+        bool is_vertical = gaps.get_total() > 0 && num_matched >= min_box_match && gaps.median() <= max_gap;
+        return is_vertical ? partner : null;
+    }
+
+    // tabvector.h: TabVector::VOverlap.
+    internal int VOverlap(int top_y, int bottom_y)
+    {
+        return Math.Min(top_y, endpt_.y()) - Math.Max(bottom_y, startpt_.y());
+    }
+
+    // tabvector.cpp: TabVector::SetYStart.
+    internal void SetYStart(int start_y)
+    {
+        startpt_.set_x((short)XAtY(start_y));
+        startpt_.set_y((short)start_y);
+    }
+
+    // tabvector.cpp: TabVector::SetYEnd.
+    internal void SetYEnd(int end_y)
+    {
+        endpt_.set_x((short)XAtY(end_y));
+        endpt_.set_y((short)end_y);
+    }
+
+    // tabvector.cpp: TabVector::Rotate.
+    internal void Rotate(FCOORD rotation)
+    {
+        startpt_.rotate(rotation);
+        endpt_.rotate(rotation);
+        int dx = endpt_.x() - startpt_.x();
+        int dy = endpt_.y() - startpt_.y();
+        if ((dy < 0 && Math.Abs(dy) > Math.Abs(dx)) || (dx < 0 && Math.Abs(dx) > Math.Abs(dy)))
+        {
+            (startpt_, endpt_) = (endpt_, startpt_);
+        }
+    }
+
+    // tabvector.h: TabVector::Freeze.
+    internal void Freeze()
+    {
+        boxes_.ShallowClear();
+    }
+
+    // tabvector.h: TabVector::XYFlip.
+    internal void XYFlip()
+    {
+        int x = startpt_.y();
+        startpt_.set_y((short)startpt_.x());
+        startpt_.set_x((short)x);
+        x = endpt_.y();
+        endpt_.set_y((short)endpt_.x());
+        endpt_.set_x((short)x);
+    }
+
+    // tabvector.h: TabVector::ReflectInYAxis.
+    internal void ReflectInYAxis()
+    {
+        startpt_.set_x((short)-startpt_.x());
+        endpt_.set_x((short)-endpt_.x());
+        sort_key_ = -sort_key_;
+        if (alignment_ == TabAlignment.TA_LEFT_ALIGNED)
+        {
+            alignment_ = TabAlignment.TA_RIGHT_ALIGNED;
+        }
+        else if (alignment_ == TabAlignment.TA_RIGHT_ALIGNED)
+        {
+            alignment_ = TabAlignment.TA_LEFT_ALIGNED;
+        }
+        if (alignment_ == TabAlignment.TA_LEFT_RAGGED)
+        {
+            alignment_ = TabAlignment.TA_RIGHT_RAGGED;
+        }
+        else if (alignment_ == TabAlignment.TA_RIGHT_RAGGED)
+        {
+            alignment_ = TabAlignment.TA_LEFT_RAGGED;
+        }
+    }
+
+    // tabvector.cpp: TabVector::ExtendToBox.
+    internal void ExtendToBox(BLOBNBOX new_blob)
+    {
+        TBOX new_box = new_blob.bounding_box();
+        ConsList<BLOBNBOX>.Iterator it = new ConsList<BLOBNBOX>.Iterator(boxes_);
+        if (!it.Empty())
+        {
+            BLOBNBOX blob = it.Data();
+            TBOX box = blob.bounding_box();
+            while (!it.AtLast() && box.top() <= new_box.top())
+            {
+                if (blob == new_blob)
+                {
+                    return;
+                }
+                it.Forward();
+                blob = it.Data();
+                box = blob.bounding_box();
+            }
+            if (box.top() >= new_box.top())
+            {
+                it.AddBeforeStayPut(new_blob);
+                needs_refit_ = true;
+                return;
+            }
+        }
+        needs_refit_ = true;
+        it.AddAfterStayPut(new_blob);
     }
 
     // tabvector.cpp: TabVector::FitVector.
@@ -293,8 +849,138 @@ internal sealed class TabVector
         intersects_other_lines_ = value;
     }
 
+    // tabvector.h: TabVector::set_top_constraints.
+    internal void set_top_constraints(ConsList<TabConstraint>? constraints)
+    {
+        top_constraints_ = constraints;
+    }
+
+    // tabvector.h: TabVector::set_bottom_constraints.
+    internal void set_bottom_constraints(ConsList<TabConstraint>? constraints)
+    {
+        bottom_constraints_ = constraints;
+    }
+
     internal ConsList<BLOBNBOX> boxes()
     {
         return boxes_;
+    }
+}
+
+/// <summary>Maintains a shared set of vertical bounds for related tab vectors.</summary>
+internal sealed class TabConstraint
+{
+    private readonly TabVector vector_;
+    private readonly bool is_top_;
+    private readonly int y_min_;
+    private readonly int y_max_;
+
+    // tabvector.cpp: TabConstraint::TabConstraint.
+    private TabConstraint(TabVector vector, bool is_top)
+    {
+        vector_ = vector;
+        is_top_ = is_top;
+        if (is_top)
+        {
+            y_min_ = vector.endpt().y();
+            y_max_ = vector.extended_ymax();
+        }
+        else
+        {
+            y_max_ = vector.startpt().y();
+            y_min_ = vector.extended_ymin();
+        }
+    }
+
+    // tabvector.cpp: TabConstraint::CreateConstraint.
+    internal static void CreateConstraint(TabVector vector, bool is_top)
+    {
+        ConsList<TabConstraint> constraints = new ConsList<TabConstraint>();
+        ConsList<TabConstraint>.Iterator it = new ConsList<TabConstraint>.Iterator(constraints);
+        it.AddToEnd(new TabConstraint(vector, is_top));
+        if (is_top)
+        {
+            vector.set_top_constraints(constraints);
+        }
+        else
+        {
+            vector.set_bottom_constraints(constraints);
+        }
+    }
+
+    // tabvector.cpp: TabConstraint::CompatibleConstraints.
+    internal static bool CompatibleConstraints(ConsList<TabConstraint>? list1,
+                                               ConsList<TabConstraint>? list2)
+    {
+        if (ReferenceEquals(list1, list2) || list1 == null || list2 == null)
+        {
+            return false;
+        }
+        int y_min = -int.MaxValue;
+        int y_max = int.MaxValue;
+        GetConstraints(list1, ref y_min, ref y_max);
+        GetConstraints(list2, ref y_min, ref y_max);
+        return y_max >= y_min;
+    }
+
+    // tabvector.cpp: TabConstraint::MergeConstraints.
+    internal static void MergeConstraints(ConsList<TabConstraint> list1, ConsList<TabConstraint> list2)
+    {
+        if (ReferenceEquals(list1, list2))
+        {
+            return;
+        }
+        ConsList<TabConstraint>.Iterator it = new ConsList<TabConstraint>.Iterator(list2);
+        for (it.MarkCyclePt(); !it.CycledList(); it.Forward())
+        {
+            TabConstraint constraint = it.Data();
+            if (constraint.is_top_)
+            {
+                constraint.vector_.set_top_constraints(list1);
+            }
+            else
+            {
+                constraint.vector_.set_bottom_constraints(list1);
+            }
+        }
+        ConsList<TabConstraint>.Iterator list1_it = new ConsList<TabConstraint>.Iterator(list1);
+        list1_it.AddListBefore(list2);
+    }
+
+    // tabvector.cpp: TabConstraint::ApplyConstraints.
+    internal static void ApplyConstraints(ConsList<TabConstraint> constraints)
+    {
+        int y_min = -int.MaxValue;
+        int y_max = int.MaxValue;
+        GetConstraints(constraints, ref y_min, ref y_max);
+        int y = (y_min + y_max) / 2;
+        ConsList<TabConstraint>.Iterator it = new ConsList<TabConstraint>.Iterator(constraints);
+        for (it.MarkCyclePt(); !it.CycledList(); it.Forward())
+        {
+            TabConstraint constraint = it.Data();
+            if (constraint.is_top_)
+            {
+                constraint.vector_.SetYEnd(y);
+                constraint.vector_.set_top_constraints(null);
+            }
+            else
+            {
+                constraint.vector_.SetYStart(y);
+                constraint.vector_.set_bottom_constraints(null);
+            }
+        }
+        constraints.ShallowClear();
+    }
+
+    // tabvector.cpp: TabConstraint::GetConstraints.
+    private static void GetConstraints(ConsList<TabConstraint> constraints, ref int y_min, ref int y_max)
+    {
+        ConsList<TabConstraint>.Iterator it = new ConsList<TabConstraint>.Iterator(constraints);
+        for (it.MarkCyclePt(); !it.CycledList(); it.Forward())
+        {
+            TabConstraint constraint = it.Data();
+            y_min = Math.Max(y_min, constraint.y_min_);
+            y_max = Math.Min(y_max, constraint.y_max_);
+        }
     }
 }
