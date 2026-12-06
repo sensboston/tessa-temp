@@ -520,9 +520,38 @@ public sealed class ColPartitionDifferentialTests
         return c == null ? "null" : BoxText(c.bounding_box());
     }
 
+    // harness: set_colors. Deterministic colours for a partition, set before MatchingTextColor.
+    private static readonly byte[,,] kPalette =
+    {
+        { { 10, 10, 10 }, { 200, 200, 200 } },
+        { { 10, 10, 10 }, { 200, 40, 40 } },
+        { { 30, 120, 30 }, { 220, 220, 90 } },
+    };
+
+    private static void SetColors(ColPartition p)
+    {
+        TBOX box = p.bounding_box();
+        int k = (box.left() / 50) % 3;
+        if (k < 0)
+        {
+            k += 3;
+        }
+        byte[] c1 = p.color1();
+        byte[] c2 = p.color2();
+        for (int i = 0; i < 3; i++)
+        {
+            c1[i] = kPalette[k, 0, i];
+            c2[i] = kPalette[k, 1, i];
+        }
+        c1[3] = (byte)((box.bottom() / 20) % 4 == 0 ? 200 : 10);
+        c2[3] = 0;
+    }
+
     // harness: pair_text. The pair functions of two partitions, with a prefix for the line.
     private static string PairText(string prefix, ColPartition a, ColPartition b)
     {
+        SetColors(a);
+        SetColors(b);
         return prefix + " col=" + B(a.IsInSameColumnAs(b)) + " vc=" + N(a.VCoreOverlap(b)) +
                " vs=" + B(a.VSignificantCoreOverlap(b)) + " vo=" + B(a.VOverlaps(b)) +
                " hc=" + N(a.HCoreOverlap(b)) + " ho=" + B(a.HOverlaps(b)) +

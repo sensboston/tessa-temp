@@ -533,8 +533,32 @@ std::string col_text(ColPartitionSet *set, int x, int y) {
   return c == nullptr ? std::string("null") : box_text(c->bounding_box());
 }
 
+// Deterministic colours for a partition. ColPartition never initializes color1_ and color2_
+// (ImageFind sets them on real pages), so they must be set before MatchingTextColor is called;
+// otherwise the native side reads indeterminate bytes. A small palette chosen from the box gives
+// both matching and non-matching pairs, and some partitions get a noisy alpha (> 128).
+void set_colors(ColPartition *p) {
+  static const uint8_t kPalette[3][2][3] = {
+      {{10, 10, 10}, {200, 200, 200}}, {{10, 10, 10}, {200, 40, 40}}, {{30, 120, 30}, {220, 220, 90}}};
+  const TBOX &box = p->bounding_box();
+  int k = (box.left() / 50) % 3;
+  if (k < 0) {
+    k += 3;
+  }
+  uint8_t *c1 = p->color1();
+  uint8_t *c2 = p->color2();
+  for (int i = 0; i < 3; ++i) {
+    c1[i] = kPalette[k][0][i];
+    c2[i] = kPalette[k][1][i];
+  }
+  c1[L_ALPHA_CHANNEL] = ((box.bottom() / 20) % 4 == 0) ? 200 : 10;
+  c2[L_ALPHA_CHANNEL] = 0;
+}
+
 // The pair functions of two partitions, with a prefix for the line.
 std::string pair_text(const std::string &prefix, ColPartition *a, ColPartition *b) {
+  set_colors(a);
+  set_colors(b);
   return prefix + " col=" + B(a->IsInSameColumnAs(*b)) + " vc=" + N(a->VCoreOverlap(*b)) +
          " vs=" + B(a->VSignificantCoreOverlap(*b)) + " vo=" + B(a->VOverlaps(*b)) +
          " hc=" + N(a->HCoreOverlap(*b)) + " ho=" + B(a->HOverlaps(*b)) +
