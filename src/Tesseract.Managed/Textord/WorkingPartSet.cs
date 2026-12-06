@@ -53,7 +53,7 @@ internal sealed class WorkingPartSet : IntrusiveForwardList<WorkingPartSet>.Link
         }
         if (latest_part_ == null || partner == null)
         {
-            part_it_.MoveToLast();
+            part_it_.MoveToFirst();
         }
         else if (latest_part_.SingletonPartner(false) != part)
         {
