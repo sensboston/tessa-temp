@@ -15,6 +15,7 @@ internal static class LineFinder
 {
     private const int kThinLineFraction = 20;
     private const int kMinLineLengthFraction = 4;
+    private const int kCrackSpacing = 100;
 
     // linefind.cpp: LineFinder::FindAndRemoveLines.
     // Detects long horizontal and vertical foreground runs, records separator vectors, and clears
@@ -40,6 +41,11 @@ internal static class LineFinder
         Pix vertical = Pix.OpenBrick(null, hollow, 1, min_line_length);
         Pix horizontal = Pix.OpenBrick(null, hollow, min_line_length, 1);
         CollectLines(vertical, true, pix.Height, vertical_lines, ref vertical_x, ref vertical_y);
+        if (!vertical_lines.Empty())
+        {
+            int crack_count = (pix.Height + kCrackSpacing - 1) / kCrackSpacing;
+            vertical_y = vertical_y * crack_count + 1;
+        }
         int horizontal_x = 0;
         int horizontal_y = 0;
         CollectLines(horizontal, false, pix.Height, horizontal_lines, ref horizontal_x, ref horizontal_y);
