@@ -105,10 +105,10 @@ public sealed class ColPartitionDifferentialTests
     }
 
     // A section: header with the count and the hash, then the lines (all, or the first 12 and last 4).
-    private static void Emit(List<string> output, string name, List<string> lines)
+    private static void Emit(List<string> output, string name, List<string> lines, bool every = false)
     {
         output.Add("S " + name + " " + N(lines.Count) + " " + Hex64(HashLines(lines)));
-        if (full || lines.Count <= 40)
+        if (full || every || lines.Count <= 40)
         {
             output.AddRange(lines);
         }
@@ -751,7 +751,7 @@ public sealed class ColPartitionDifferentialTests
         Emit(output, "working", lines);
         lines = new List<string>();
         SectionColpart(lines, boxes);
-        Emit(output, "colpart", lines);
+        Emit(output, "colpart", lines, true);
     }
 
     private static string? Env(string name)
@@ -812,10 +812,15 @@ public sealed class ColPartitionDifferentialTests
 
         string[] expected = File.ReadAllLines(expectedPath);
         int common = Math.Min(expected.Length, actual.Count);
-        for (int i = 0; i < common; i++)
+        List<string> diffs = new List<string>();
+        for (int i = 0; i < common && diffs.Count < 10; i++)
         {
-            Assert.True(expected[i] == actual[i], $"line {i + 1} differs.\nexpected: {expected[i]}\nactual:   {actual[i]}");
+            if (expected[i] != actual[i])
+            {
+                diffs.Add($"line {i + 1}:\n  expected: {expected[i]}\n  actual:   {actual[i]}");
+            }
         }
+        Assert.True(diffs.Count == 0, "differences:\n" + string.Join("\n", diffs));
         Assert.Equal(expected.Length, actual.Count);
         if (IsCi())
         {

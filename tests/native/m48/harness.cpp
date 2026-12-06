@@ -152,9 +152,9 @@ uint64_t hash_lines(const std::vector<std::string> &lines) {
 typedef std::vector<std::string> Lines;
 
 // A section: header with the count and the hash, then the lines (all, or the first 12 and last 4).
-void emit(std::ostream &out, const std::string &name, const Lines &lines) {
+void emit(std::ostream &out, const std::string &name, const Lines &lines, bool every = false) {
   out << "S " << name << ' ' << lines.size() << ' ' << hex64(hash_lines(lines)) << '\n';
-  if (g_full || lines.size() <= 40) {
+  if (g_full || every || lines.size() <= 40) {
     for (const std::string &s : lines) {
       out << s << '\n';
     }
@@ -755,7 +755,7 @@ void run_image(std::ostream &out, const std::string &key, int w, int h, tesserac
   emit(out, "working", lines);
   lines.clear();
   section_colpart(lines, boxes);
-  emit(out, "colpart", lines);
+  emit(out, "colpart", lines, true);
 }
 
 }  // namespace
