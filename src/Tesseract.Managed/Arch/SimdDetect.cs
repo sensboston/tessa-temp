@@ -1,10 +1,11 @@
 // Port of Tesseract 5.5.5 src/arch/simddetect.h and src/arch/simddetect.cpp.
-// Only the selection point is ported. The float functions are generic for
-// now (M6.2). The int8 matrix kernels (IntSimdMatrix) are selected here:
-// dotproduct "auto" picks the best kernel of the machine, "generic" forces the
-// generic path. The CPU detection is done by the Is*Supported properties of
-// System.Runtime.Intrinsics in IntSimdMatrix.AvailableKernels. CrossDotProducts
-// is only used by training and is not ported.
+// Only the selection point is ported. The float dot product kernels
+// (FloatSimdKernels) and the int8 matrix kernels (IntSimdMatrix) are selected
+// here: dotproduct "auto" picks the best kernels of the machine, "generic"
+// forces the generic float sum and the generic int8 path. The CPU detection is
+// done by the Is*Supported properties of System.Runtime.Intrinsics in
+// IntSimdMatrix.AvailableKernels and FloatSimdKernels.AvailableKernels.
+// CrossDotProducts is only used by training and is not ported.
 using System;
 using System.Diagnostics;
 using Tesseract.CCUtil;
@@ -91,35 +92,76 @@ internal static class SimdDetect
         }
     }
 
-    // simddetect.cpp: SetDotProduct.
-    private static void SetDotProduct(bool useIntKernel)
+    // simddetect.cpp: SetDotProduct. A null kernel is the generic float path.
+    private static void SetDotProduct(FloatSimdKernels.Kernel? kernel, bool useIntKernel)
     {
         TanhVector = TanhVectorGeneric;
         LogisticVector = LogisticVectorGeneric;
         FloatToInt8Vector = FloatToInt8VectorGeneric;
         RowDotProducts = RowDotProductsGeneric;
-        DotProduct = DotProductGeneric;
+        DotProduct = kernel != null ? kernel.Function : DotProductGeneric;
         IntSimdMatrix.intSimdMatrix = useIntKernel ? IntSimdMatrix.SelectBest() : null;
     }
 
-    // simddetect.cpp: SIMDDetect::Update.
+    // The values of dotproduct that this machine supports, for the warning.
+    private static string SupportedValues()
+    {
+        string text = "auto generic native";
+        foreach (FloatSimdKernels.Kernel k in FloatSimdKernels.AvailableKernels)
+        {
+            text += " " + k.Name;
+        }
+        return text + " std::inner_product";
+    }
+
+    // simddetect.cpp: SIMDDetect::Update. dotproduct is set to the method that is in use:
+    // for "auto" the name of the kernel (generic if the environment variable
+    // TESSERACT_MANAGED_DOTPRODUCT asks for it). "generic", "native" and "std::inner_product"
+    // are the exact sequential sum of DotProductGeneric and switch the int8 SIMD kernels off,
+    // so the whole forward pass is the reference path. An unsupported value is ignored with
+    // a warning and gives the generic path.
     internal static void Update()
     {
         string dotproductMethod = "generic";
         if (dotproduct == "auto")
         {
-            SetDotProduct(true);
+            FloatSimdKernels.Kernel? best = FloatSimdKernels.SelectBest();
+            SetDotProduct(best, true);
+            if (best != null)
+            {
+                dotproductMethod = best.Name;
+            }
         }
         else if (dotproduct == "generic")
         {
-            SetDotProduct(false);
-            dotproductMethod = "generic";
+            SetDotProduct(null, false);
+        }
+        else if (dotproduct == "native")
+        {
+            // DotProductNative has the loop of DotProductGeneric.
+            SetDotProduct(null, true);
+            dotproductMethod = "native";
+        }
+        else if (dotproduct == "std::inner_product")
+        {
+            // std::inner_product adds in the order of the elements, like DotProductGeneric.
+            SetDotProduct(null, true);
+            dotproductMethod = "std::inner_product";
         }
         else
         {
-            TessLog.TPrintf("Warning, ignoring unsupported config variable value: dotproduct=" + dotproduct + "\n");
-            TessLog.TPrintf("Supported values for dotproduct: auto generic.\n");
-            SetDotProduct(false);
+            FloatSimdKernels.Kernel? named = FloatSimdKernels.Find(dotproduct);
+            if (named != null)
+            {
+                SetDotProduct(named, true);
+                dotproductMethod = named.Name;
+            }
+            else
+            {
+                TessLog.TPrintf("Warning, ignoring unsupported config variable value: dotproduct=" + dotproduct + "\n");
+                TessLog.TPrintf("Supported values for dotproduct: " + SupportedValues() + ".\n");
+                SetDotProduct(null, false);
+            }
         }
         dotproduct = dotproductMethod;
     }
