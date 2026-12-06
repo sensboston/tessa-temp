@@ -369,6 +369,70 @@ internal sealed class WeightMatrix
         IntSimdMatrix.MatrixDotVector(wi.Data, CollectionsMarshal.AsSpan(scales), u.Slice(0, wi.Dim2 - 1), v.Slice(0, wi.Dim1));
     }
 
+    // ---- split dot products for the batched LSTM forward pass (no upstream counterpart) ----
+
+    // True if the int8 dot product can be split after the first firstInput inputs: the shaped
+    // weights of an int8 kernel exist and the split falls between two groups of 4 inputs.
+    internal bool CanSplitInt(int firstInput)
+    {
+        return intMode && shapedFor != null && shapedW != null && shapedFor.partialSumsFunction != null &&
+               firstInput > 0 && (firstInput & 3) == 0 && firstInput < wi.Dim2 - 1;
+    }
+
+    // The int32 sums of the weights times the first count inputs of rows input vectors (no bias
+    // and no scale). u holds the vectors at the distance uStride; the sums of the vector r are
+    // written to sums[r * sumsStride ..].
+    internal void IntPartialSums(ReadOnlySpan<sbyte> u, int uStride, int rows, int count, Span<int> sums, int sumsStride)
+    {
+        Debug.Assert(intMode && shapedFor != null && shapedW != null);
+        shapedFor!.partialSumsFunction!(wi.Dim1, wi.Dim2, shapedW!, u, uStride, rows, count, sums, sumsStride);
+    }
+
+    // The int dot product of the inputs from firstInput on (u starts there) plus the partial sums
+    // of IntPartialSums, plus the bias, scaled: the result of MatrixDotVector(int8) of the whole
+    // input vector, bit for bit, because the sum is done in int32 before the one scaling.
+    internal void IntDotVectorFrom(int firstInput, ReadOnlySpan<sbyte> u, ReadOnlySpan<int> partial, Span<float> v)
+    {
+        Debug.Assert(intMode && shapedFor != null && shapedW != null);
+        shapedFor!.runFromFunction!(wi.Dim1, wi.Dim2, shapedW!, CollectionsMarshal.AsSpan(scales), firstInput, u, partial, v.Slice(0, wi.Dim1));
+    }
+
+    // Float: dots[r * dotsStride + i] = dot(row i of the weights, the first count values of the
+    // vector r), for rows vectors at the distance uStride. The weights row stays in the cache for
+    // all the vectors. Uses the selected dot product kernel.
+    internal void FloatPartialDots(ReadOnlySpan<float> u, int uStride, int rows, int count, Span<float> dots, int dotsStride)
+    {
+        Debug.Assert(!intMode || floatFromInt);
+        int numResults = wf.Dim1;
+        int stride = wf.Dim2;
+        ReadOnlySpan<float> w = wf.Data;
+        for (int i = 0; i < numResults; ++i)
+        {
+            ReadOnlySpan<float> row = w.Slice(i * stride, count);
+            for (int r = 0; r < rows; ++r)
+            {
+                dots[r * dotsStride + i] = SimdDetect.DotProduct(row, u.Slice(r * uStride, count));
+            }
+        }
+    }
+
+    // Float: v[i] = (partial[i] + dot(weights row i from firstInput on, u)) + bias.
+    internal void FloatDotVectorFrom(int firstInput, ReadOnlySpan<float> u, ReadOnlySpan<float> partial, Span<float> v)
+    {
+        Debug.Assert(!intMode || floatFromInt);
+        int numResults = wf.Dim1;
+        int stride = wf.Dim2;
+        int extent = stride - 1;
+        int count = extent - firstInput;
+        ReadOnlySpan<float> w = wf.Data;
+        u = u.Slice(0, count);
+        for (int i = 0; i < numResults; ++i)
+        {
+            ReadOnlySpan<float> row = w.Slice(i * stride + firstInput, count);
+            v[i] = (partial[i] + SimdDetect.DotProduct(row, u)) + w[i * stride + extent];
+        }
+    }
+
     // weightmatrix.cpp: WeightMatrix::MultiplyAccumulate. MatrixDotVector for peep
     // weights: adds the component-wise products of *this[0] and v to inout.
     internal void MultiplyAccumulate(ReadOnlySpan<float> v, Span<float> inout)

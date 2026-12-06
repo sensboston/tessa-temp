@@ -709,6 +709,195 @@ public sealed class FloatSimdKernelTests : IDisposable
         }
     }
 
+    // ---- batched input part of the LSTM gates (M6.3) ----------------------------------------------------
+
+    [Fact]
+    public void FastModelsBatchedInt8LstmIsBitEqualToStepByStep()
+    {
+        string? corpus = Corpus();
+        if (corpus == null)
+        {
+            output.WriteLine("TESS_CORPUS_DIR is not set; skipped.");
+            return;
+        }
+        var work = Work(corpus).ToList();
+        IntSimdMatrix? savedKernel = IntSimdMatrix.intSimdMatrix;
+        bool savedBatch = LSTM.BatchInputs;
+        try
+        {
+            foreach (IntSimdMatrix kernel in IntSimdMatrix.AvailableKernels)
+            {
+                LSTM.BatchInputs = false;
+                long before = LSTM.BatchedForwardCount;
+                IntRun stepByStep = RunInt(corpus, work, kernel);
+                Assert.Equal(before, LSTM.BatchedForwardCount);
+                LSTM.BatchInputs = true;
+                IntRun batched = RunInt(corpus, work, kernel);
+                Assert.True(LSTM.BatchedForwardCount > before, "the batched path did not run");
+                int layers = 0;
+                for (int i = 0; i < work.Count; ++i)
+                {
+                    string label = "fast " + work[i].Lang + " " + work[i].Image + " int8 kernel " + kernel.name;
+                    Assert.Equal(stepByStep.Text[i], batched.Text[i]);
+                    AssertBitEqual(stepByStep.Inputs[i], batched.Inputs[i], label + " input");
+                    AssertBitEqual(stepByStep.Finals[i], batched.Finals[i], label + " RecognizeLine output");
+                    Assert.Equal(stepByStep.Layers[i].Count, batched.Layers[i].Count);
+                    for (int l = 0; l < batched.Layers[i].Count; ++l)
+                    {
+                        AssertBitEqual(stepByStep.Layers[i][l].Values, batched.Layers[i][l].Values, label + " layer " + batched.Layers[i][l].Path);
+                        ++layers;
+                    }
+                }
+                output.WriteLine("int8 kernel " + kernel.name + ": " + work.Count + " images, " + layers +
+                                 " layer outputs, batched LSTM bit-equal to step by step.");
+            }
+        }
+        finally
+        {
+            LSTM.BatchInputs = savedBatch;
+            IntSimdMatrix.intSimdMatrix = savedKernel;
+        }
+    }
+
+    [Fact]
+    public void BestModelsBatchedFloatLstmIsWithinTheToleranceAndTextEqual()
+    {
+        string? corpus = Corpus();
+        if (corpus == null)
+        {
+            output.WriteLine("TESS_CORPUS_DIR is not set; skipped.");
+            return;
+        }
+        bool savedBatch = LSTM.BatchInputs;
+        try
+        {
+            var recognizers = new Dictionary<string, LSTMRecognizer>();
+            var rand = new TRand();
+            double worstOverall = 0.0;
+            int layersCompared = 0;
+            foreach ((string lang, string image, Pix pix) in Work(corpus))
+            {
+                if (!recognizers.TryGetValue(lang, out LSTMRecognizer? recognizer))
+                {
+                    recognizer = LoadRecognizer(corpus, "best", lang);
+                    recognizers[lang] = recognizer;
+                }
+                var data = new ImageData(false, pix);
+                LSTM.BatchInputs = true;
+                // The generic sum never uses the batched path.
+                Select("generic");
+                long before = LSTM.BatchedForwardCount;
+                var inputs = new NetworkIO();
+                Assert.True(recognizer.RecognizeLine(data, 0.0f, false, false, false, out _, inputs, new NetworkIO()));
+                Assert.Equal(before, LSTM.BatchedForwardCount);
+                Network net = recognizer.GetNetworkObject();
+                net.SetRandomizer(rand);
+                var genericLayers = new List<(string Path, float[] Values)>();
+                string genericText = TextOf(recognizer, Walk(net, Copy(inputs), "root", genericLayers, rand));
+                foreach (FloatSimdKernels.Kernel kernel in DistinctKernels())
+                {
+                    Select(kernel.Name);
+                    before = LSTM.BatchedForwardCount;
+                    var layers = new List<(string Path, float[] Values)>();
+                    string text = TextOf(recognizer, Walk(net, Copy(inputs), "root", layers, rand));
+                    Assert.True(LSTM.BatchedForwardCount > before, "the batched path did not run");
+                    string label = lang + " " + image + " " + kernel.Name;
+                    Assert.Equal(genericText, text);
+                    Assert.Equal(genericLayers.Count, layers.Count);
+                    for (int i = 0; i < layers.Count; ++i)
+                    {
+                        float[] a = genericLayers[i].Values;
+                        float[] b = layers[i].Values;
+                        Assert.Equal(a.Length, b.Length);
+                        for (int k = 0; k < a.Length; ++k)
+                        {
+                            double scale = Math.Max(1.0, Math.Abs((double)a[k]));
+                            double diff = Math.Abs((double)a[k] - b[k]) / scale;
+                            worstOverall = Math.Max(worstOverall, diff);
+                            Assert.True(diff <= LayerTolerance,
+                                        label + " layer " + layers[i].Path + " index " + k + ": " + b[k] + " instead of " + a[k]);
+                        }
+                        ++layersCompared;
+                    }
+                }
+            }
+            output.WriteLine(layersCompared + " layer outputs of the batched float path compared, largest difference " +
+                             worstOverall.ToString("g3") + " (tolerance " + LayerTolerance + "), text equal.");
+        }
+        finally
+        {
+            LSTM.BatchInputs = savedBatch;
+            Select("generic");
+        }
+    }
+
+    // The time of the LSTM layers and of RecognizeLine, step by step against batched (informational,
+    // run with TESS_LSTM_BENCH=1). The kernels are the ones of "auto".
+    [Fact]
+    public void LstmBatchSpeed()
+    {
+        if (Environment.GetEnvironmentVariable("TESS_LSTM_BENCH") != "1")
+        {
+            return;
+        }
+        string? corpus = Corpus();
+        if (corpus == null)
+        {
+            return;
+        }
+        bool savedBatch = LSTM.BatchInputs;
+        IntSimdMatrix? savedKernel = IntSimdMatrix.intSimdMatrix;
+        try
+        {
+            foreach (string quality in new[] { "fast", "best" })
+            {
+                foreach ((string lang, string image) in new[] { ("eng", "blocks/trainingtimes.tif"), ("eng", "blocks/deslant.tif"), ("ara", "blocks/arabic.tif"), ("hin", "blocks/devatest.png"), ("deu", "pages/eurotext.tif") })
+                {
+                    Select("auto");
+                    LSTMRecognizer recognizer = LoadRecognizer(corpus, quality, lang);
+                    Select("auto");
+                    Pix pix = Pix.Read(Path.Combine(corpus, image));
+                    if (image.StartsWith("pages/", StringComparison.Ordinal))
+                    {
+                        pix = CutLines(pix)[3];
+                    }
+                    var data = new ImageData(false, pix);
+                    var line = new StringBuilder(quality + " " + lang + " " + image + " (" + SimdDetect.dotproduct + ", int8 " + (IntSimdMatrix.intSimdMatrix?.name ?? "generic") + "):");
+                    foreach (bool batch in new[] { false, true })
+                    {
+                        LSTM.BatchInputs = batch;
+                        for (int i = 0; i < 5; ++i)
+                        {
+                            recognizer.RecognizeLine(data, 0.0f, false, false, false, out _, new NetworkIO(), new NetworkIO());
+                        }
+                        double bestLine = double.MaxValue;
+                        double bestLstm = double.MaxValue;
+                        for (int round = 0; round < 7; ++round)
+                        {
+                            LSTM.ForwardTicks = 0;
+                            var sw = Stopwatch.StartNew();
+                            for (int i = 0; i < 5; ++i)
+                            {
+                                recognizer.RecognizeLine(data, 0.0f, false, false, false, out _, new NetworkIO(), new NetworkIO());
+                            }
+                            sw.Stop();
+                            bestLine = Math.Min(bestLine, sw.Elapsed.TotalMilliseconds / 5);
+                            bestLstm = Math.Min(bestLstm, LSTM.ForwardTicks * 1000.0 / Stopwatch.Frequency / 5);
+                        }
+                        line.Append("  " + (batch ? "batched" : "step") + " LSTM " + bestLstm.ToString("F2") + " ms, RecognizeLine " + bestLine.ToString("F2") + " ms;");
+                    }
+                    output.WriteLine(line.ToString());
+                }
+            }
+        }
+        finally
+        {
+            LSTM.BatchInputs = savedBatch;
+            IntSimdMatrix.intSimdMatrix = savedKernel;
+            Select("generic");
+        }
+    }
+
     // ---- speed (informational, run with TESS_SIMD_BENCH=1) ---------------------------------------------
 
     [Fact]

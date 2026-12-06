@@ -32,6 +32,16 @@ internal sealed class IntSimdMatrix
     // intsimdmatrix.h: matrixDotVectorFunction.
     internal MatrixDotVectorFunction? matrixDotVectorFunction;
 
+    // The two halves of the split sum (Lstm batching, see LSTM.Forward): sums of the first inputs of
+    // many vectors, and the rest of the dot product from a given input on.
+    internal delegate void PartialSumsFunction(int dim1, int dim2, ReadOnlySpan<sbyte> wi, ReadOnlySpan<sbyte> u, int uStride, int rows, int count, Span<int> sums, int sumsStride);
+
+    internal delegate void RunFromFunction(int dim1, int dim2, ReadOnlySpan<sbyte> wi, ReadOnlySpan<float> scales, int firstInput, ReadOnlySpan<sbyte> u, ReadOnlySpan<int> partial, Span<float> v);
+
+    internal PartialSumsFunction? partialSumsFunction;
+
+    internal RunFromFunction? runFromFunction;
+
     // intsimdmatrix.h: num_outputs_per_register_.
     internal int num_outputs_per_register;
 
@@ -79,9 +89,11 @@ internal sealed class IntSimdMatrix
         num_inputs_per_group = numInputsPerGroup;
     }
 
-    private static IntSimdMatrix MakeKernel(string name, int lanes, MatrixDotVectorFunction func)
+    private static IntSimdMatrix MakeKernel(string name, int lanes, MatrixDotVectorFunction func, PartialSumsFunction partialSums, RunFromFunction runFrom)
     {
         IntSimdMatrix m = new IntSimdMatrix(func, 1, 4, 1, 4);
+        m.partialSumsFunction = partialSums;
+        m.runFromFunction = runFrom;
         m.name = name;
         m.shape_lanes = lanes;
         m.shape_registers = 4;
@@ -96,28 +108,28 @@ internal sealed class IntSimdMatrix
             if (available == null)
             {
                 List<IntSimdMatrix> list = new List<IntSimdMatrix>();
-                list.Add(MakeKernel("portable", PortableKernel.LanesCount, IntSimdKernels.Run<PortableKernel>));
+                list.Add(MakeKernel("portable", PortableKernel.LanesCount, IntSimdKernels.Run<PortableKernel>, IntSimdKernels.PartialSums<PortableKernel>, IntSimdKernels.RunFrom<PortableKernel>));
                 if (AdvSimd.Arm64.IsSupported)
                 {
-                    list.Add(MakeKernel("advsimd", AdvSimdKernel.LanesCount, IntSimdKernels.Run<AdvSimdKernel>));
+                    list.Add(MakeKernel("advsimd", AdvSimdKernel.LanesCount, IntSimdKernels.Run<AdvSimdKernel>, IntSimdKernels.PartialSums<AdvSimdKernel>, IntSimdKernels.RunFrom<AdvSimdKernel>));
                 }
                 if (Dp.IsSupported && AdvSimd.IsSupported)
                 {
-                    list.Add(MakeKernel("dotprod", DotProdKernel.LanesCount, IntSimdKernels.Run<DotProdKernel>));
+                    list.Add(MakeKernel("dotprod", DotProdKernel.LanesCount, IntSimdKernels.Run<DotProdKernel>, IntSimdKernels.PartialSums<DotProdKernel>, IntSimdKernels.RunFrom<DotProdKernel>));
                 }
                 if (Avx2.IsSupported)
                 {
-                    list.Add(MakeKernel("avx2", Avx2Kernel.LanesCount, IntSimdKernels.Run<Avx2Kernel>));
+                    list.Add(MakeKernel("avx2", Avx2Kernel.LanesCount, IntSimdKernels.Run<Avx2Kernel>, IntSimdKernels.PartialSums<Avx2Kernel>, IntSimdKernels.RunFrom<Avx2Kernel>));
                 }
                 if (Vector512.IsHardwareAccelerated && Avx512BW.IsSupported)
                 {
-                    list.Add(MakeKernel("avx512bw", Avx512Kernel.LanesCount, IntSimdKernels.Run<Avx512Kernel>));
+                    list.Add(MakeKernel("avx512bw", Avx512Kernel.LanesCount, IntSimdKernels.Run<Avx512Kernel>, IntSimdKernels.PartialSums<Avx512Kernel>, IntSimdKernels.RunFrom<Avx512Kernel>));
                 }
 #if NET10_0_OR_GREATER
                 // AvxVnni is a preview API on .NET 8, so the kernel is built for .NET 10 only.
                 if (AvxVnni.IsSupported && Avx2.IsSupported)
                 {
-                    list.Add(MakeKernel("avxvnni", AvxVnniKernel.LanesCount, IntSimdKernels.Run<AvxVnniKernel>));
+                    list.Add(MakeKernel("avxvnni", AvxVnniKernel.LanesCount, IntSimdKernels.Run<AvxVnniKernel>, IntSimdKernels.PartialSums<AvxVnniKernel>, IntSimdKernels.RunFrom<AvxVnniKernel>));
                 }
 #endif
                 available = list;

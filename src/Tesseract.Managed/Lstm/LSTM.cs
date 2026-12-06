@@ -12,6 +12,7 @@
 // - Serialize.
 // - The training parts of Forward (node_values_, state_) and the debug display.
 using System;
+using System.Diagnostics;
 using Tesseract.Arch;
 using Tesseract.CCUtil;
 
@@ -309,6 +310,60 @@ internal sealed class LSTM : Network
     // lstm.h: input_width_.
     private int input_width_;
 
+    // Batching of the input part of the gates (M6.3, no upstream counterpart). The source vector of
+    // a time step is [x_t, feedback, h_{t-1}, ...] and every gate computes W * [source, 1]. The x_t part
+    // does not depend on the recurrence, so for a block of time steps W_x * x_t is computed at once and
+    // every step adds only the recurrent part:
+    // - int8 (needs an int8 SIMD kernel): the partial sums are int32 and the single scaling comes after
+    //   the sum of both parts, so the result is bit-equal to the step by step code.
+    // - float with a SIMD dot product kernel: the sum is split in two, so the order of the additions
+    //   differs (the tolerance of docs/SIMD.md applies). The generic dot product keeps the sequential
+    //   sum of upstream and never uses this path.
+    // Off by default: on the measured machine (weights fit the L2 cache) it gave no speed-up, see
+    // docs/SIMD.md. False runs the step by step code of upstream (the tests compare both).
+    internal static bool BatchInputs = false;
+
+    // Number of time steps of one block of precomputed input sums.
+    private const int BatchRows = 32;
+
+    // Total time spent in Forward of all LSTM layers, in Stopwatch ticks (for measurements).
+    internal static long ForwardTicks;
+
+    // Number of Forward calls that used the batched input part (for the tests).
+    internal static long BatchedForwardCount;
+
+    private enum BatchMode
+    {
+        None,
+        Int8,
+        Float
+    }
+
+    // Decides if the input part of the gates is batched for the given input.
+    private BatchMode ChooseBatchMode(NetworkIO input)
+    {
+        if (!BatchInputs || ni_ <= 0 || na_ <= ni_ || input.NumFeatures() < ni_)
+        {
+            return BatchMode.None;
+        }
+        if (source_.int_mode)
+        {
+            if (IntSimdMatrix.intSimdMatrix == null)
+            {
+                return BatchMode.None;
+            }
+            for (int w = 0; w < (int)WeightType.WT_COUNT; ++w)
+            {
+                if ((w != (int)WeightType.GFS || Is2D()) && !gate_weights_[w].CanSplitInt(ni_))
+                {
+                    return BatchMode.None;
+                }
+            }
+            return BatchMode.Int8;
+        }
+        return SimdDetect.DotProductIsKernel ? BatchMode.Float : BatchMode.None;
+    }
+
     // lstm.cpp: LSTM::ResizeForward. Resizes forward data to cope with an input image of
     // the given width. The IsTraining() part (state_, node_values_) is not ported.
     private void ResizeForward(NetworkIO input)
@@ -325,6 +380,7 @@ internal sealed class LSTM : Network
     internal override void Forward(bool debug, NetworkIO input, TransposedArray? input_transpose,
                                    NetworkScratch scratch, NetworkIO output)
     {
+        long startTicks = Stopwatch.GetTimestamp();
         input_map_.CopyFrom(input.stride_map);
         input_width_ = input.Width();
         if (softmax_ != null)
@@ -350,6 +406,33 @@ internal sealed class LSTM : Network
         NetworkScratch.FloatVec softmax_output = default;
         NetworkScratch.IO int_output = default;
         NetworkScratch.FloatVec curr_input = default;
+        BatchMode batch = ChooseBatchMode(input);
+        if (batch != BatchMode.None)
+        {
+            ++BatchedForwardCount;
+        }
+        int[][]? int_parts = null;
+        float[][]? float_parts = null;
+        float[]? hidden = null;
+        int batch_begin = 0;
+        int batch_end = 0;
+        if (batch == BatchMode.Int8)
+        {
+            int_parts = new int[(int)WeightType.WT_COUNT][];
+            for (int w = 0; w < int_parts.Length; ++w)
+            {
+                int_parts[w] = new int[BatchRows * ns_];
+            }
+        }
+        else if (batch == BatchMode.Float)
+        {
+            float_parts = new float[(int)WeightType.WT_COUNT][];
+            for (int w = 0; w < float_parts.Length; ++w)
+            {
+                float_parts[w] = new float[BatchRows * ns_];
+            }
+            hidden = new float[na_ - ni_];
+        }
         try
         {
             int ro = ns_;
@@ -413,44 +496,73 @@ internal sealed class LSTM : Network
                 }
                 // Index of the 2-D revolving buffers (outputs, states).
                 int mod_t = Helpers.Modulo(t, buf_width); // Current timestep.
-                // Setup the padded input in source.
-                source_.CopyTimeStepGeneral(t, 0, ni_, input, t, 0);
+                if (batch != BatchMode.None && (t < batch_begin || t >= batch_end))
+                {
+                    // The input part of the gates for the next block of time steps.
+                    batch_begin = t;
+                    batch_end = Math.Min(t + BatchRows, input.Width());
+                    PrecomputeInputs(batch, input, batch_begin, batch_end - batch_begin, int_parts, float_parts);
+                }
+                // Setup the padded input in source (with batching only the part after the input).
+                if (batch == BatchMode.None)
+                {
+                    source_.CopyTimeStepGeneral(t, 0, ni_, input, t, 0);
+                }
                 if (softmax_ != null)
                 {
-                    source_.WriteTimeStepPart(t, ni_, nf_, softmax_output.get);
+                    if (batch == BatchMode.Float)
+                    {
+                        softmax_output.get.Slice(0, nf_).CopyTo(hidden!);
+                    }
+                    else
+                    {
+                        source_.WriteTimeStepPart(t, ni_, nf_, softmax_output.get);
+                    }
                 }
-                source_.WriteTimeStepPart(t, ni_ + nf_, ns_, curr_output.get);
-                if (Is2D())
+                if (batch == BatchMode.Float)
                 {
-                    source_.WriteTimeStepPart(t, ni_ + nf_ + ns_, ns_, outputs![mod_t].get);
+                    curr_output.get.Slice(0, ns_).CopyTo(hidden.AsSpan(nf_));
+                    if (Is2D())
+                    {
+                        outputs![mod_t].get.Slice(0, ns_).CopyTo(hidden.AsSpan(nf_ + ns_));
+                    }
                 }
-                if (!source_.int_mode)
+                else
                 {
-                    source_.ReadTimeStep(t, curr_input.get);
+                    source_.WriteTimeStepPart(t, ni_ + nf_, ns_, curr_output.get);
+                    if (Is2D())
+                    {
+                        source_.WriteTimeStepPart(t, ni_ + nf_ + ns_, ns_, outputs![mod_t].get);
+                    }
+                    if (!source_.int_mode)
+                    {
+                        source_.ReadTimeStep(t, curr_input.get);
+                    }
                 }
-                // Matrix multiply the inputs with the source.
+                // Matrix multiply the inputs with the source (batching: the part after the input).
+                BatchStep step = new BatchStep(batch, t, t - batch_begin, int_parts, float_parts, hidden);
                 // Cell inputs.
                 Span<float> ci = temp_lines[(int)WeightType.CI].get;
-                GateDotVector(WeightType.CI, t, curr_input.get, ci);
+                GateDotVector(WeightType.CI, step, curr_input.get, ci);
                 Functions.FuncInplaceGFunc(ci.Slice(0, ns_));
                 // Input Gates.
                 Span<float> gi = temp_lines[(int)WeightType.GI].get;
-                GateDotVector(WeightType.GI, t, curr_input.get, gi);
+                GateDotVector(WeightType.GI, step, curr_input.get, gi);
                 Functions.FuncInplaceFFunc(gi.Slice(0, ns_));
                 // 1-D forget gates.
                 Span<float> gf1 = temp_lines[(int)WeightType.GF1].get;
-                GateDotVector(WeightType.GF1, t, curr_input.get, gf1);
+                GateDotVector(WeightType.GF1, step, curr_input.get, gf1);
                 Functions.FuncInplaceFFunc(gf1.Slice(0, ns_));
                 // 2-D forget gates.
                 Span<float> gfs = temp_lines[(int)WeightType.GFS].get;
                 if (Is2D())
                 {
-                    GateDotVector(WeightType.GFS, t, curr_input.get, gfs);
+                    GateDotVector(WeightType.GFS, step, curr_input.get, gfs);
                     Functions.FuncInplaceFFunc(gfs.Slice(0, ns_));
                 }
                 // Output gates.
                 Span<float> go = temp_lines[(int)WeightType.GO].get;
-                GateDotVector(WeightType.GO, t, curr_input.get, go);
+                GateDotVector(WeightType.GO, step, curr_input.get, go);
                 Functions.FuncInplaceFFunc(go.Slice(0, ns_));
 
                 Span<float> state = curr_state.get.Slice(0, ns_);
@@ -545,16 +657,75 @@ internal sealed class LSTM : Network
             {
                 temp_lines[w].Dispose();
             }
+            ForwardTicks += Stopwatch.GetTimestamp() - startTicks;
+        }
+    }
+
+    // What GateDotVector needs to know about the batching of a time step.
+    private readonly struct BatchStep
+    {
+        internal BatchStep(BatchMode mode, int t, int row, int[][]? intParts, float[][]? floatParts, float[]? hidden)
+        {
+            Mode = mode;
+            T = t;
+            Row = row;
+            IntParts = intParts;
+            FloatParts = floatParts;
+            Hidden = hidden;
+        }
+
+        internal BatchMode Mode { get; }
+
+        internal int T { get; }
+
+        internal int Row { get; }
+
+        internal int[][]? IntParts { get; }
+
+        internal float[][]? FloatParts { get; }
+
+        internal float[]? Hidden { get; }
+    }
+
+    // Computes the input part of all gates for rows time steps from first on.
+    private void PrecomputeInputs(BatchMode mode, NetworkIO input, int first, int rows, int[][]? int_parts, float[][]? float_parts)
+    {
+        int features = input.NumFeatures();
+        for (int w = 0; w < (int)WeightType.WT_COUNT; ++w)
+        {
+            if (w == (int)WeightType.GFS && !Is2D())
+            {
+                continue;
+            }
+            if (mode == BatchMode.Int8)
+            {
+                gate_weights_[w].IntPartialSums(input.int_array.Data.Slice(first * features), features, rows, ni_, int_parts![w], ns_);
+            }
+            else
+            {
+                gate_weights_[w].FloatPartialDots(input.float_array.Data.Slice(first * features), features, rows, ni_, float_parts![w], ns_);
+            }
         }
     }
 
     // lstm.cpp: LSTM::Forward, the gate_weights_[w].MatrixDotVector(source_.i(t) or
-    // curr_input, temp_lines[w]) calls.
-    private void GateDotVector(WeightType w, int t, ReadOnlySpan<float> curr_input, Span<float> temp_line)
+    // curr_input, temp_lines[w]) calls. With batching only the part after the input is
+    // computed here, the input part comes from PrecomputeInputs.
+    private void GateDotVector(WeightType w, BatchStep step, ReadOnlySpan<float> curr_input, Span<float> temp_line)
     {
-        if (source_.int_mode)
+        if (step.Mode == BatchMode.Int8)
         {
-            gate_weights_[(int)w].MatrixDotVector(source_.i(t), temp_line);
+            ReadOnlySpan<int> partial = step.IntParts![(int)w].AsSpan(step.Row * ns_, ns_);
+            gate_weights_[(int)w].IntDotVectorFrom(ni_, source_.i(step.T).Slice(ni_, na_ - ni_), partial, temp_line);
+        }
+        else if (step.Mode == BatchMode.Float)
+        {
+            ReadOnlySpan<float> partial = step.FloatParts![(int)w].AsSpan(step.Row * ns_, ns_);
+            gate_weights_[(int)w].FloatDotVectorFrom(ni_, step.Hidden, partial, temp_line);
+        }
+        else if (source_.int_mode)
+        {
+            gate_weights_[(int)w].MatrixDotVector(source_.i(step.T), temp_line);
         }
         else
         {

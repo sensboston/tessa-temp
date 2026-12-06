@@ -91,7 +91,124 @@ internal static class IntSimdKernels
             }
             ReadOnlySpan<sbyte> bias = wi.Slice(woff + setSize * 4 * groups, setSize);
             int valid = Math.Min(setSize, numOut - output);
-            Finish(totals, bias, scales.Slice(output), v.Slice(output), valid);
+            Finish(totals, bias, scales.Slice(output), v.Slice(output), valid, default);
+            woff += setSize * rowBytes;
+            output += setSize;
+        }
+    }
+
+    // The integer sums of the first count inputs (count is a multiple of 4, no bias) of rows
+    // vectors at once: u holds the vectors with the distance uStride, sums gets for the vector r
+    // the dim1 sums at r * sumsStride. The weights of a set are read once for all the vectors,
+    // so they stay in the cache. The sums are exactly the first part of the total of Run.
+    internal static void PartialSums<TKernel>(int dim1, int dim2, ReadOnlySpan<sbyte> wi, ReadOnlySpan<sbyte> u, int uStride, int rows, int count, Span<int> sums, int sumsStride)
+        where TKernel : struct, IIntKernel
+    {
+        int numOut = dim1;
+        int numIn = dim2 - 1;
+        if (count < 0 || (count & 3) != 0 || count > numIn || rows < 0 || sumsStride < numOut)
+        {
+            throw new ArgumentException("IntSimdMatrix: bad partial sum arguments.");
+        }
+        if (rows == 0)
+        {
+            return;
+        }
+        if (uStride < count || u.Length < (rows - 1) * uStride + count || sums.Length < (rows - 1) * sumsStride + numOut)
+        {
+            throw new ArgumentException("IntSimdMatrix: vector too short.");
+        }
+        int lanes = LanesOf<TKernel>();
+        int groups = (numIn + 3) / 4;
+        int rowBytes = 4 * groups + 1;
+        int paddedOut = (numOut + lanes - 1) / lanes * lanes;
+        if (wi.Length < paddedOut * rowBytes)
+        {
+            throw new ArgumentException("IntSimdMatrix: shaped weights too short.");
+        }
+        int fullGroups = count / 4;
+        Span<int> totals = stackalloc int[MaxTotals];
+        int output = 0;
+        int woff = 0;
+        while (output < paddedOut)
+        {
+            int setSize = output + 4 * lanes <= paddedOut ? 4 * lanes : lanes;
+            int valid = Math.Min(setSize, numOut - output);
+            ReadOnlySpan<sbyte> set = wi.Slice(woff, setSize * rowBytes);
+            for (int r = 0; r < rows; ++r)
+            {
+                ReadOnlySpan<sbyte> ur = u.Slice(r * uStride);
+                if (setSize == 4 * lanes)
+                {
+                    TKernel.Block4(set, ur, fullGroups, 0, false, totals);
+                }
+                else
+                {
+                    TKernel.Block1(set, ur, fullGroups, 0, false, totals);
+                }
+                totals.Slice(0, valid).CopyTo(sums.Slice(r * sumsStride + output));
+            }
+            woff += setSize * rowBytes;
+            output += setSize;
+        }
+    }
+
+    // The rest of Run after PartialSums: u holds the inputs from firstInput on (a multiple of 4),
+    // partial the dim1 sums of the first inputs. v = (partial + sum of the rest + bias * 127) * scale,
+    // the same integer as the whole sum of Run, so the floats are bit identical.
+    internal static void RunFrom<TKernel>(int dim1, int dim2, ReadOnlySpan<sbyte> wi, ReadOnlySpan<float> scales, int firstInput, ReadOnlySpan<sbyte> u, ReadOnlySpan<int> partial, Span<float> v)
+        where TKernel : struct, IIntKernel
+    {
+        int numOut = dim1;
+        int numIn = dim2 - 1;
+        if (firstInput < 0 || (firstInput & 3) != 0 || firstInput > numIn)
+        {
+            throw new ArgumentException("IntSimdMatrix: bad first input.");
+        }
+        int count = numIn - firstInput;
+        if (u.Length < count || v.Length < numOut || scales.Length < numOut || partial.Length < numOut)
+        {
+            throw new ArgumentException("IntSimdMatrix: vector too short.");
+        }
+        int lanes = LanesOf<TKernel>();
+        int groups = (numIn + 3) / 4;
+        int rowBytes = 4 * groups + 1;
+        int paddedOut = (numOut + lanes - 1) / lanes * lanes;
+        if (wi.Length < paddedOut * rowBytes)
+        {
+            throw new ArgumentException("IntSimdMatrix: shaped weights too short.");
+        }
+        int firstGroup = firstInput / 4;
+        int fullGroups = count / 4;
+        int rem = count - fullGroups * 4;
+        bool hasTail = rem != 0;
+        int tail = 0;
+        for (int k = 0; k < rem; ++k)
+        {
+            tail |= (byte)u[fullGroups * 4 + k] << (8 * k);
+        }
+        Span<int> totals = stackalloc int[MaxTotals];
+        int output = 0;
+        int woff = 0;
+        while (output < paddedOut)
+        {
+            int setSize;
+            ReadOnlySpan<sbyte> from;
+            if (output + 4 * lanes <= paddedOut)
+            {
+                setSize = 4 * lanes;
+                from = wi.Slice(woff + firstGroup * setSize * 4, setSize * rowBytes - firstGroup * setSize * 4);
+                TKernel.Block4(from, u, fullGroups, tail, hasTail, totals);
+            }
+            else
+            {
+                setSize = lanes;
+                from = wi.Slice(woff + firstGroup * setSize * 4, setSize * rowBytes - firstGroup * setSize * 4);
+                TKernel.Block1(from, u, fullGroups, tail, hasTail, totals);
+            }
+            ReadOnlySpan<sbyte> bias = wi.Slice(woff + setSize * 4 * groups, setSize);
+            int valid = Math.Min(setSize, numOut - output);
+            Finish(totals, bias, scales.Slice(output), v.Slice(output), valid, partial.Slice(output));
             woff += setSize * rowBytes;
             output += setSize;
         }
@@ -128,13 +245,18 @@ internal static class IntSimdKernels
 
     // intsimdmatrix.cpp: the last lines of the loop of MatrixDotVector. v = (total + bias * 127) * scale
     // for the first valid outputs of the set.
-    private static void Finish(ReadOnlySpan<int> totals, ReadOnlySpan<sbyte> bias, ReadOnlySpan<float> scales, Span<float> v, int valid)
+    private static void Finish(ReadOnlySpan<int> totals, ReadOnlySpan<sbyte> bias, ReadOnlySpan<float> scales, Span<float> v, int valid, ReadOnlySpan<int> partial)
     {
+        bool hasPartial = partial.Length != 0;
         int j = 0;
         for (; j + 4 <= valid; j += 4)
         {
             Vector128<int> b = Vector128.Create(bias[j] * 127, bias[j + 1] * 127, bias[j + 2] * 127, bias[j + 3] * 127);
             Vector128<int> t = Vector128.Create(totals[j], totals[j + 1], totals[j + 2], totals[j + 3]) + b;
+            if (hasPartial)
+            {
+                t += Vector128.Create(partial[j], partial[j + 1], partial[j + 2], partial[j + 3]);
+            }
             Vector128<float> s = Vector128.Create(scales[j], scales[j + 1], scales[j + 2], scales[j + 3]);
             Vector128<float> r = Vector128.ConvertToSingle(t) * s;
             v[j] = r.GetElement(0);
@@ -144,7 +266,12 @@ internal static class IntSimdKernels
         }
         for (; j < valid; ++j)
         {
-            v[j] = (totals[j] + bias[j] * 127) * scales[j];
+            int total = totals[j] + bias[j] * 127;
+            if (hasPartial)
+            {
+                total += partial[j];
+            }
+            v[j] = total * scales[j];
         }
     }
 
