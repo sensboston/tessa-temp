@@ -70,7 +70,7 @@ public sealed class FpChopDifferentialTests
     };
 
     // Every chop coordinate is left_edge (2) + offset. left_plus_pitch_error2 hits equality in the
-    // error guard; the rectangle's repeated leftmost x exercises the strict min-edge scan.
+    // error guard; repeated leftmost x values exercise the scan's cyclic start-point handling.
     private static readonly ChopBoundary[] choppingBoundaries =
     {
         new ChopBoundary("one_pixel_outside", -1, 0.0f),

@@ -32,7 +32,7 @@ const std::vector<ChopShape> &chop_shapes() {
 
 const std::vector<ChopBoundary> &chop_boundaries() {
   // Every chop coordinate is left_edge (2) + offset. left_plus_pitch_error2 hits equality in the
-  // early-return guard; rectangle's repeated leftmost x exercises the strict min-edge scan.
+  // early-return guard; repeated leftmost x values exercise the scan's cyclic start-point handling.
   static const std::vector<ChopBoundary> boundaries = {
       {"one_pixel_outside", -1, 0.0f},
       {"left_edge", 0, 0.0f},
