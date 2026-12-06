@@ -51,6 +51,11 @@ internal sealed class TabVector
     private TabAlignment alignment_;
     private readonly ConsList<BLOBNBOX> boxes_ = new ConsList<BLOBNBOX>();
 
+    // tabvector.h: TabVector::TabVector(). Empty vector used by geometry-focused operations.
+    internal TabVector()
+    {
+    }
+
     // tabvector.cpp: TabVector::TabVector(int extended_ymin, int extended_ymax,
     // TabAlignment alignment, BLOBNBOX_CLIST *boxes). The list of boxes is moved, not copied.
     private TabVector(int extended_ymin, int extended_ymax, TabAlignment alignment, ConsList<BLOBNBOX> boxes)
@@ -198,6 +203,35 @@ internal sealed class TabVector
             return true;
         }
         return false;
+    }
+
+    // tabvector.h: TabVector::set_startpt.
+    internal void set_startpt(ICOORD point)
+    {
+        startpt_ = point;
+    }
+
+    // tabvector.h: TabVector::set_endpt.
+    internal void set_endpt(ICOORD point)
+    {
+        endpt_ = point;
+    }
+
+    // tabvector.h: TabVector::VOverlap.
+    internal int VOverlap(int y1, int y2)
+    {
+        return Math.Min(endpt_.y(), y1) - Math.Max(startpt_.y(), y2);
+    }
+
+    // tabvector.cpp: TabVector::XYFlip.
+    internal void XYFlip()
+    {
+        int start_x = startpt_.x();
+        int end_x = endpt_.x();
+        startpt_.set_x(startpt_.y());
+        startpt_.set_y(start_x);
+        endpt_.set_x(endpt_.y());
+        endpt_.set_y(end_x);
     }
 
     // tabvector.h: TabVector::BoxCount.
@@ -395,6 +429,7 @@ internal sealed class TabVector
     // tabvector.h: TabVector::Freeze.
     internal void Freeze()
     {
+        boxes_.ShallowClear();
         needs_refit_ = false;
         needs_evaluation_ = false;
     }
