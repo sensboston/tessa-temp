@@ -38,4 +38,25 @@ public sealed class ParagraphsTests
         Assert.False(Paragraphs.AsciiLikelyListItem(""));
         Assert.False(Paragraphs.AsciiLikelyListItem("AB"));
     }
+
+    // paragraphs.cpp: LeftWordAttributes and RightWordAttributes, ASCII fallback.
+    [Fact]
+    public void AsciiWordAttributesMatchParagraphHeuristics()
+    {
+        Paragraphs.LeftWordAttributes(null, null, "A.", out bool leftList, out bool leftStarts, out bool leftEnds);
+        Assert.True(leftList);
+        Assert.True(leftStarts);
+        Assert.False(leftEnds);
+
+        Paragraphs.RightWordAttributes(null, null, "A.", out bool rightList, out bool rightStarts, out bool rightEnds);
+        Assert.True(rightList);
+        Assert.True(rightStarts);
+        Assert.True(rightEnds);
+
+        Paragraphs.LeftWordAttributes(null, null, string.Empty, out bool emptyList, out bool emptyStarts,
+                                     out bool emptyEnds);
+        Assert.False(emptyList);
+        Assert.False(emptyStarts);
+        Assert.True(emptyEnds);
+    }
 }
