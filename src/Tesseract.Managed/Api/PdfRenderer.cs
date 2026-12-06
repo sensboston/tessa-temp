@@ -226,7 +226,7 @@ public sealed class TessPDFRenderer : TessResultRenderer
             }
             word_length = Math.Sqrt((double)Dist2(word_x1, word_y1, word_x2, word_y2));
             word_length = word_length * 72.0 / ppi;
-            x = x * 72 / ppi + 0.5;
+            x = x * 72 / ppi;
             y = height - (y * 72.0 / ppi);
         }
         x0 = x;
@@ -667,7 +667,7 @@ public sealed class TessPDFRenderer : TessResultRenderer
             for (int high = first; high < end; high++)
             {
                 string hex = high.ToString("X2", CultureInfo.InvariantCulture);
-                cmap.Append('<').Append(hex).Append("00> <").Append(hex).Append("FE> <").Append(hex).Append("00>\n");
+                cmap.Append('<').Append(hex).Append("00> <").Append(hex).Append("FF> <").Append(hex).Append("00>\n");
             }
             cmap.Append("endbfrange\n");
         }
