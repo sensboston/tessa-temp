@@ -40,6 +40,8 @@ internal static class LineFinder
         Pix hollow = Pix.Subtract(null, closed, solid);
         Pix vertical = Pix.OpenBrick(null, hollow, 1, min_line_length);
         Pix horizontal = Pix.OpenBrick(null, hollow, min_line_length, 1);
+        FilterFalsePositives(pix, vertical, horizontal, max_line_width, true);
+        FilterFalsePositives(pix, horizontal, vertical, max_line_width, false);
         CollectLines(vertical, true, pix.Height, vertical_lines, ref vertical_x, ref vertical_y);
         if (!vertical_lines.Empty())
         {
@@ -51,6 +53,74 @@ internal static class LineFinder
         CollectLines(horizontal, false, pix.Height, horizontal_lines, ref horizontal_x, ref horizontal_y);
         Pix all_lines = Pix.Or(null, vertical, horizontal);
         Pix.Subtract(pix, pix, all_lines);
+    }
+
+    // linefind.cpp: FilterFalsePositives.
+    // Rejects candidate components surrounded by dense non-line foreground unless crossed by
+    // multiple pixels of the opposite line orientation.
+    private static void FilterFalsePositives(Pix source, Pix candidate, Pix other, int padding,
+                                             bool vertical)
+    {
+        Pix intersection = Pix.And(null, candidate, other);
+        Pix nonline = Pix.Subtract(null, source, candidate);
+        Pix.Subtract(nonline, nonline, other);
+        Boxa boxes = candidate.ConnComp(8);
+        for (int i = 0; i < boxes.Count; ++i)
+        {
+            boxes.GetBoxGeometry(i, out int x, out int y, out int width, out int height);
+            int intersection_pixels = 0;
+            for (int py = y; py < y + height; ++py)
+            {
+                for (int px = x; px < x + width; ++px)
+                {
+                    intersection.GetPixel(px, py, out uint value);
+                    if (value != 0)
+                    {
+                        ++intersection_pixels;
+                    }
+                }
+            }
+            if (intersection_pixels >= 2)
+            {
+                continue;
+            }
+            int left = x;
+            int right = x + width;
+            int top = y;
+            int bottom = y + height;
+            if (vertical)
+            {
+                left = Math.Max(0, left - padding);
+                right = Math.Min(source.Width, right + padding);
+            }
+            else
+            {
+                top = Math.Max(0, top - padding);
+                bottom = Math.Min(source.Height, bottom + padding);
+            }
+            int count = 0;
+            for (int py = top; py < bottom; ++py)
+            {
+                for (int px = left; px < right; ++px)
+                {
+                    nonline.GetPixel(px, py, out uint value);
+                    if (value != 0)
+                    {
+                        ++count;
+                    }
+                }
+            }
+            if (count > width * height * 0.25)
+            {
+                for (int py = y; py < y + height; ++py)
+                {
+                    for (int px = x; px < x + width; ++px)
+                    {
+                        candidate.SetPixel(px, py, 0);
+                    }
+                }
+            }
+        }
     }
 
     // linefind.cpp: FindAndRemoveVLines and FindAndRemoveHLines.
