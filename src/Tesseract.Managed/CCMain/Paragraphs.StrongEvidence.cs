@@ -3,6 +3,7 @@
 
 using System.Collections.Generic;
 using Tesseract.CCStruct;
+using Tesseract.CCUtil;
 using ParagraphModel = Tesseract.CCStruct.ParagraphModel;
 
 namespace Tesseract.CCMain;

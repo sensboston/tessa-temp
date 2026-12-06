@@ -406,7 +406,7 @@ internal sealed class ParagraphTheory
     }
 
     // paragraphs.cpp: contains.
-    private static bool ContainsReference<T>(List<T> items, T item) where T : class
+    private static bool ContainsReference<T>(List<T> items, T item) where T : class?
     {
         foreach (T existing in items)
         {
