@@ -39,6 +39,58 @@ public sealed class TabVectorTests
     }
 
     [Fact]
+    public void MergeRepointsPartnersFromDeletedVector()
+    {
+        int vertical_x = 0;
+        int vertical_y = 1;
+        TabVector first = MakeVector(100, ref vertical_x, ref vertical_y);
+        TabVector second = MakeVector(104, ref vertical_x, ref vertical_y);
+        TabVector partner = new TabVector();
+        first.AddPartner(partner);
+        partner.AddPartner(first);
+        ConsList<TabVector> vectors = new ConsList<TabVector>();
+        ConsList<TabVector>.Iterator it = new ConsList<TabVector>.Iterator(vectors);
+        it.AddToEnd(first);
+        it.AddToEnd(second);
+        TabVector.MergeSimilarTabVectors(new ICOORD(0, 100), vectors, null);
+        Assert.True(first.Partnerless());
+        Assert.True(partner.IsAPartner(second));
+        Assert.True(second.IsAPartner(partner));
+    }
+
+    [Fact]
+    public void AddPartnerIgnoresSeparatorAndDeduplicatesLastPartner()
+    {
+        TabVector vector = new TabVector();
+        TabVector partner = new TabVector();
+        TabVector separator = new TabVector(vector, TabAlignment.TA_SEPARATOR, new ICOORD(0, 1),
+                                            MakeBlob(0, 0, 10, 20));
+        Assert.True(vector.Partnerless());
+        vector.AddPartner(separator);
+        Assert.True(vector.Partnerless());
+        vector.AddPartner(partner);
+        vector.AddPartner(partner);
+        Assert.False(vector.Partnerless());
+        Assert.True(vector.IsAPartner(partner));
+        Assert.Same(partner, vector.GetSinglePartner());
+    }
+
+    [Fact]
+    public void RaggedCopyUsesBlobGeometryAndSourceExtensions()
+    {
+        int vertical_x = 0;
+        int vertical_y = 1;
+        TabVector source = MakeVector(100, ref vertical_x, ref vertical_y);
+        BLOBNBOX blob = MakeBlob(140, 30, 150, 55);
+        TabVector copy = new TabVector(source, TabAlignment.TA_LEFT_RAGGED, new ICOORD(0, 100), blob);
+        Assert.Equal(1, copy.BoxCount());
+        Assert.Equal(30, copy.startpt().y());
+        Assert.Equal(55, copy.endpt().y());
+        Assert.Equal(source.extended_ymin(), copy.extended_ymin());
+        Assert.Equal(source.extended_ymax(), copy.extended_ymax());
+    }
+
+    [Fact]
     public void MergeSimilarVectorsCombinesBoxesAndExtensions()
     {
         int vertical_x = 0;
