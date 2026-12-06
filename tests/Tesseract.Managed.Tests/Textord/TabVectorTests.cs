@@ -105,6 +105,8 @@ public sealed class TabVectorTests
         merge.MergeWith(new ICOORD(0, 100), keep);
         Assert.Equal(100, merge.endpt().y() - merge.startpt().y());
         Assert.Same(partner, merge.GetSinglePartner());
+        merge.Delete(null);
+        Assert.True(partner.Partnerless());
     }
 
     [Fact]

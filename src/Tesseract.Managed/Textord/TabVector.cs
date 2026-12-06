@@ -712,6 +712,36 @@ internal sealed class TabVector
         }
     }
 
+    // tabvector.cpp: TabVector::Delete.
+    // Removes this vector from reciprocal partner lists, optionally replacing it with another vector.
+    internal void Delete(TabVector? replacement)
+    {
+        ConsList<TabVector>.Iterator it = new ConsList<TabVector>.Iterator(partners_);
+        for (it.MarkCyclePt(); !it.CycledList(); it.Forward())
+        {
+            TabVector partner = it.Data();
+            bool already_has_replacement = replacement != null && partner.IsAPartner(replacement);
+            ConsList<TabVector>.Iterator partner_it = new ConsList<TabVector>.Iterator(partner.partners_);
+            for (partner_it.MarkCyclePt(); !partner_it.CycledList(); partner_it.Forward())
+            {
+                if (partner_it.Data() == this)
+                {
+                    partner_it.Extract();
+                    if (replacement != null && !already_has_replacement)
+                    {
+                        partner_it.AddBeforeStayPut(replacement);
+                    }
+                }
+            }
+            if (replacement != null && !already_has_replacement)
+            {
+                replacement.AddPartner(partner);
+            }
+        }
+        partners_.ShallowClear();
+        boxes_.ShallowClear();
+    }
+
     // tabvector.cpp: TabVector::MergeWith.
     // Merges ordered box lists, refits in parallel, and transfers partner references.
     internal void MergeWith(ICOORD vertical, TabVector other)
