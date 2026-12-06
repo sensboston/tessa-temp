@@ -8,6 +8,9 @@ tmp="$(mktemp -d)"
 geometry="src/Tesseract.Managed/CCMain/Paragraphs.Geometry.cs"
 core="src/Tesseract.Managed/CCMain/Paragraphs.Core.cs"
 markers="src/Tesseract.Managed/CCMain/Paragraphs.cs"
+mkdir -p ci-logs
+summary=ci-logs/paragraph-mutations.log
+: > "$summary"
 cp "$geometry" "$tmp/Paragraphs.Geometry.cs"
 cp "$core" "$tmp/Paragraphs.Core.cs"
 cp "$markers" "$tmp/Paragraphs.cs"
@@ -48,20 +51,33 @@ path.write_text(source)
 PY
 }
 run_kill_check() {
-  local test_name="$1" filter="$2" log="$tmp/$1.log"
+  local test_name="$1" filter="$2" log="$tmp/$1.log" results="$tmp/$1-results"
+  local trx="$results/$test_name.trx"
+  printf 'MUTANT %s\n' "$test_name" | tee -a "$summary"
   if dotnet test tests/Tesseract.Managed.Tests -c Release -f net8.0 \
-      --filter "$filter" --logger "console;verbosity=normal" > "$log" 2>&1; then
-    cat "$log"
-    echo "Mutation survived: $test_name" >&2
+      --filter "$filter" --logger "console;verbosity=normal" \
+      --logger "trx;LogFileName=$test_name.trx" --results-directory "$results" > "$log" 2>&1; then
+    cat "$log" | tee -a "$summary"
+    echo "Mutation survived: $test_name" | tee -a "$summary" >&2
     return 1
   fi
-  if ! grep -q "Failed: 1" "$log" || ! grep -q "$test_name" "$log"; then
-    cat "$log"
-    echo "Mutation did not produce the expected focused test failure: $test_name" >&2
+  cat "$log" >> "$summary"
+  if [ ! -s "$trx" ] || ! python3 - "$trx" "$test_name" <<'PY'
+import sys
+import xml.etree.ElementTree as ET
+path, expected = sys.argv[1:]
+root = ET.parse(path).getroot()
+results = [node for node in root.iter() if node.tag.rsplit('}', 1)[-1] == 'UnitTestResult']
+failed = [node for node in results if node.attrib.get('outcome') == 'Failed' and expected in node.attrib.get('testName', '')]
+if len(results) != 1 or len(failed) != 1:
+    raise SystemExit(1)
+PY
+  then
+    cat "$log" | tee -a "$summary"
+    echo "Mutation did not produce the expected focused test failure: $test_name" | tee -a "$summary" >&2
     return 1
   fi
-  echo "KILLED\t$test_name"
-  grep "Failed: 1" "$log" | tail -n 1
+  printf 'KILLED\t%s\n' "$test_name" | tee -a "$summary"
 }
 
 inject_noop "$geometry" 'internal static void GeometricClassify('
