@@ -1,38 +1,33 @@
-// Port of the subset of Tesseract 5.5.5 src/api/baseapi.cpp and include/tesseract/baseapi.h that the line
-// recognition path needs (M2.12): layer 1 of the public API (docs/ARCHITECTURE.md section 8), TessBaseAPI as
-// TessBaseApi.
+// Port of Tesseract 5.5.5 src/api/baseapi.cpp and include/tesseract/baseapi.h, TessBaseAPI as TessBaseApi.
+// M2.12 contains the LSTM recognition subset; M5.1 adds remaining supported public API members.
 //
-// Ported: Version, SetInputName, SetOutputName, SetVariable, GetIntVariable, GetBoolVariable, GetDoubleVariable,
-// GetStringVariable, GetVariableAsString, Init (the datapath form), InitForAnalysePage, SetPageSegMode, GetPageSegMode, SetImage (Pix and
-// raw bytes), SetSourceResolution, SetRectangle, GetThresholdedImage, GetThresholdedImageScaleFactor, Recognize,
-// GetIterator, GetMutableIterator, GetLTRIterator, GetUTF8Text, GetTSVText, the hOCR / ALTO / PAGE / WordStr / LSTM box
-// renderers, MeanTextConf, AllWordConfidences, Clear,
-// End, IsValidWord, DetectParagraphs, and the internal members they use: InternalSetImage, Threshold, FindLines,
-// ClearResults.
+// Ported: Version, SetInputName, SetOutputName, SetVariable, SetDebugVariable, variable getters, Init (datapath form),
+// InitForAnalysePage, language accessors, config readers, PrintVariables, SetPageSegMode, GetPageSegMode, SetImage,
+// SetInputImage, input metadata accessors, SetSourceResolution, SetRectangle, GetThresholdedImage, Recognize,
+// GetIterator, GetMutableIterator, GetLTRIterator, GetUTF8Text, GetTSVText, hOCR / ALTO / PAGE / WordStr / LSTM box
+// renderers, MeanTextConf, AllWordConfidences, Clear, End, IsValidWord, IsValidCharacter, dictionary accessors,
+// DetectParagraphs, and internal members InternalSetImage, Threshold, FindLines and ClearResults.
 //
 // Not ported, and why:
-// - PDF, box, UNLV and OSD output (GetBoxText, GetUNLVText, GetOsdText, ...), ProcessPages and its helpers
-//   (multi-page documents, TIFF, file lists), TesseractRect,
-//   AnalyseLayout, GetRegions / GetTextlines / GetStrips / GetWords / GetConnectedComponents / GetComponentImages,
-//   GetTextDirection, DetectOrientationScript, DetectOS, GetBlockTextOrientations, the C API: M5.
-// - Init from a memory buffer or with a FileReader, GetInitLanguagesAsString, GetLoadedLanguagesAsVector,
-//   GetAvailableLanguagesAsVector, ReadConfigFile, ReadDebugConfigFile, PrintVariables,
-//   PrintFontsTable, SetDebugVariable: not needed for the line path (M5).
-// - RecognizeMultiColumn (textord_auto_columns with a column-finding page segmentation mode): M4. Recognize throws
-//   NotImplementedException for that combination, which is off by default.
-// - The legacy engine: AdaptToWordStr, ClearAdaptiveClassifier, the equation detector, the OSD engine, SetDictFunc,
-//   SetProbabilityInContextFunc, GetUnichar, GetDawg, NumDawgs, the training members, tessedit_resegment_*.
-// - The alpha channel removal of PNG input in SetImage(Pix) (the Pix of Leptonica.Managed has no input format).
-// - The destructor and the delete calls: the garbage collector; End and Dispose free what upstream frees.
+// - GetBoxText and GetUNLVText: formatters are pending; ProcessPages and helpers: multipage/file-list processing and
+//   renderer lifecycle are pending.
+// - TesseractRect, AnalyseLayout, GetRegions / GetTextlines / GetStrips / GetWords / GetConnectedComponents /
+//   GetComponentImages, GetTextDirection: pending layout and component-image API work.
+// - GetBlockTextOrientations: requires AutoPageSeg orientation output; PSM_AUTO and related modes are M4.17.
+// - ClearPersistentCache: the managed Dict intentionally has no process-wide Dawg cache (architecture section 10).
+// - PrintFontsTable is under #ifndef DISABLED_LEGACY_ENGINE. DetectOrientationScript, DetectOS, GetOsdText,
+//   AdaptToWordStr and ClearAdaptiveClassifier are legacy-engine-only. SetDictFunc and SetProbabilityInContextFunc
+//   are legacy callbacks. ScrollView output is omitted.
+// - Init from a memory buffer or with a FileReader is not ported. RecognizeMultiColumn (textord_auto_columns) throws
+//   NotImplementedException as the column-finding path is M4.12.
+// - The alpha-channel removal of PNG input in SetImage(Pix) is not available because Leptonica.Managed Pix has no
+//   input format. Managed objects are collected; End and Dispose free the upstream-owned state.
 //
 // Notes on fidelity:
-// - The text results are UTF-8: GetUTF8TextBytes and GetTSVTextBytes are the char * of upstream, GetUTF8Text and
-//   GetTSVText the same text as a string.
-// - AllWordConfidences returns the confidences without the terminating -1 of upstream.
-// - The iterator members are internal: the iterator classes are internal (their signatures use the internal types of
-//   the engine). They become public with the facade (M5).
-// - Init with another datapath, language or engine mode forgets the image and the results (upstream keeps pointers
-//   into the deleted engine there).
+// - Text results are UTF-8: GetUTF8TextBytes and GetTSVTextBytes correspond to the upstream char pointers.
+// - AllWordConfidences omits upstream's terminating -1.
+// - Iterator members are internal because their signatures use internal engine types.
+// - Init with another datapath, language or engine mode forgets the image and results.
 
 using System;
 using System.Collections.Generic;
@@ -486,7 +481,7 @@ public sealed partial class TessBaseApi : IDisposable
     }
 
     // baseapi.cpp: TessBaseAPI::SetInputImage. Takes the input image of the engine.
-    private void SetInputImage(Pix? pix)
+    internal void SetInputImage(Pix? pix)
     {
         tesseract_!.set_pix_original(pix == null ? null : new Image(pix));
     }

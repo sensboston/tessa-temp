@@ -143,6 +143,34 @@ public sealed class BaseApiTests
         }
     }
 
+    // baseapi_test.cc: language accessors, source metadata and input image accessors.
+    [Fact]
+    public void M51BaseApiMetadataAccessors()
+    {
+        string? models = CorpusModels();
+        if (models == null)
+        {
+            return;
+        }
+
+        using var api = new TessBaseApi();
+        Assert.Equal(0, api.Init(models, "eng"));
+        Assert.Equal("eng", api.GetInitLanguagesAsString());
+        Assert.Equal(new[] { "eng" }, api.GetLoadedLanguagesAsVector());
+        Assert.Contains("eng", api.GetAvailableLanguagesAsVector());
+        Assert.False(string.IsNullOrEmpty(api.GetDatapath()));
+        api.SetInputName("page.tif");
+        Assert.Equal("page.tif", api.GetInputName());
+
+        Pix image = WhitePix(48, 32);
+        api.SetImage(image);
+        api.SetSourceResolution(300);
+        Assert.Equal(300, api.GetSourceYResolution());
+        Assert.NotNull(api.GetInputImage());
+        Assert.Equal(image.Width, api.GetInputImage()!.Width);
+        Assert.Equal(0.0f, api.GetGradient());
+    }
+
     // baseapi_test.cc: TestMultipleTessInstanceVariables. Two instances keep their own variables.
     [Fact]
     public void MultipleInstanceVariables()
