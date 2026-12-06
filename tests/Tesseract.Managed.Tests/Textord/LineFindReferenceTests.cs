@@ -34,11 +34,12 @@ public sealed class LineFindReferenceTests
     {
         string? expectedPath = Environment.GetEnvironmentVariable("TESS_M43_EXPECTED");
         string? reference = Environment.GetEnvironmentVariable("TESS_M43_REFERENCE");
-        if (string.IsNullOrEmpty(expectedPath) || string.IsNullOrEmpty(reference))
+        string? binarize = Environment.GetEnvironmentVariable("TESS_BINARIZE_REFERENCE");
+        if (string.IsNullOrEmpty(expectedPath) || string.IsNullOrEmpty(reference) || string.IsNullOrEmpty(binarize))
         {
             Assert.False(string.Equals(Environment.GetEnvironmentVariable("CI"), "true",
                 StringComparison.OrdinalIgnoreCase),
-                "TESS_M43_EXPECTED and TESS_M43_REFERENCE must be set in CI.");
+                "TESS_M43_EXPECTED, TESS_M43_REFERENCE and TESS_BINARIZE_REFERENCE must be set in CI.");
             return;
         }
         Assert.True(File.Exists(expectedPath), $"Missing m43 reference: {expectedPath}");
@@ -55,11 +56,33 @@ public sealed class LineFindReferenceTests
             ConsList<TabVector> horizontal = new ConsList<TabVector>();
             LineFinder.FindAndRemoveLines(300, false, new Image(pix), ref vx, ref vy,
                 null, vertical, horizontal);
-            actual.Add(thickness.ToString(CultureInfo.InvariantCulture) + " " +
+            actual.Add("T " + thickness.ToString(CultureInfo.InvariantCulture) + " " +
                 Hash(pix).ToString("x", CultureInfo.InvariantCulture) + " " +
                 vx.ToString(CultureInfo.InvariantCulture) + " " + vy.ToString(CultureInfo.InvariantCulture));
         }
-        actual.Add("END 10");
+        List<string> names = new List<string>();
+        foreach (string path in Directory.GetFiles(binarize, "*.pnm"))
+        {
+            string name = Path.GetFileName(path);
+            if (!name.StartsWith("rect__", StringComparison.Ordinal) &&
+                name.EndsWith("__0.pnm", StringComparison.Ordinal))
+            {
+                names.Add(name);
+            }
+        }
+        names.Sort(StringComparer.Ordinal);
+        foreach (string name in names)
+        {
+            Pix pix = Pix.Read(Path.Combine(binarize, name));
+            Assert.Equal(1, pix.Depth);
+            int vx = 0;
+            int vy = 0;
+            LineFinder.FindAndRemoveLines(300, false, new Image(pix), ref vx, ref vy,
+                null, new ConsList<TabVector>(), new ConsList<TabVector>());
+            actual.Add("P " + name + " " + Hash(pix).ToString("x", CultureInfo.InvariantCulture) +
+                " " + vx.ToString(CultureInfo.InvariantCulture) + " " + vy.ToString(CultureInfo.InvariantCulture));
+        }
+        actual.Add("END " + (10 + names.Count).ToString(CultureInfo.InvariantCulture));
         Assert.Equal(expected, actual);
     }
 }
