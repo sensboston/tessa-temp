@@ -48,6 +48,8 @@ internal sealed class TabVector
     private bool intersects_other_lines_;
     private bool needs_refit_;
     private bool needs_evaluation_;
+    private ConsList<TabConstraint>? top_constraints_;
+    private ConsList<TabConstraint>? bottom_constraints_;
     private TabAlignment alignment_;
     private readonly ConsList<BLOBNBOX> boxes_ = new ConsList<BLOBNBOX>();
     private readonly ConsList<TabVector> partners_ = new ConsList<TabVector>();
@@ -352,6 +354,18 @@ internal sealed class TabVector
         return endpt_;
     }
 
+    // tabvector.h: TabVector::set_extended_ymin.
+    internal void set_extended_ymin(int value)
+    {
+        extended_ymin_ = value;
+    }
+
+    // tabvector.h: TabVector::set_extended_ymax.
+    internal void set_extended_ymax(int value)
+    {
+        extended_ymax_ = value;
+    }
+
     internal int extended_ymin()
     {
         return extended_ymin_;
@@ -493,6 +507,83 @@ internal sealed class TabVector
     internal bool needs_refit()
     {
         return needs_refit_;
+    }
+
+    // tabvector.h: TabVector::set_top_constraints.
+    internal void set_top_constraints(ConsList<TabConstraint>? constraints)
+    {
+        top_constraints_ = constraints;
+    }
+
+    // tabvector.h: TabVector::set_bottom_constraints.
+    internal void set_bottom_constraints(ConsList<TabConstraint>? constraints)
+    {
+        bottom_constraints_ = constraints;
+    }
+
+    // tabvector.cpp: TabVector::SetupConstraints.
+    internal void SetupConstraints()
+    {
+        TabConstraint.CreateConstraint(this, false);
+        TabConstraint.CreateConstraint(this, true);
+    }
+
+    // tabvector.cpp: TabVector::SetupPartnerConstraints().
+    internal void SetupPartnerConstraints()
+    {
+        ConsList<TabVector>.Iterator it = new ConsList<TabVector>.Iterator(partners_);
+        TabVector? previous = null;
+        for (it.MarkCyclePt(); !it.CycledList(); it.Forward())
+        {
+            TabVector partner = it.Data();
+            if (partner.top_constraints_ == null || partner.bottom_constraints_ == null)
+            {
+                continue;
+            }
+            if (previous == null)
+            {
+                if (TabConstraint.CompatibleConstraints(bottom_constraints_, partner.bottom_constraints_))
+                {
+                    TabConstraint.MergeConstraints(bottom_constraints_!, partner.bottom_constraints_!);
+                }
+            }
+            else if (TabConstraint.CompatibleConstraints(previous.top_constraints_, partner.bottom_constraints_))
+            {
+                TabConstraint.MergeConstraints(previous.top_constraints_!, partner.bottom_constraints_!);
+            }
+            previous = partner;
+            if (it.AtLast() &&
+                TabConstraint.CompatibleConstraints(top_constraints_, partner.top_constraints_))
+            {
+                TabConstraint.MergeConstraints(top_constraints_!, partner.top_constraints_!);
+            }
+        }
+    }
+
+    // tabvector.cpp: TabVector::SetupPartnerConstraints(TabVector*).
+    internal void SetupPartnerConstraints(TabVector partner)
+    {
+        if (TabConstraint.CompatibleConstraints(bottom_constraints_, partner.bottom_constraints_))
+        {
+            TabConstraint.MergeConstraints(bottom_constraints_!, partner.bottom_constraints_!);
+        }
+        if (TabConstraint.CompatibleConstraints(top_constraints_, partner.top_constraints_))
+        {
+            TabConstraint.MergeConstraints(top_constraints_!, partner.top_constraints_!);
+        }
+    }
+
+    // tabvector.cpp: TabVector::ApplyConstraints.
+    internal void ApplyConstraints()
+    {
+        if (top_constraints_ != null)
+        {
+            TabConstraint.ApplyConstraints(top_constraints_);
+        }
+        if (bottom_constraints_ != null)
+        {
+            TabConstraint.ApplyConstraints(bottom_constraints_);
+        }
     }
 
     // tabvector.h: TabVector::set_alignment.
@@ -655,4 +746,115 @@ internal sealed class TabVector
         other.needs_refit_ = false;
     }
 
+}
+
+// tabvector.h: TabConstraint. Maintains compatible vertical bounds for vector endpoints.
+internal sealed class TabConstraint
+{
+    private readonly TabVector vector_;
+    private readonly bool is_top_;
+    private readonly int y_min_;
+    private readonly int y_max_;
+
+    // tabvector.cpp: TabConstraint::TabConstraint.
+    private TabConstraint(TabVector vector, bool is_top)
+    {
+        vector_ = vector;
+        is_top_ = is_top;
+        y_min_ = is_top ? vector.endpt().y() : vector.extended_ymin();
+        y_max_ = is_top ? vector.extended_ymax() : vector.startpt().y();
+    }
+
+    // tabvector.cpp: TabConstraint::CreateConstraint.
+    internal static void CreateConstraint(TabVector vector, bool is_top)
+    {
+        ConsList<TabConstraint> list = new ConsList<TabConstraint>();
+        new ConsList<TabConstraint>.Iterator(list).AddToEnd(new TabConstraint(vector, is_top));
+        if (is_top)
+        {
+            vector.set_top_constraints(list);
+        }
+        else
+        {
+            vector.set_bottom_constraints(list);
+        }
+    }
+
+    // tabvector.cpp: TabConstraint::CompatibleConstraints.
+    internal static bool CompatibleConstraints(ConsList<TabConstraint>? first,
+                                               ConsList<TabConstraint>? second)
+    {
+        if (first == null || second == null || first == second)
+        {
+            return false;
+        }
+        int min = int.MinValue;
+        int max = int.MaxValue;
+        GetConstraints(first, ref min, ref max);
+        GetConstraints(second, ref min, ref max);
+        return max >= min;
+    }
+
+    // tabvector.cpp: TabConstraint::MergeConstraints.
+    internal static void MergeConstraints(ConsList<TabConstraint> first,
+                                          ConsList<TabConstraint> second)
+    {
+        if (first == second)
+        {
+            return;
+        }
+        ConsList<TabConstraint>.Iterator it = new ConsList<TabConstraint>.Iterator(second);
+        for (it.MarkCyclePt(); !it.CycledList(); it.Forward())
+        {
+            TabConstraint constraint = it.Data();
+            if (constraint.is_top_)
+            {
+                constraint.vector_.set_top_constraints(first);
+            }
+            else
+            {
+                constraint.vector_.set_bottom_constraints(first);
+            }
+        }
+        new ConsList<TabConstraint>.Iterator(first).AddListAfter(second);
+        second.ShallowClear();
+    }
+
+    // tabvector.cpp: TabConstraint::ApplyConstraints.
+    internal static void ApplyConstraints(ConsList<TabConstraint> constraints)
+    {
+        int min = int.MinValue;
+        int max = int.MaxValue;
+        GetConstraints(constraints, ref min, ref max);
+        int y = (min + max) / 2;
+        ConsList<TabConstraint>.Iterator it = new ConsList<TabConstraint>.Iterator(constraints);
+        for (it.MarkCyclePt(); !it.CycledList(); it.Forward())
+        {
+            TabConstraint constraint = it.Data();
+            if (constraint.is_top_)
+            {
+                constraint.vector_.SetYEnd(y);
+                constraint.vector_.set_top_constraints(null);
+            }
+            else
+            {
+                constraint.vector_.SetYStart(y);
+                constraint.vector_.set_bottom_constraints(null);
+            }
+        }
+        constraints.ShallowClear();
+    }
+
+    // tabvector.cpp: TabConstraint::GetConstraints.
+    private static void GetConstraints(ConsList<TabConstraint> constraints,
+                                       ref int min, ref int max)
+    {
+        ConsList<TabConstraint>.Iterator it = new ConsList<TabConstraint>.Iterator(constraints);
+        for (it.MarkCyclePt(); !it.CycledList(); it.Forward())
+        {
+            TabConstraint constraint = it.Data();
+            min = Math.Max(min, constraint.y_min_);
+            max = Math.Min(max, constraint.y_max_);
+        }
+    }
 }

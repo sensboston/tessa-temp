@@ -61,6 +61,25 @@ public sealed class TabVectorTests
     }
 
     [Fact]
+    public void CompatibleEndpointConstraintsAreAppliedToBothVectors()
+    {
+        TabVector first = MakeVector(10, 0, 10, 100);
+        TabVector second = MakeVector(20, 10, 20, 110);
+        first.set_extended_ymin(0);
+        first.set_extended_ymax(120);
+        second.set_extended_ymin(0);
+        second.set_extended_ymax(120);
+        first.SetupConstraints();
+        second.SetupConstraints();
+        first.SetupPartnerConstraints(second);
+        first.ApplyConstraints();
+        Assert.Equal(0, first.startpt().y());
+        Assert.Equal(115, first.endpt().y());
+        Assert.Equal(0, second.startpt().y());
+        Assert.Equal(115, second.endpt().y());
+    }
+
+    [Fact]
     public void SimilarVectorsMergeAndRetainOnePartner()
     {
         TabVector keep = MakeVector(10, 0, 10, 100);
