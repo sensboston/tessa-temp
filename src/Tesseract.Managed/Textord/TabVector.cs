@@ -495,6 +495,12 @@ internal sealed class TabVector
         return needs_refit_;
     }
 
+    // tabvector.h: TabVector::set_alignment.
+    internal void set_alignment(TabAlignment value)
+    {
+        alignment_ = value;
+    }
+
     // tabvector.h: TabVector::alignment.
     internal TabAlignment alignment()
     {

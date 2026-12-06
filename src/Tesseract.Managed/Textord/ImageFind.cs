@@ -12,6 +12,47 @@ namespace Tesseract.Textord;
 // imagefind.h: ImageFind. Static pixel-level image analysis helpers.
 internal static class ImageFind
 {
+    // imagefind.cpp: ImageFind::FindImages.
+    // Returns a binary mask for halftone image regions, with the upstream cascade of reductions,
+    // halftone expansion, seed fill, line suppression and mask refinement.
+    internal static Image FindImages(Image image)
+    {
+        Pix? source = image.Pix;
+        if (source == null)
+        {
+            return new Image(null);
+        }
+        int width = source.Width;
+        int height = source.Height;
+        if (width / 2 < 100 || height / 2 < 100)
+        {
+            return new Image(Pix.Create(width, height, 1));
+        }
+        Pix pixr = source.ReduceRankBinaryCascade(1, 0, 0, 0);
+        Pix pixht = pixr.GenerateHalftoneMask(out bool found, null);
+        pixr = null!;
+        if (!found)
+        {
+            return new Image(Pix.Create(width, height, 1));
+        }
+        Pix expanded = pixht.ExpandReplicate(2);
+        Pix pixt = Pix.SeedfillBinary(null, expanded, source, 8);
+        Pix.Or(expanded, expanded, pixt);
+        Pix pixfine = expanded.ReduceRankBinaryCascade(1, 1, 3, 3);
+        Pix.DilateBrick(pixfine, pixfine, 5, 5);
+        Pix pixreduced = expanded.ReduceRankBinaryCascade(1, 1, 1, 1);
+        Pix pixreduced2 = pixreduced.ReduceRankBinaryCascade(3, 3, 3, 0);
+        Pix pixcoarse = pixreduced2.ExpandReplicate(8);
+        Pix.DilateBrick(pixcoarse, pixcoarse, 5, 5);
+        Pix.And(pixcoarse, pixcoarse, pixfine);
+        Pix.DilateBrick(pixcoarse, pixcoarse, 3, 3);
+        Pix mask = pixcoarse.ExpandReplicate(16);
+        Pix.And(expanded, expanded, mask);
+        Pix result = Pix.Create(width, height, 1);
+        Pix.Or(result, result, expanded);
+        return new Image(result);
+    }
+
     // imagefind.cpp: ImageFind::BoundsWithinRect.
     // Shrinks the rectangle to the bounds of its foreground pixels.
     internal static bool BoundsWithinRect(Image image, ref int x_start, ref int y_start,
