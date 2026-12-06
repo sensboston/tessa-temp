@@ -216,10 +216,10 @@ public sealed class ColPartitionDifferentialTests
         return boxes;
     }
 
-    // harness: make_part.
+    // harness: make_part. PT_UNKNOWN and BRT_UNKNOWN, see the harness for the reason.
     private static ColPartition MakePart(TBOX box)
     {
-        return ColPartition.FakePartition(box, PolyBlockType.PT_FLOWING_TEXT, BlobRegionType.BRT_TEXT,
+        return ColPartition.FakePartition(box, PolyBlockType.PT_UNKNOWN, BlobRegionType.BRT_UNKNOWN,
                                           BlobTextFlowType.BTFT_NONE);
     }
 

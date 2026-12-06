@@ -244,9 +244,12 @@ std::vector<TBOX> first_boxes(tesseract::BLOBNBOX_LIST *list) {
   return boxes;
 }
 
-// One partition for a box, with the fixed types of the harness.
+// One partition for a box, with the fixed types of the harness. The types are PT_UNKNOWN and
+// BRT_UNKNOWN: the fake blobs have no outline steps, and the text checks of MoveBlobsToBlock
+// (ASSERT_HOST on pathlength) would abort on any text block. With these types the blocks are built
+// through LineSpacingBlocks and MakeBlock as before.
 ColPartition *make_part(const TBOX &box) {
-  return ColPartition::FakePartition(box, PT_FLOWING_TEXT, BRT_TEXT, BTFT_NONE);
+  return ColPartition::FakePartition(box, PT_UNKNOWN, BRT_UNKNOWN, BTFT_NONE);
 }
 
 // The partitions for boxes [from, to), sorted with SortByBBox.
