@@ -4,9 +4,12 @@
 #include <iostream>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include <allheaders.h>
 #include <tesseract/baseapi.h>
+
+#include "simddetect.h"
 
 using namespace tesseract;
 
@@ -75,9 +78,13 @@ int main(int argc, char **argv) {
     return 2;
   }
   TessBaseAPI api;
-  if (api.Init(argv[1], "eng", OEM_LSTM_ONLY) != 0) {
+  std::string datapath = std::string(argv[1]) + "/tessdata_fast";
+  std::vector<std::string> variable_names = {"dotproduct"};
+  std::vector<std::string> variable_values = {"generic"};
+  if (api.Init(datapath.c_str(), "eng", OEM_LSTM_ONLY, nullptr, 0, &variable_names, &variable_values, false) != 0) {
     return 3;
   }
+  SIMDDetect::Update();
   Pix *image = pixRead(argv[2]);
   if (image == nullptr) {
     return 4;

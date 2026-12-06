@@ -48,13 +48,14 @@ public sealed class ParagraphsLayoutReferenceTests
         Assert.Equal(expected, File.ReadAllText(reference_expected));
 
         string image_path = Path.Combine(corpus_dir, "pages", "phototest.tif");
-        string models = Path.Combine(corpus_dir, "models");
+        string models = Path.Combine(corpus_dir, "models", "tessdata_fast");
         Assert.True(File.Exists(image_path), "Missing page image: " + image_path);
         var actual = new StringBuilder();
         actual.Append("HARNESS\tparagraph-layout\t1\n");
         using var image = Pix.Read(image_path);
         using var api = new TessBaseApi();
-        Assert.Equal(0, api.Init(models, "eng", OcrEngineMode.OEM_LSTM_ONLY));
+        var variables = new[] { new System.Collections.Generic.KeyValuePair<string, string>("dotproduct", "generic") };
+        Assert.Equal(0, api.Init(models, "eng", OcrEngineMode.OEM_LSTM_ONLY, null, variables));
         foreach (int psm in new[] { 6, 13 })
         {
             api.SetPageSegMode((PageSegMode)psm);
