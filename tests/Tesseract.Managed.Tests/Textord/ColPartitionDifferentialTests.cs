@@ -371,7 +371,7 @@ public sealed class ColPartitionDifferentialTests
                   " bb=" + BoxText(target.bounding_box()));
     }
 
-    // harness: section_working. AddToWorkingSet is not run (see the harness).
+    // harness: section_working. AddToWorkingSet is not run (see the harness); AddPartition is.
     private static void SectionWorking(List<string> lines, List<TBOX> boxes, int w, int h)
     {
         ICOORD bleft = new ICOORD(0, 0);
@@ -399,6 +399,23 @@ public sealed class ColPartitionDifferentialTests
         {
             WorkingPartSet ws = wit.Data();
             lines.Add("W2 col=" + (ws.column() == null ? "null" : BoxText(ws.column()!.bounding_box())));
+        }
+        // The partitions 40 to 60 go into the working sets round-robin with WorkingPartSet::AddPartition.
+        List<WorkingPartSet> sets = new List<WorkingPartSet>();
+        for (wit.MarkCyclePt(); !wit.CycledList(); wit.Forward())
+        {
+            sets.Add(wit.Data());
+        }
+        ColPartition_LIST extra = new ColPartition_LIST();
+        FillParts(boxes, 40, 60, extra);
+        ColPartition_IT eit = new ColPartition_IT(extra);
+        int k = 0;
+        for (eit.MarkCyclePt(); !eit.CycledList(); eit.Forward(), k++)
+        {
+            if (sets.Count > 0)
+            {
+                sets[k % sets.Count].AddPartition(eit.Data());
+            }
         }
         wit.MoveToFirst();
         for (wit.MarkCyclePt(); !wit.CycledList(); wit.Forward())

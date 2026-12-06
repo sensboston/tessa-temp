@@ -394,11 +394,10 @@ void section_sets(Lines &lines, const std::vector<TBOX> &boxes, int w, int h) {
                   " bb=" + box_text(target->bounding_box()));
 }
 
-// Section working: ChangeWorkColumns twice (the second call matches the sets of the first) and
-// ExtractCompletedBlocks of every working set. AddToWorkingSet is not run here: SetPartitionType
-// gives the fake partitions text types, and a text block needs the outlines of real blobs
-// (ASSERT_HOST in MoveBlobsToBlock). It is covered by the corpus of the reference pages only
-// through the other sections.
+// Section working: ChangeWorkColumns twice (the second call matches the sets of the first),
+// WorkingPartSet::AddPartition of the partitions 40 to 60, and ExtractCompletedBlocks of every
+// working set. AddToWorkingSet is not run here: SetPartitionType gives the fake partitions text
+// types, and a text block needs the outlines of real blobs (ASSERT_HOST in MoveBlobsToBlock).
 void section_working(Lines &lines, const std::vector<TBOX> &boxes, int w, int h) {
   ICOORD bleft(0, 0);
   ICOORD tright(static_cast<TDimension>(w), static_cast<TDimension>(h));
@@ -423,6 +422,20 @@ void section_working(Lines &lines, const std::vector<TBOX> &boxes, int w, int h)
   for (wit.mark_cycle_pt(); !wit.cycled_list(); wit.forward()) {
     WorkingPartSet *ws = wit.data();
     lines.push_back("W2 col=" + (ws->column() == nullptr ? std::string("null") : box_text(ws->column()->bounding_box())));
+  }
+  // The partitions 40 to 60 go into the working sets round-robin with WorkingPartSet::AddPartition.
+  std::vector<WorkingPartSet *> sets;
+  for (wit.mark_cycle_pt(); !wit.cycled_list(); wit.forward()) {
+    sets.push_back(wit.data());
+  }
+  ColPartition_LIST extra;
+  fill_parts(boxes, 40, 60, &extra);
+  ColPartition_IT eit(&extra);
+  size_t k = 0;
+  for (eit.mark_cycle_pt(); !eit.cycled_list(); eit.forward(), ++k) {
+    if (!sets.empty()) {
+      sets[k % sets.size()]->AddPartition(eit.data());
+    }
   }
   wit.move_to_first();
   for (wit.mark_cycle_pt(); !wit.cycled_list(); wit.forward()) {
