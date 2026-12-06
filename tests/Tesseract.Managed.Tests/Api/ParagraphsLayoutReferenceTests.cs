@@ -87,7 +87,7 @@ public sealed class ParagraphsLayoutReferenceTests
                 Assert.True(CountToken(utf8_text, "\n\n") > 0, "PSM 6 UTF-8 output must contain paragraph blank lines.");
                 Assert.True(CountToken(hocr_text, "class=\'ocr_par\'") > 0, "PSM 6 hOCR must contain paragraphs.");
             }
-            Assert.True(level3 > 0, "TSV must contain level 3 word rows.");
+            Assert.True(level3 > 0, "TSV must contain level 3 paragraph rows.");
             api.Clear();
         }
         actual.Append("DONE\t2\n");
