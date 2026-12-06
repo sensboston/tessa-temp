@@ -14,7 +14,7 @@ is `fmod` and is exact.
    floats with FMA). The C# was checked against the Arm source line by line (code, thresholds,
    the 32-entry table and the three scaled coefficients: all equal); only the header changed.
    License text: `docs/licenses/Arm-expf-MIT.txt`, packed like the logf license.
-2. **Double `sin`, `cos`, `atan2`** are ports of CORE-MATH (MIT, correctly rounded), not of
+2. **Double `sin`, `cos`, `tan`, `atan2`** are ports of CORE-MATH (MIT, correctly rounded), not of
    glibc (LGPL, not correctly rounded). `CCUtil/CoreMath*.cs`; no `Math.Sin`, `Math.Cos`,
    `Math.Atan2`, `Math.Exp` or `Math.Log` anywhere. License text: `docs/licenses/CORE-MATH-MIT.txt`.
    `GlibcMath.Double.cs` is gone; `Sqrt` and `Sqrtf` (IEEE exact) are in `CCUtil/IeeeMath.cs`.
@@ -32,8 +32,8 @@ is `fmod` and is exact.
 | cos, sin | `ccstruct/linlsq.cpp:255` | yes | yes (`CoreMath.Cos`, `CoreMath.Sin`) |
 | cos, sin | `ccstruct/points.cpp:129-130` (`FCOORD::from_direction`, 256 distinct inputs) | yes | no (`angle_from_direction` is ported) |
 | atan2, cos, sin | `api/pdfrenderer.cpp:278-282` (`AffineMatrix`) | yes (PDF renderer) | no |
-| tan | `textord/baselinedetect.cpp:82,566,578,611` | yes | no (M3.10) |
-| cos, sin | `textord/baselinedetect.cpp:491,653` | yes | no (M3.10) |
+| tan | `textord/baselinedetect.cpp:82,566,578,611` | yes | yes (`CoreMath.Tan`) |
+| cos, sin | `textord/baselinedetect.cpp:491,653` | yes | yes (`CoreMath.Cos`, `CoreMath.Sin`) |
 | pow | `ccutil/scanutils.cpp:180` (`pow(10.0, exponent)`, float parsing) | yes | no (`ScanUtils.cs` has no `pow` yet) |
 | exp | `ccmain/applybox.cpp:264` (`exp(1.0)`, a constant GCC folds) | yes | no |
 | log | `ccutil/qrsequence.h:35` (`log(N) / log(2.0)`) | header used only by `osdetect.cpp` | no |
@@ -51,8 +51,8 @@ is `fmod` and is exact.
 | log2f | `wordrec/language_model.cpp:987` | no, legacy | no |
 | powf, logf | `lstm/weightmatrix.cpp:33,581-582,639` (Adam and weight histogram, training) | no, training | no |
 
-So today only `atan2`, `sin` and `cos` of `LLSQ::vector_fit` are reached by ported code (now
-`CoreMath`), and no float function is missing for ported code. `tan` and `sin`/`cos` (baselinedetect), `pow`
+So today `atan2`, `sin` and `cos` of `LLSQ::vector_fit` and `tan`, `sin` and `cos` of `baselinedetect`
+are reached by ported code (now `CoreMath`), and no float function is missing for ported code. `pow`
 (scanutils), `sin`/`cos` (`FCOORD::from_direction`) and `atan2`/`sin`/`cos` (PDF renderer) are
 needed by code that is not ported yet.
 
@@ -86,6 +86,8 @@ text in `docs/licenses/CORE-MATH-MIT.txt`.
 | `CoreMath.cs` (`Sin`, shared reduction, `u128_tod`, polynomial evaluation) | `src/binary64/sin/sin.c` | 2026 Paul Zimmermann and Alexei Sibidanov |
 | `CoreMath.Cos.cs` (`Cos`) | `src/binary64/cos/cos.c` | 2026 Paul Zimmermann |
 | `CoreMath.Atan2.cs` (`Atan2`) | `src/binary64/atan2/atan2.c` | 2024-2025 Paul Zimmermann and Alexei Sibidanov |
+| `CoreMath.Tan.cs` (`Tan`, `dint64_t` arithmetic, argument reduction) | `src/binary64/tan/tan.c` | 2022-2025 Paul Zimmermann and Tom Hubrecht |
+| `CoreMath.TanTables.cs` | tables of `tan.c` (`Tinv`, `T`, `S`, `C`, `PS`, `PC`, `SC`) | as above |
 | `CoreMath.Tint.cs` (192-bit arithmetic) | `src/binary64/atan2/tint.h` | 2023-2024 Paul Zimmermann and Alexei Sibidanov |
 | `CoreMath.Tables.cs` | tables of `sin.c` (shared by `cos.c`, checked identical) and `atan2.c` | as above |
 | `CoreMath.Atan2Exact.cs` | not CORE-MATH: see below | this project |
@@ -131,6 +133,12 @@ unit tests. On a mismatch the test names the set, the block and the first inputs
 | | `halfpi`: uniform in [-pi/2, pi/2] (range of `theta = 0.5 * atan2` in `vector_fit`) | 1 000 000 |
 | | `expsweep`: random sign and mantissa, exponent -40 to 45 (tiny, small, moderate path, 2^31 threshold) | 1 000 000 |
 | | `special`: about 70 base values with their neighbours up to 2 ulp away, both signs, plus inf and NaNs (726 in all) | 726 |
+| tan | `bits`: random 64-bit patterns (all finite, inf, NaN) | 2 000 000 |
+| | `wide4pi`: uniform in [-4pi, 4pi] | 1 000 000 |
+| | `halfpi`: uniform in [-pi/2, pi/2] | 1 000 000 |
+| | `small`: uniform in [-0.2, 0.2] (the range of skew angles of `baselinedetect`) | 1 000 000 |
+| | `expsweep`: random sign and mantissa, exponent -40 to 45 | 1 000 000 |
+| | `special`: the 726 special values (neighbours of pi/2 multiples, 0x1.d12ed0af1a27fp-27, 2^-27, 2^31, 2^52, ..., inf, NaNs) | 726 |
 | atan2 | `bits`: random pairs of 64-bit patterns | 2 000 000 |
 | | `coord`: integer coordinates in [-4096, 4095] | 1 000 000 |
 | | `variance`: random sign and mantissa, exponent -10 to 33 (about 1e-3 to 1e10) | 1 000 000 |
@@ -139,7 +147,7 @@ unit tests. On a mismatch the test names the set, the block and the first inputs
 | | `extreme`: independent exponents over the whole range, subnormals and zeros | 500 000 |
 | | `special`: all 726 x 726 pairs of the special values | 527 076 |
 
-Totals: sin 6 000 726, cos 6 000 726, atan2 6 527 076 inputs, all identical to CORE-MATH. The
+Totals: sin 6 000 726, cos 6 000 726, tan 6 000 726, atan2 6 527 076 inputs, all identical to CORE-MATH. The
 special values include the branch thresholds (2^-26, 2^-27, 2^-16, 2^31, 2^53 ratio, 2^-920,
 2^1022, 2^-96, 0x1.d12ed0af1a27fp-27), multiples of pi/2, the hard cases named in the comments of
 the C files and the four inputs of the `exceptions` function of `cos.c`. The explicit results of all
@@ -171,6 +179,12 @@ over all sets: 1) and there are no NaN differences.
 | cos | halfpi | 1 000 000 | 1 323 |
 | cos | expsweep | 1 000 000 | 778 |
 | cos | special | 726 | 10 |
+| tan | bits | 2 000 000 | 2 525 |
+| tan | wide4pi | 1 000 000 | 2 477 |
+| tan | halfpi | 1 000 000 | 2 488 |
+| tan | small | 1 000 000 | 3 626 |
+| tan | expsweep | 1 000 000 | 1 502 |
+| tan | special | 726 | 6 |
 | atan2 | bits | 2 000 000 | 9 |
 | atan2 | coord | 1 000 000 | 933 |
 | atan2 | variance | 1 000 000 | 257 |
@@ -179,7 +193,8 @@ over all sets: 1) and there are no NaN differences.
 | atan2 | extreme | 500 000 | 2 |
 | atan2 | special | 527 076 | 146 |
 
-Rates: sin and cos about 0.13% on [-4pi, 4pi] and 0.14% on [-pi/2, pi/2]; atan2 about 0.09% on
+Rates: sin and cos about 0.13% on [-4pi, 4pi] and 0.14% on [-pi/2, pi/2]; tan about 0.25% on [-pi/2, pi/2]
+and 0.36% on [-0.2, 0.2]; atan2 about 0.09% on
 integer coordinates, 0.085% on LLSQ-like arguments. These are the numbers of the research below
 (PR 32) within noise, so the C# agrees with those measurements. Since the C# equals CORE-MATH on
 all these inputs, the counts apply to `CoreMath` as well.
@@ -193,9 +208,15 @@ all these inputs, the counts apply to `CoreMath` as well.
    of the runner) serializes the two floats of `vector_fit` again and `FittingDifferentialTests`
    compares them bit for bit with the C# `LLSQ.vector_fit` (21 000 lines, the LLSQ scenarios among them).
 
-Code that keeps the double result (the PDF renderer, the `tan` gradient of `baselinedetect`, when
-they are ported) will see these 1 ulp differences against glibc; that is the price of a
-license-clean, platform independent result.
+Code that keeps the double result (the PDF renderer) will see these 1 ulp differences against glibc;
+that is the price of a license-clean, platform independent result.
+
+**`baselinedetect`.** The `tan` of `BaselineRow::SetupOldLineParameters` (the angle of a row baseline) and
+of `BaselineBlock::PrepareForSplineFitting` / `FitBaselineSplines` (the skew angle of a block) is a double
+that is stored in `float` fields (`TO_ROW::m`, `para_c` and the `gradient` arguments), so a 1 ulp difference
+of the double almost never survives. `BaselineDetectDifferentialTests` compares every row and block of the
+corpus and of the synthetic skewed pages with the native code (glibc `tan`) by bits; see the test and the
+pull request for the number of values that differ because of `tan` (none).
 
 ## Research results (permissive alternatives)
 
