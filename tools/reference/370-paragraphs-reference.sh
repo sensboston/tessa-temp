@@ -49,7 +49,7 @@ mkdir -p ci-logs
 
   "$build/paragraphs-harness" > "$reference/paragraphs-expected.txt"
   grep -qx $'HARNESS\tparagraphs\t1' "$reference/paragraphs-expected.txt"
-  grep -qx $'DONE\t402' "$reference/paragraphs-expected.txt"
+  grep -qx $'DONE\t406' "$reference/paragraphs-expected.txt"
   grep -qx $'SMEAR\tS\tS' "$reference/paragraphs-expected.txt"
   test "$(grep -c '^ROW' "$reference/paragraphs-expected.txt")" -gt 1000
   tail -n 1 "$reference/paragraphs-expected.txt"
