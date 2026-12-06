@@ -323,6 +323,14 @@ public sealed class FloatSimdKernelTests : IDisposable
         float[] values = new float[width * features];
         for (int t = 0; t < width; ++t)
         {
+            if (io.int_mode)
+            {
+                for (int j = 0; j < features; ++j)
+                {
+                    values[t * features + j] = io.int_array[t][j];
+                }
+                continue;
+            }
             ReadOnlySpan<float> row = io.f(t);
             for (int j = 0; j < features; ++j)
             {
@@ -597,6 +605,107 @@ public sealed class FloatSimdKernelTests : IDisposable
                 api.GetVariableAsString("dotproduct", out string used);
                 output.WriteLine(lang + " " + image + " dotproduct=" + name + " (in use: " + used + "): text equal.");
             }
+        }
+    }
+
+    // ---- the int8 kernels end to end with the tessdata_fast models --------------------------------------
+    // The default of the test process is the generic path, so this is the test that runs the shaped weights
+    // of the int8 kernels (M6.1) through the whole network. The int8 path must be exact: every layer output
+    // and the text are bit-equal to the generic path.
+
+    private sealed class IntRun
+    {
+        internal readonly List<string> Text = new List<string>();
+        internal readonly List<float[]> Inputs = new List<float[]>();
+        internal readonly List<float[]> Finals = new List<float[]>();
+        internal readonly List<List<(string Path, float[] Values)>> Layers = new List<List<(string Path, float[] Values)>>();
+    }
+
+    private static IntRun RunInt(string corpus, List<(string Lang, string Image, Pix Pix)> work, IntSimdMatrix? kernel)
+    {
+        // Float sums are generic; the int kernel is set before the models are loaded, because the
+        // weights are shaped (and the inputs rounded) when they are read.
+        Select("generic");
+        IntSimdMatrix.intSimdMatrix = kernel;
+        var run = new IntRun();
+        var recognizers = new Dictionary<string, LSTMRecognizer>();
+        var rand = new TRand();
+        foreach ((string lang, string image, Pix pix) in work)
+        {
+            if (!recognizers.TryGetValue(lang, out LSTMRecognizer? recognizer))
+            {
+                recognizer = LoadRecognizer(corpus, "fast", lang);
+                recognizers[lang] = recognizer;
+            }
+            var data = new ImageData(false, pix);
+            var inputs = new NetworkIO();
+            var finals = new NetworkIO();
+            Assert.True(recognizer.RecognizeLine(data, 0.0f, false, false, false, out _, inputs, finals), image);
+            run.Inputs.Add(Flatten(inputs));
+            run.Finals.Add(Flatten(finals));
+            Network net = recognizer.GetNetworkObject();
+            net.SetRandomizer(rand);
+            var layers = new List<(string Path, float[] Values)>();
+            run.Text.Add(TextOf(recognizer, Walk(net, Copy(inputs), "root", layers, rand)) + "|" + TextOf(recognizer, finals));
+            run.Layers.Add(layers);
+        }
+        return run;
+    }
+
+    private static void AssertBitEqual(float[] expected, float[] actual, string label)
+    {
+        Assert.Equal(expected.Length, actual.Length);
+        for (int k = 0; k < expected.Length; ++k)
+        {
+            Assert.True(BitConverter.SingleToInt32Bits(expected[k]) == BitConverter.SingleToInt32Bits(actual[k]),
+                        label + " index " + k + ": " + actual[k] + " instead of " + expected[k]);
+        }
+    }
+
+    [Fact]
+    public void FastModelsWithEveryInt8KernelAreBitEqualToGeneric()
+    {
+        string? corpus = Corpus();
+        if (corpus == null)
+        {
+            output.WriteLine("TESS_CORPUS_DIR is not set; skipped.");
+            return;
+        }
+        var work = Work(corpus).ToList();
+        IntSimdMatrix? saved = IntSimdMatrix.intSimdMatrix;
+        try
+        {
+            IntRun generic = RunInt(corpus, work, null);
+            var kernels = new List<(string Name, IntSimdMatrix? Kernel)>();
+            foreach (IntSimdMatrix k in IntSimdMatrix.AvailableKernels)
+            {
+                kernels.Add((k.name, k));
+            }
+            kernels.Add(("auto (" + (IntSimdMatrix.SelectBest()?.name ?? "generic") + ")", IntSimdMatrix.SelectBest()));
+            foreach ((string name, IntSimdMatrix? kernel) in kernels)
+            {
+                IntRun run = RunInt(corpus, work, kernel);
+                int layers = 0;
+                for (int i = 0; i < work.Count; ++i)
+                {
+                    string label = "fast " + work[i].Lang + " " + work[i].Image + " int8 kernel " + name;
+                    Assert.Equal(generic.Text[i], run.Text[i]);
+                    AssertBitEqual(generic.Inputs[i], run.Inputs[i], label + " input");
+                    AssertBitEqual(generic.Finals[i], run.Finals[i], label + " RecognizeLine output");
+                    Assert.Equal(generic.Layers[i].Count, run.Layers[i].Count);
+                    for (int l = 0; l < run.Layers[i].Count; ++l)
+                    {
+                        AssertBitEqual(generic.Layers[i][l].Values, run.Layers[i][l].Values, label + " layer " + run.Layers[i][l].Path);
+                        ++layers;
+                    }
+                }
+                output.WriteLine("int8 kernel " + name + ": " + work.Count + " images, " + layers +
+                                 " layer outputs, text and all outputs bit-equal to generic.");
+            }
+        }
+        finally
+        {
+            IntSimdMatrix.intSimdMatrix = saved;
         }
     }
 
