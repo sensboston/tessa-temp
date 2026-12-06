@@ -7,8 +7,8 @@
 // - BoxCount, IsLeftTab, IsRightTab, IsRagged, SortKey, XAtY (both overloads), the accessors used
 //   by AlignedBlob and the tests (startpt, endpt, extended_ymin, sort_key, mean_width,
 //   intersects_other_lines, boxes).
-// Not ported yet (M4.4): percent_score_, needs_evaluation_ and Evaluate, vertical textline partner
-// matching, Print, Debug and Display. Debug output/drawing are omitted. The ragged copy constructor,
+// Not ported yet (M4.4): Evaluate (sets percent_score_) and FitAndEvaluateIfNeeded; both require
+// TabFind. Print, Debug and Display are debug output/drawing and are omitted. The ragged copy constructor,
 // constraints, partner management, Delete, merge functions, ExtendToBox, SetYStart, SetYEnd,
 // Rotate, ShallowCopy, Freeze, XYFlip and ReflectInYAxis are ported.
 //
@@ -45,6 +45,7 @@ internal sealed class TabVector
     private int extended_ymin_;
     private int extended_ymax_;
     private int sort_key_;
+    private int percent_score_;
     private int mean_width_;
     private bool intersects_other_lines_;
     private TabAlignment alignment_;
@@ -63,6 +64,8 @@ internal sealed class TabVector
         extended_ymax_ = extended_ymax;
         sort_key_ = 0;
         mean_width_ = 0;
+        needs_refit_ = true;
+        needs_evaluation_ = true;
         alignment_ = alignment;
         ConsList<BLOBNBOX>.Iterator it = new ConsList<BLOBNBOX>.Iterator(boxes_);
         it.AddListAfter(boxes);
@@ -452,6 +455,64 @@ internal sealed class TabVector
             return null;
         }
         return new ConsList<TabVector>.Iterator(partners_).Data();
+    }
+
+    // tabvector.cpp: TabVector::VerticalTextlinePartner.
+    internal TabVector? VerticalTextlinePartner(double vertical_gap_fraction = 0.5,
+                                                double vertical_box_ratio = 0.5)
+    {
+        if (partners_.Length() != 1)
+        {
+            return null;
+        }
+        TabVector partner = new ConsList<TabVector>.Iterator(partners_).Data();
+        ConsList<BLOBNBOX>.Iterator box_it1 = new ConsList<BLOBNBOX>.Iterator(boxes_);
+        ConsList<BLOBNBOX>.Iterator box_it2 = new ConsList<BLOBNBOX>.Iterator(partner.boxes_);
+        int width = startpt().x() - partner.startpt().x();
+        if (width < 0)
+        {
+            width = -width;
+        }
+        STATS gaps = new STATS(0, width * 2 - 1);
+        BLOBNBOX? prev_bbox = null;
+        box_it2.MarkCyclePt();
+        int num_matched = 0;
+        int num_unmatched = 0;
+        int total_widths = 0;
+        for (box_it1.MarkCyclePt(); !box_it1.CycledList(); box_it1.Forward())
+        {
+            BLOBNBOX bbox = box_it1.Data();
+            TBOX box = bbox.bounding_box();
+            if (prev_bbox != null)
+            {
+                gaps.add(box.bottom() - prev_bbox.bounding_box().top(), 1);
+            }
+            while (!box_it2.CycledList() && box_it2.Data() != bbox &&
+                   box_it2.Data().bounding_box().bottom() < box.bottom())
+            {
+                box_it2.Forward();
+            }
+            if (!box_it2.CycledList() && box_it2.Data() == bbox && bbox.region_type() >= BlobRegionType.BRT_UNKNOWN &&
+                (prev_bbox == null || prev_bbox.region_type() >= BlobRegionType.BRT_UNKNOWN))
+            {
+                ++num_matched;
+            }
+            else
+            {
+                ++num_unmatched;
+            }
+            total_widths += box.width();
+            prev_bbox = bbox;
+        }
+        if (num_unmatched + num_matched == 0)
+        {
+            return null;
+        }
+        double avg_width = total_widths * 1.0 / (num_unmatched + num_matched);
+        double max_gap = vertical_gap_fraction * avg_width;
+        int min_box_match = (int)((num_matched + num_unmatched) * vertical_box_ratio);
+        bool is_vertical = gaps.get_total() > 0 && num_matched >= min_box_match && gaps.median() <= max_gap;
+        return is_vertical ? partner : null;
     }
 
     // tabvector.h: TabVector::VOverlap.

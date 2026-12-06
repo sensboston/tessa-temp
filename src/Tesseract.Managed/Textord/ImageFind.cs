@@ -17,7 +17,7 @@ internal static class ImageFind
     private const int kMinImageFindSize = 100;
 
     // imagefind.cpp: HScanForEdge.
-    private static bool HScanForEdge(uint[] data, int wpl, int x_start, int x_end, int min_count,
+    internal static bool HScanForEdge(uint[] data, int wpl, int x_start, int x_end, int min_count,
                                      int mid_width, int max_count, int y_end, int y_step, ref int y_start)
     {
         int mid_rows = 0;
@@ -54,7 +54,7 @@ internal static class ImageFind
     }
 
     // imagefind.cpp: VScanForEdge.
-    private static bool VScanForEdge(uint[] data, int wpl, int y_start, int y_end, int min_count,
+    internal static bool VScanForEdge(uint[] data, int wpl, int y_start, int y_end, int min_count,
                                      int mid_width, int max_count, int x_end, int x_step, ref int x_start)
     {
         int mid_cols = 0;
@@ -91,7 +91,7 @@ internal static class ImageFind
     }
 
     // imagefind.cpp: pixNearlyRectangular.
-    private static bool pixNearlyRectangular(Image pix, double min_fraction, double max_fraction,
+    internal static bool pixNearlyRectangular(Image pix, double min_fraction, double max_fraction,
                                              double max_skew_gradient, out int x_start, out int y_start,
                                              out int x_end, out int y_end)
     {
@@ -150,7 +150,7 @@ internal static class ImageFind
     }
 
     // imagefind.cpp: ConnCompAndRectangularize.
-    private static void ConnCompAndRectangularize(Image pix, out Boxa boxa, out Pixa pixa,
+    internal static void ConnCompAndRectangularize(Image pix, out Boxa boxa, out Pixa pixa,
                                                   out Boxa mask_boxa, out Pixa mask_pixa)
     {
         boxa = pix.Pix!.ConnComp(out Pixa components, 8);

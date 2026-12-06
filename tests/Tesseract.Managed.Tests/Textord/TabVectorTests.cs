@@ -39,6 +39,23 @@ public sealed class TabVectorTests
     }
 
     [Fact]
+    public void PartnerConstraintsApplySharedTopAndBottom()
+    {
+        int vertical_x = 0;
+        int vertical_y = 1;
+        TabVector first = MakeVector(100, ref vertical_x, ref vertical_y);
+        TabVector second = MakeVector(120, ref vertical_x, ref vertical_y);
+        first.AddPartner(second);
+        second.AddPartner(first);
+        first.SetupConstraints();
+        second.SetupConstraints();
+        first.SetupPartnerConstraints();
+        first.ApplyConstraints();
+        Assert.Equal(first.startpt().y(), second.startpt().y());
+        Assert.Equal(first.endpt().y(), second.endpt().y());
+    }
+
+    [Fact]
     public void MergeRepointsPartnersFromDeletedVector()
     {
         int vertical_x = 0;
