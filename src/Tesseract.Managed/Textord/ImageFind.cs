@@ -53,6 +53,140 @@ internal static class ImageFind
         return new Image(result);
     }
 
+    // imagefind.cpp: HScanForEdge.
+    private static bool HScanForEdge(Pix pix, int x_start, int x_end, int min_count,
+                                     int mid_width, int max_count, int y_end, int y_step,
+                                     ref int y_start)
+    {
+        int mid_rows = 0;
+        for (int y = y_start; y != y_end; y += y_step)
+        {
+            int count = 0;
+            for (int x = x_start; x < x_end; ++x)
+            {
+                pix.GetPixel(x, y, out uint pixel);
+                if (pixel != 0)
+                {
+                    ++count;
+                }
+            }
+            if (mid_rows == 0 && count < min_count)
+            {
+                continue;
+            }
+            if (mid_rows == 0)
+            {
+                y_start = y;
+            }
+            if (count > max_count)
+            {
+                return true;
+            }
+            ++mid_rows;
+            if (mid_rows > mid_width)
+            {
+                break;
+            }
+        }
+        return false;
+    }
+
+    // imagefind.cpp: VScanForEdge.
+    private static bool VScanForEdge(Pix pix, int y_start, int y_end, int min_count,
+                                     int mid_width, int max_count, int x_end, int x_step,
+                                     ref int x_start)
+    {
+        int mid_cols = 0;
+        for (int x = x_start; x != x_end; x += x_step)
+        {
+            int count = 0;
+            for (int y = y_start; y < y_end; ++y)
+            {
+                pix.GetPixel(x, y, out uint pixel);
+                if (pixel != 0)
+                {
+                    ++count;
+                }
+            }
+            if (mid_cols == 0 && count < min_count)
+            {
+                continue;
+            }
+            if (mid_cols == 0)
+            {
+                x_start = x;
+            }
+            if (count > max_count)
+            {
+                return true;
+            }
+            ++mid_cols;
+            if (mid_cols > mid_width)
+            {
+                break;
+            }
+        }
+        return false;
+    }
+
+    // imagefind.cpp: pixNearlyRectangular.
+    internal static bool PixNearlyRectangular(Image pix, double min_fraction, double max_fraction,
+                                              double max_skew_gradient, ref int x_start,
+                                              ref int y_start, ref int x_end, ref int y_end)
+    {
+        x_start = 0;
+        y_start = 0;
+        x_end = pix.Width;
+        y_end = pix.Height;
+        bool left_done = false;
+        bool right_done = false;
+        bool top_done = false;
+        bool bottom_done = false;
+        bool any_cut;
+        do
+        {
+            any_cut = false;
+            int width = x_end - x_start;
+            int min_count = (int)(width * min_fraction);
+            int max_count = (int)(width * max_fraction);
+            int edge_width = (int)(width * max_skew_gradient);
+            if (HScanForEdge(pix, x_start, x_end, min_count, edge_width, max_count, y_end, 1,
+                             ref y_start) && !top_done)
+            {
+                top_done = true;
+                any_cut = true;
+            }
+            --y_end;
+            if (HScanForEdge(pix, x_start, x_end, min_count, edge_width, max_count, y_start, -1,
+                             ref y_end) && !bottom_done)
+            {
+                bottom_done = true;
+                any_cut = true;
+            }
+            ++y_end;
+            int height = y_end - y_start;
+            min_count = (int)(height * min_fraction);
+            max_count = (int)(height * max_fraction);
+            edge_width = (int)(height * max_skew_gradient);
+            if (VScanForEdge(pix, y_start, y_end, min_count, edge_width, max_count, x_end, 1,
+                             ref x_start) && !left_done)
+            {
+                left_done = true;
+                any_cut = true;
+            }
+            --x_end;
+            if (VScanForEdge(pix, y_start, y_end, min_count, edge_width, max_count, x_start, -1,
+                             ref x_end) && !right_done)
+            {
+                right_done = true;
+                any_cut = true;
+            }
+            ++x_end;
+        }
+        while (any_cut);
+        return left_done && right_done && top_done && bottom_done;
+    }
+
     // imagefind.cpp: ImageFind::BoundsWithinRect.
     // Shrinks the rectangle to the bounds of its foreground pixels.
     internal static bool BoundsWithinRect(Image image, ref int x_start, ref int y_start,
