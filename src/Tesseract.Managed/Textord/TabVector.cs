@@ -7,9 +7,12 @@
 // - BoxCount, IsLeftTab, IsRightTab, IsRagged, SortKey, XAtY (both overloads), the accessors used
 //   by AlignedBlob and the tests (startpt, endpt, extended_ymin, sort_key, mean_width,
 //   intersects_other_lines, boxes).
-// Not yet ported: partner and constraint relationships and evaluation that require TabFind,
-// column-partition-dependent helpers, debug output and ownership-oriented Delete. Merge operations
-// are being completed in this milestone.
+// Ported in M4.4: ragged construction, shallow copy, box extension, endpoint updates, rotation,
+// reflection, overlap helpers, partner storage, TabConstraint endpoint grouping, and basic similarity
+// and merge operations.
+// Not yet ported: Evaluate and FitAndEvaluateIfNeeded (require TabFind), VerticalTextlinePartner
+// (requires statistics and region-type behavior not yet present), grid-aware ragged merge obstacle
+// searches, column-partition-dependent helpers, debug output, and ownership-oriented Delete.
 //
 // Notes on fidelity:
 // - BLOBNBOX_CLIST is ConsList<BLOBNBOX>; boxes_ is that list.
