@@ -80,12 +80,12 @@ public sealed class ParagraphsLayoutReferenceTests
                 }
             }
             actual.Append("METRICS\t").Append(psm).Append('\t').Append(CountToken(utf8_text, "\n\n"))
-                  .Append('\t').Append(CountToken(hocr_text, "ocr_par")).Append('\t').Append(level3).Append('\n');
+                  .Append('\t').Append(CountToken(hocr_text, "class=\'ocr_par\'")).Append('\t').Append(level3).Append('\n');
             Assert.Equal(0, recognize);
             if (psm == 6)
             {
                 Assert.True(CountToken(utf8_text, "\n\n") > 0, "PSM 6 UTF-8 output must contain paragraph blank lines.");
-                Assert.True(CountToken(hocr_text, "ocr_par") > 0, "PSM 6 hOCR must contain paragraphs.");
+                Assert.True(CountToken(hocr_text, "class=\'ocr_par\'") > 0, "PSM 6 hOCR must contain paragraphs.");
             }
             Assert.True(level3 > 0, "TSV must contain level 3 word rows.");
             api.Clear();

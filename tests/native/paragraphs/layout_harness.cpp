@@ -67,7 +67,7 @@ void Dump(TessBaseAPI &api, int psm, Pix *image) {
   std::cout << "HOCR\t" << psm << '\t' << Hex(hocr.get()) << '\n';
   std::cout << "TSV\t" << psm << '\t' << Hex(tsv.get()) << '\n';
   std::cout << "METRICS\t" << psm << '\t' << CountToken(utf8_text, "\n\n") << '\t'
-            << CountToken(hocr_text, "ocr_par") << '\t' << CountTsvLevel3(tsv_text) << '\n';
+            << CountToken(hocr_text, "class='ocr_par'") << '\t' << CountTsvLevel3(tsv_text) << '\n';
   api.Clear();
 }
 }  // namespace
