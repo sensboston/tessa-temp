@@ -366,7 +366,7 @@ public sealed class ColPartitionDifferentialTests
                   " bb=" + BoxText(target.bounding_box()));
     }
 
-    // harness: section_working.
+    // harness: section_working. AddToWorkingSet is not run (see the harness).
     private static void SectionWorking(List<string> lines, List<TBOX> boxes, int w, int h)
     {
         ICOORD bleft = new ICOORD(0, 0);
@@ -384,14 +384,16 @@ public sealed class ColPartitionDifferentialTests
             WorkingPartSet ws = wit.Data();
             lines.Add("W col=" + (ws.column() == null ? "null" : BoxText(ws.column()!.bounding_box())));
         }
-        ColPartition_LIST extra = new ColPartition_LIST();
-        FillParts(boxes, 40, 60, extra);
-        ColPartition_IT eit = new ColPartition_IT(extra);
-        for (eit.MarkCyclePt(); !eit.CycledList(); eit.Forward())
+        ColPartition_LIST colSrc2 = new ColPartition_LIST();
+        FillParts(boxes, 10, 50, colSrc2);
+        ColPartitionSet columns2 = new ColPartitionSet(colSrc2);
+        columns2.ChangeWorkColumns(bleft, tright, kResolution, used, working);
+        lines.Add("sets2 " + N(working.Length()));
+        wit.MoveToFirst();
+        for (wit.MarkCyclePt(); !wit.CycledList(); wit.Forward())
         {
-            ColPartition p = eit.Data();
-            p.SetPartitionType(kResolution, columns);
-            p.AddToWorkingSet(bleft, tright, kResolution, used, working);
+            WorkingPartSet ws = wit.Data();
+            lines.Add("W2 col=" + (ws.column() == null ? "null" : BoxText(ws.column()!.bounding_box())));
         }
         wit.MoveToFirst();
         for (wit.MarkCyclePt(); !wit.CycledList(); wit.Forward())

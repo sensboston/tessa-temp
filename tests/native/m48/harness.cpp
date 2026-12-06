@@ -388,7 +388,11 @@ void section_sets(Lines &lines, const std::vector<TBOX> &boxes, int w, int h) {
                   " bb=" + box_text(target->bounding_box()));
 }
 
-// Section working: ChangeWorkColumns, AddToWorkingSet and ExtractCompletedBlocks.
+// Section working: ChangeWorkColumns twice (the second call matches the sets of the first) and
+// ExtractCompletedBlocks of every working set. AddToWorkingSet is not run here: SetPartitionType
+// gives the fake partitions text types, and a text block needs the outlines of real blobs
+// (ASSERT_HOST in MoveBlobsToBlock). It is covered by the corpus of the reference pages only
+// through the other sections.
 void section_working(Lines &lines, const std::vector<TBOX> &boxes, int w, int h) {
   ICOORD bleft(0, 0);
   ICOORD tright(static_cast<TDimension>(w), static_cast<TDimension>(h));
@@ -404,13 +408,15 @@ void section_working(Lines &lines, const std::vector<TBOX> &boxes, int w, int h)
     WorkingPartSet *ws = wit.data();
     lines.push_back("W col=" + (ws->column() == nullptr ? std::string("null") : box_text(ws->column()->bounding_box())));
   }
-  ColPartition_LIST extra;
-  fill_parts(boxes, 40, 60, &extra);
-  ColPartition_IT eit(&extra);
-  for (eit.mark_cycle_pt(); !eit.cycled_list(); eit.forward()) {
-    ColPartition *p = eit.data();
-    p->SetPartitionType(kResolution, columns);
-    p->AddToWorkingSet(bleft, tright, kResolution, &used, &working);
+  ColPartition_LIST col_src2;
+  fill_parts(boxes, 10, 50, &col_src2);
+  ColPartitionSet *columns2 = new ColPartitionSet(&col_src2);
+  columns2->ChangeWorkColumns(bleft, tright, kResolution, &used, &working);
+  lines.push_back("sets2 " + N(working.length()));
+  wit.move_to_first();
+  for (wit.mark_cycle_pt(); !wit.cycled_list(); wit.forward()) {
+    WorkingPartSet *ws = wit.data();
+    lines.push_back("W2 col=" + (ws->column() == nullptr ? std::string("null") : box_text(ws->column()->bounding_box())));
   }
   wit.move_to_first();
   for (wit.mark_cycle_pt(); !wit.cycled_list(); wit.forward()) {
