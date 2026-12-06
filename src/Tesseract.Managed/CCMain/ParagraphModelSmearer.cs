@@ -115,7 +115,7 @@ internal sealed class ParagraphModelSmearer
             else if ((left_align_open && right_align_open) || (!left_align_open && !right_align_open))
             {
                 likely_start = Paragraphs.LikelyParagraphStart(rows_[i - 1], row,
-                                      ParagraphJustification.JUSTIFICATION_RIGHT) ||
+                                      ParagraphJustification.JUSTIFICATION_LEFT) ||
                                Paragraphs.LikelyParagraphStart(rows_[i - 1], row,
                                       ParagraphJustification.JUSTIFICATION_RIGHT);
             }
