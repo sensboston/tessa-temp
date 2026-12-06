@@ -31,7 +31,7 @@ method = sys.argv[2]
 source = path.read_text()
 start = source.index(method)
 brace = source.index('{', start)
-source = source[:brace + 1] + '\n        return; // intentional mutation for the focused test\n' + source[brace + 1:]
+source = source[:brace + 1] + '\n        if (rows.Count > 0) return; // intentional mutation for the focused test\n' + source[brace + 1:]
 path.write_text(source)
 PY
 }
