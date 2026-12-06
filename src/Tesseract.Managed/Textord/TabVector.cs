@@ -7,11 +7,9 @@
 // - BoxCount, IsLeftTab, IsRightTab, IsRagged, SortKey, XAtY (both overloads), the accessors used
 //   by AlignedBlob and the tests (startpt, endpt, extended_ymin, sort_key, mean_width,
 //   intersects_other_lines, boxes).
-// Not ported yet (M4.4): the partners and constraints (TabVector_LIST, TabConstraint, top and
-// bottom constraints), percent_score_, the needs_refit_ and needs_evaluation_ flags (only Evaluate
-// and the merge code read them), Evaluate, MergeWith and the other merge functions, ExtendToBox,
-// SetYStart, SetYEnd, Rotate, the ragged copy constructor, ShallowCopy, Freeze, the XYFlip and
-// ReflectInYAxis helpers, Delete, Print, Debug and Display.
+// Not yet ported: partner and constraint relationships and evaluation that require TabFind,
+// column-partition-dependent helpers, debug output and ownership-oriented Delete. Merge operations
+// are being completed in this milestone.
 //
 // Notes on fidelity:
 // - BLOBNBOX_CLIST is ConsList<BLOBNBOX>; boxes_ is that list.
@@ -48,6 +46,8 @@ internal sealed class TabVector
     private int sort_key_;
     private int mean_width_;
     private bool intersects_other_lines_;
+    private bool needs_refit_;
+    private bool needs_evaluation_;
     private TabAlignment alignment_;
     private readonly ConsList<BLOBNBOX> boxes_ = new ConsList<BLOBNBOX>();
 
@@ -297,4 +297,118 @@ internal sealed class TabVector
     {
         return boxes_;
     }
+    // tabvector.cpp: TabVector(const TabVector&, TabAlignment, const ICOORD&, BLOBNBOX*).
+    // Constructs a ragged vector aligned to a single blob while retaining the source range.
+    internal TabVector(TabVector source, TabAlignment alignment, ICOORD vertical_skew, BLOBNBOX blob)
+    {
+        extended_ymin_ = source.extended_ymin_;
+        extended_ymax_ = source.extended_ymax_;
+        alignment_ = alignment;
+        needs_refit_ = true;
+        needs_evaluation_ = true;
+        boxes_.AddToEnd(blob);
+        TBOX box = blob.bounding_box();
+        if (IsLeftTab())
+        {
+            startpt_ = box.botleft();
+            endpt_ = box.topleft();
+        }
+        else
+        {
+            startpt_ = box.botright();
+            endpt_ = box.topright();
+        }
+        sort_key_ = SortKey(vertical_skew, (startpt_.x() + endpt_.x()) / 2,
+                            (startpt_.y() + endpt_.y()) / 2);
+    }
+
+    // tabvector.cpp: TabVector::ShallowCopy.
+    // Copies geometric attributes only; boxes and relationships are deliberately not copied.
+    internal TabVector ShallowCopy()
+    {
+        TabVector copy = new TabVector(extended_ymin_, extended_ymax_, alignment_,
+                                       new ConsList<BLOBNBOX>());
+        copy.startpt_ = startpt_;
+        copy.endpt_ = endpt_;
+        copy.intersects_other_lines_ = intersects_other_lines_;
+        return copy;
+    }
+
+    // tabvector.cpp: TabVector::ExtendToBox.
+    // Adds a blob in bottom-to-top order unless it is already present.
+    internal void ExtendToBox(BLOBNBOX new_blob)
+    {
+        TBOX new_box = new_blob.bounding_box();
+        ConsList<BLOBNBOX>.Iterator it = new ConsList<BLOBNBOX>.Iterator(boxes_);
+        if (!it.Empty())
+        {
+            for (it.MarkCyclePt(); !it.CycledList(); it.Forward())
+            {
+                BLOBNBOX blob = it.Data();
+                TBOX box = blob.bounding_box();
+                if (blob == new_blob)
+                {
+                    return;
+                }
+                if (box.top() >= new_box.top())
+                {
+                    it.AddBeforeStayPut(new_blob);
+                    needs_refit_ = true;
+                    return;
+                }
+            }
+        }
+        it.AddToEnd(new_blob);
+        needs_refit_ = true;
+    }
+
+    // tabvector.cpp: TabVector::SetYStart.
+    internal void SetYStart(int start_y)
+    {
+        startpt_.set_x((short)XAtY(start_y));
+        startpt_.set_y((short)start_y);
+    }
+
+    // tabvector.cpp: TabVector::SetYEnd.
+    internal void SetYEnd(int end_y)
+    {
+        endpt_.set_x((short)XAtY(end_y));
+        endpt_.set_y((short)end_y);
+    }
+
+    // tabvector.cpp: TabVector::Rotate.
+    internal void Rotate(FCOORD rotation)
+    {
+        startpt_.rotate(rotation);
+        endpt_.rotate(rotation);
+        int dx = endpt_.x() - startpt_.x();
+        int dy = endpt_.y() - startpt_.y();
+        if ((dy < 0 && Math.Abs(dy) > Math.Abs(dx)) ||
+            (dx < 0 && Math.Abs(dx) > Math.Abs(dy)))
+        {
+            ICOORD temporary = startpt_;
+            startpt_ = endpt_;
+            endpt_ = temporary;
+        }
+    }
+
+    // tabvector.h: TabVector::Freeze.
+    internal void Freeze()
+    {
+        needs_refit_ = false;
+        needs_evaluation_ = false;
+    }
+
+    // tabvector.h: TabVector::needs_refit.
+    internal bool needs_refit()
+    {
+        return needs_refit_;
+    }
+
+    // tabvector.h: TabVector::alignment.
+    internal TabAlignment alignment()
+    {
+        return alignment_;
+    }
+
 }
