@@ -43,8 +43,8 @@ internal static class ImageFind
         Pix.DilateBrick(pixfine, pixfine, 5, 5);
         Pix pixreduced = expanded.ReduceRankBinaryCascade(1, 1, 1, 1);
         Pix pixreduced2 = pixreduced.ReduceRankBinaryCascade(3, 3, 3, 0);
+        Pix.DilateBrick(pixreduced2, pixreduced2, 5, 5);
         Pix pixcoarse = pixreduced2.ExpandReplicate(8);
-        Pix.DilateBrick(pixcoarse, pixcoarse, 5, 5);
         Pix.And(pixcoarse, pixcoarse, pixfine);
         Pix.DilateBrick(pixcoarse, pixcoarse, 3, 3);
         Pix mask = pixcoarse.ExpandReplicate(16);
