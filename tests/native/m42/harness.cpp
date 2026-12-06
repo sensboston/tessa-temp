@@ -656,6 +656,7 @@ void mix_pix(uint64_t &h, Pix *pix, int left, int bottom) {
 // SortByBoxBottom, on every pair of the first 40 blobs of an image. Each line is a hash of the
 // results in pair order.
 void run_sorts(std::ostream &out, const std::string &key, const std::vector<BLOBNBOX *> &blobs) {
+  std::cerr << "sort " << key << '\n';
   size_t n = std::min<size_t>(blobs.size(), 40);
   uint64_t h_left = kBasis;
   uint64_t h_std_left = kBasis;
@@ -693,6 +694,7 @@ void run_traces(std::ostream &out, const std::string &key, const std::vector<BLO
     uint64_t ho = kBasis;
     int count = 0;
     for (size_t i = 0; i < n; ++i) {
+      std::cerr << "trace outline " << gs << ' ' << i << '\n';
       C_BLOB *cb = blobs[i]->cblob();
       if (cb == nullptr) {
         continue;
@@ -708,6 +710,7 @@ void run_traces(std::ostream &out, const std::string &key, const std::vector<BLO
       ++count;
     }
     lines.push_back("outline " + N(gs) + " " + N(count) + " " + hex64(ho));
+    std::cerr << "trace block " << gs << '\n';
     tesseract::BLOCK block("", false, 0, 0, 0, 0, static_cast<TDimension>(w), static_cast<TDimension>(h));
     int left = 0;
     int bottom = 0;
