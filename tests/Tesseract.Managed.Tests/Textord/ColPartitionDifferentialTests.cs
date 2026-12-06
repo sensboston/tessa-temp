@@ -319,13 +319,18 @@ public sealed class ColPartitionDifferentialTests
         ColPartitionSet? all = set.Copy(false);
         lines.Add("copy " + N(good == null ? -1 : good.ColumnCount()) + " " +
                   N(all == null ? -1 : all.ColumnCount()));
-        int width = Math.Max(w, 1);
-        for (int q = 0; q < 8; q++)
+        // The queries are boxes that start in a column of the set and end in that column or the next one.
+        int count = set.ColumnCount();
+        for (int q = 0; q < 8 && count > 0; q++)
         {
-            int left = 40 + q * (width / 10);
-            int right = left + 80 + q * 10;
-            int height = 20 + q;
-            int y = 100 + q * 70;
+            int idx = q % count;
+            int nxt = idx + 1 < count ? idx + 1 : idx;
+            TBOX firstBox = set.GetColumnByIndex(idx)!.bounding_box();
+            TBOX lastBox = set.GetColumnByIndex(nxt)!.bounding_box();
+            int left = firstBox.left();
+            int right = (q % 2 == 0) ? firstBox.right() : lastBox.right();
+            int height = Math.Min(firstBox.height(), firstBox.width());
+            int y = firstBox.bottom() + (firstBox.top() - firstBox.bottom()) / 2;
             ColumnSpanningType t = set.SpanningType(kResolution, left, right, height, y, left - 10, right + 10,
                                                     out int first, out int last, out int spanned);
             lines.Add("span " + N(q) + " " + N((int)t) + " " + N(first) + " " + N(last) + " " + N(spanned));

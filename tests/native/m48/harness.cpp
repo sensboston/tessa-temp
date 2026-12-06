@@ -339,12 +339,18 @@ void section_sets(Lines &lines, const std::vector<TBOX> &boxes, int w, int h) {
   ColPartitionSet *all = set->Copy(false);
   lines.push_back("copy " + N(good == nullptr ? -1 : good->ColumnCount()) + " " +
                   N(all == nullptr ? -1 : all->ColumnCount()));
-  int width = std::max(w, 1);
-  for (int q = 0; q < 8; ++q) {
-    int left = 40 + q * (width / 10);
-    int right = left + 80 + q * 10;
-    int height = 20 + q;
-    int y = 100 + q * 70;
+  // The queries are boxes that start in a column of the set and end in that column or the next one
+  // (SpanningType asserts first <= last, so arbitrary boxes are not valid input).
+  int count = set->ColumnCount();
+  for (int q = 0; q < 8 && count > 0; ++q) {
+    int idx = q % count;
+    int nxt = idx + 1 < count ? idx + 1 : idx;
+    TBOX first_box = set->GetColumnByIndex(idx)->bounding_box();
+    TBOX last_box = set->GetColumnByIndex(nxt)->bounding_box();
+    int left = first_box.left();
+    int right = (q % 2 == 0) ? first_box.right() : last_box.right();
+    int height = std::min(first_box.height(), first_box.width());
+    int y = first_box.bottom() + (first_box.top() - first_box.bottom()) / 2;
     int first = 0;
     int last = 0;
     int spanned = 0;
