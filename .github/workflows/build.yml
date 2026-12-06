@@ -173,6 +173,11 @@ jobs:
             --logger "trx;LogFileName=results.trx" --logger "console;verbosity=normal" \
             --results-directory TestResults 2>&1 | tee ci-logs/test.log
 
+      - name: Paragraph mutation checks
+        if: matrix.os == 'ubuntu-24.04' && matrix.tfm == 'net8.0'
+        shell: bash
+        run: bash tools/mutation/paragraphs-mutation-checks.sh
+
       - name: Report failure to PR
         if: failure() && github.event_name == 'pull_request'
         shell: bash
