@@ -4,6 +4,7 @@
 // to be completed. DebugPixa and image display helpers are intentionally omitted.
 
 using System;
+using System.Collections.Generic;
 using Leptonica;
 using Tesseract.CCStruct;
 
@@ -185,6 +186,36 @@ internal static class ImageFind
         }
         while (any_cut);
         return left_done && right_done && top_done && bottom_done;
+    }
+
+    // imagefind.cpp: ConnCompAndRectangularize.
+    // Extracts connected components and replaces components with a strong rectangular occupancy
+    // edge by a solid rectangle at the detected bounds.
+    internal static List<(Box box, Pix pix)> ConnCompAndRectangularize(Pix mask)
+    {
+        List<(Box box, Pix pix)> components = new List<(Box box, Pix pix)>();
+        Boxa boxes = mask.ConnComp(out Pixa component_images, 8);
+        for (int i = 0; i < boxes.Count; ++i)
+        {
+            boxes.GetBoxGeometry(i, out int x, out int y, out int width, out int height);
+            Pix component = component_images.GetPix(i, Leptonica.L.L_CLONE);
+            int left = 0;
+            int top = 0;
+            int right = component.Width;
+            int bottom = component.Height;
+            if (PixNearlyRectangular(component, 0.125, 0.75, 0.1,
+                                    ref left, ref top, ref right, ref bottom))
+            {
+                component = Pix.Create(right - left, bottom - top, 1);
+                component.SetAll();
+                x += left;
+                y += top;
+                width = right - left;
+                height = bottom - top;
+            }
+            components.Add((Box.Create(x, y, width, height), component));
+        }
+        return components;
     }
 
     // imagefind.cpp: ImageFind::BoundsWithinRect.
