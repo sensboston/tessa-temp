@@ -89,7 +89,10 @@ internal sealed class QSPLINE
         {
             qlsq.clear();
             point_index = point_counts[segment];
-            if (point_index > 0 && xpoints[point_index] != xpoints[point_index - 1] &&
+            // A segment which starts after the last point has no point to interpolate with
+            // (upstream fix after 5.5.5, de9252bb).
+            if (point_index > 0 && point_index < point_count &&
+                xpoints[point_index] != xpoints[point_index - 1] &&
                 xpoints[point_index] != xstarts[segment])
             {
                 int y = InterpolateY(xpoints[point_index - 1], ypoints[point_index - 1],
