@@ -38,6 +38,16 @@ public sealed class ImageFindTests
     }
 
     [Fact]
+    public void FindImagesReturnsEmptyMaskForSmallPage()
+    {
+        Pix pix = Pix.Create(80, 60, 1);
+        Image mask = ImageFind.FindImages(new Image(pix));
+        Assert.NotNull(mask.Pix);
+        Assert.Equal(1, mask.Pix!.Depth);
+        Assert.True(mask.IsZero());
+    }
+
+    [Fact]
     public void ColorDistanceFromLineMatchesRgbGeometry()
     {
         Assert.Equal(25.0, ImageFind.ColorDistanceFromLine(new byte[] { 0, 0, 0, 0 },
