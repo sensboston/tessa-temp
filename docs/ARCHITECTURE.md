@@ -208,6 +208,8 @@ This section decides what "same result as native" means.
     native run with `dotproduct=generic`.
   - Our SIMD paths may sum in another order. They are checked with a stated tolerance per
     layer, and the final text and word boxes must be identical on the corpus.
+    The kernels, the selection by the parameter `dotproduct` (`generic` forces the exact sum),
+    the stated tolerance and the speed numbers are in `docs/SIMD.md`.
 - The native oracle is built with `-ffp-contract=off` so the compiler does not fuse
   multiply-add on its own. RyuJIT never contracts implicitly, so the managed side needs no
   setting; explicit `FusedMultiplyAdd` is used only where upstream uses FMA.
