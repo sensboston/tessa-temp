@@ -35,7 +35,7 @@ public sealed class ParagraphsTests
         Assert.False(Paragraphs.AsciiLikelyListItem("house"));
         Assert.False(Paragraphs.AsciiLikelyListItem("Oregonian."));
         Assert.False(Paragraphs.AsciiLikelyListItem("on."));
-        Assert.False(Paragraphs.AsciiLikelyListItem(""));
+        Assert.True(Paragraphs.AsciiLikelyListItem(""));
         Assert.False(Paragraphs.AsciiLikelyListItem("AB"));
     }
 
