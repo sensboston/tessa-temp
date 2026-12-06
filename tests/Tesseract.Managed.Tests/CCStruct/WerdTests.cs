@@ -410,4 +410,36 @@ public sealed class WerdTests
         spline.move(new ICOORD(10, 3));
         Assert.Equal(7.0 + 3.0, spline.y(25.0));
     }
+
+    // Returns the value at x of a spline for points whose last segment starts after the last point.
+    // The segment boundaries and the points are those of upstream unittest/quspline_test.cc (OSS-Fuzz
+    // issue 591595917). The arrays with the points have one more element than there are points.
+    private static double LastSegmentY(int unused, double x)
+    {
+        int[] xstarts = { -310, -279, -246, -237, -208, -155, -113, -70, -21, -21 };
+        int[] xpts = { -309, -251, -242, -234, -184, -128, -100, -61, -22, -22, unused };
+        int[] ypts = { -159, -156, -159, -156, -159, -155, -159, -155, -143, -155, unused };
+        QSPLINE spline = new QSPLINE(xstarts, 9, xpts, ypts, 10, 2);
+        return spline.y(x);
+    }
+
+    // Upstream fix de9252bb. The constructor read the element after the last point for a segment
+    // which starts after the last point (the managed code threw IndexOutOfRangeException when the
+    // arrays had no more elements). In the fixed code such a segment has no points, so its fit gets
+    // the coefficients 0, like a segment before the first point. The last point has x = -22, so the
+    // segment starting at -21 gets no point and no interpolated boundary point: y is 0 there.
+    [Fact]
+    public void SplineSegmentAfterLastPointHasZeroCoefficients()
+    {
+        Assert.Equal(LastSegmentY(1000, -21), LastSegmentY(-1000, -21));
+        Assert.Equal(LastSegmentY(1000, -22), LastSegmentY(-1000, -22));
+        Assert.Equal(0.0, LastSegmentY(1000, -21));
+
+        // Arrays with exactly point_count elements must work as well.
+        int[] xstarts = { -310, -279, -246, -237, -208, -155, -113, -70, -21, -21 };
+        int[] xpts = { -309, -251, -242, -234, -184, -128, -100, -61, -22, -22 };
+        int[] ypts = { -159, -156, -159, -156, -159, -155, -159, -155, -143, -155 };
+        QSPLINE spline = new QSPLINE(xstarts, 9, xpts, ypts, 10, 2);
+        Assert.Equal(0.0, spline.y(-21));
+    }
 }

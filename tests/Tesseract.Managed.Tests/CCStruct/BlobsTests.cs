@@ -236,6 +236,66 @@ public sealed class BlobsTests
         Assert.Equal(outline.pathlength(), total_steps);
     }
 
+    // Returns the number of points of the polygonal approximation of an outline built from the
+    // given runs of unit steps (direction, count), counter-clockwise from (0, 0).
+    private static int PolygonSize(params (int dx, int dy, int count)[] runs)
+    {
+        List<ICOORD> steps = new List<ICOORD>();
+        foreach (var (dx, dy, count) in runs)
+        {
+            for (int i = 0; i < count; ++i)
+            {
+                steps.Add(new ICOORD((short)dx, (short)dy));
+            }
+        }
+        C_BLOB blob = new C_BLOB(new C_OUTLINE(new ICOORD(0, 0), steps));
+        TBLOB tblob = TBLOB.PolygonalCopy(false, blob);
+        return CycleSize(tblob.outlines!.loop!);
+    }
+
+    private static int PolygonSizeOfRectangleWithBump(int width, int height, int bump)
+    {
+        int below = (height - bump) / 2;
+        return PolygonSize(
+            (1, 0, width), (0, 1, below), (1, 0, bump), (0, 1, bump), (-1, 0, bump),
+            (0, 1, height - bump - below), (-1, 0, width), (0, -1, height));
+    }
+
+    // Upstream fix eb309eef (blobs_test.cc: PolygonalCopyTest.LargeOutlineLosesSmallBump). The limit
+    // for removing close fixed points is area * 400 / 44000 where area is height squared. The 32-bit
+    // product overflows above 2317 pixels, and the limit became negative so no point was removed
+    // (9 points instead of 4). With the 64-bit product the small bump is removed at both sizes.
+    [Fact]
+    public void PolygonalCopyLargeOutlineLosesSmallBump()
+    {
+        Assert.Equal(4, PolygonSizeOfRectangleWithBump(10, 2000, 4));
+        Assert.Equal(4, PolygonSizeOfRectangleWithBump(10, 2400, 4));
+    }
+
+    // Upstream fix 1350d38e. cutline squares the deviation of each point from the straight line
+    // between the ends of a chain. The deviation is a cross product, so for a chain of 120 x 1500
+    // pixels it is 180 000 and its square 3.24e10, far above INT32_MAX. The 32-bit code wrapped
+    // around and gave a small value, so the point was not marked (the chain is short enough that the
+    // length test vlen >= 126 does not mark it either); with 64-bit arithmetic the middle point, which is
+    // clearly off the line, must be marked as fixed. The same chain at a tenth of the size (12 x 150), where
+    // nothing overflows, gives the same decision.
+    [Theory]
+    [InlineData(120, 1500)]
+    [InlineData(12, 150)]
+    public void CutlineMarksFarPointWithoutOverflow(int width, int height)
+    {
+        EDGEPT first = TestBlobs.MakeCycle(
+            new TPOINT(0, 0), new TPOINT(0, (short)height), new TPOINT((short)width, 0));
+        EDGEPT middle = first.next!;
+        EDGEPT last = middle.next!;
+        first.vec = new TPOINT(0, (short)height);
+        middle.vec = new TPOINT((short)width, (short)-height);
+        last.vec = new TPOINT((short)-width, 0);
+        Assert.False(middle.@fixed);
+        PolyAprx.cutline(first, last, width * height);
+        Assert.True(middle.@fixed);
+    }
+
     [Fact]
     public void DivisibleBlobSeparatesOutlinesAndDivideBlobsMovesThem()
     {

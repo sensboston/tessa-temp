@@ -41,7 +41,7 @@ internal static class PolyAprx
 
     // blobs.cpp: cutline. cutline(first,last,area) straightens out a line by partitioning
     // and joining the ends by a straight line.
-    private static void cutline(  // recursive refine
+    internal static void cutline(  // recursive refine
         EDGEPT first,             // ends of line
         EDGEPT last, int area)    // area of object
     {
@@ -50,10 +50,11 @@ internal static class PolyAprx
         int vlen;          // approx length of vecsum
         TPOINT vec;        // accumulated vector
         EDGEPT maxpoint;   // worst point
-        int maxperp;       // max deviation
-        int perp;          // perp distance
+        // The squared deviations and their sum need 64 bits (upstream fix after 5.5.5, 1350d38e).
+        long maxperp;      // max deviation
+        long perp;         // perp distance
         int ptcount;       // no of points
-        int squaresum;     // sum of perps
+        long squaresum;    // sum of perps
 
         edge = first; // start of line
         if (edge.next == last)
@@ -136,7 +137,8 @@ internal static class PolyAprx
             perp = ((squaresum / perp) << 8) / ptcount;
         }
 
-        if (maxperp * par1 >= 10 * area || perp * par2 >= 10 * area || vlen >= 126)
+        long limit = 10 * (long)area;
+        if (maxperp * par1 >= limit || perp * par2 >= limit || vlen >= 126)
         {
             maxpoint.@fixed = true;
             // partitions
@@ -377,7 +379,9 @@ internal static class PolyAprx
             area = 450;
         }
 
-        gapmin = area * fixed_dist * fixed_dist / 44000;
+        // The product needs 64 bits for outlines larger than 2317 pixels (upstream fix after
+        // 5.5.5, eb309eef).
+        gapmin = (int)((long)area * fixed_dist * fixed_dist / 44000);
 
         edgept = start;
         fixed_count = 0;
