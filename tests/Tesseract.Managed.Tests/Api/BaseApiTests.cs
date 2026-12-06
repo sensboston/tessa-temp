@@ -143,6 +143,45 @@ public sealed class BaseApiTests
         }
     }
 
+    // baseapi_test.cc: language accessors, source metadata and input image accessors.
+    [Fact]
+    public void M51BaseApiMetadataAccessors()
+    {
+        string? models = CorpusModels();
+        if (models == null)
+        {
+            return;
+        }
+
+        using var api = new TessBaseApi();
+        Assert.Equal(0, api.Init(models, "eng"));
+        Assert.Equal("eng", api.GetInitLanguagesAsString());
+        Assert.Equal(new[] { "eng" }, api.GetLoadedLanguagesAsVector());
+        Assert.Contains("eng", api.GetAvailableLanguagesAsVector());
+        Assert.False(string.IsNullOrEmpty(api.GetDatapath()));
+        api.SetInputName("page.tif");
+        Assert.Equal("page.tif", api.GetInputName());
+        Assert.True(api.PrintVariables().Contains("tessedit_pageseg_mode", StringComparison.Ordinal));
+        Assert.True(api.SetDebugVariable("paragraph_debug_level", "1"));
+        Assert.True(api.GetIntVariable("paragraph_debug_level", out int debugLevel));
+        Assert.Equal(1, debugLevel);
+        int characterId = api.Tess!.unicharset.unichar_to_id("A");
+        Assert.True(api.IsValidCharacter("A"));
+        Assert.Equal("A", api.GetUnichar(characterId));
+        Assert.True(api.NumDawgs() >= 0);
+        Assert.Null(api.GetDawg(api.NumDawgs()));
+        Assert.Equal(OcrEngineMode.OEM_DEFAULT, api.oem());
+        TessBaseApi.ClearPersistentCache();
+
+        Pix image = WhitePix(48, 32);
+        api.SetImage(image);
+        api.SetSourceResolution(300);
+        Assert.Equal(300, api.GetSourceYResolution());
+        Assert.NotNull(api.GetInputImage());
+        Assert.Equal(image.Width, api.GetInputImage()!.Width);
+        Assert.Equal(0.0f, api.GetGradient());
+    }
+
     // baseapi_test.cc: TestMultipleTessInstanceVariables. Two instances keep their own variables.
     [Fact]
     public void MultipleInstanceVariables()

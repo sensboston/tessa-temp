@@ -133,6 +133,7 @@ internal sealed partial class Tesseract
     internal BoolParam tessedit_train_line_recognizer = null!;
     internal IntParam multilang_debug_level = null!;
     internal BoolParam poly_allow_detailed_fx = null!;
+    internal DoubleParam min_orientation_margin = null!;
     internal IntParam ocr_devanagari_split_strategy = null!;
 
     // ---- other members ----
@@ -193,6 +194,7 @@ internal sealed partial class Tesseract
         tessedit_train_line_recognizer = ParamsLookup.FindBool(m, "tessedit_train_line_recognizer");
         multilang_debug_level = ParamsLookup.FindInt(m, "multilang_debug_level");
         poly_allow_detailed_fx = ParamsLookup.FindBool(m, "poly_allow_detailed_fx");
+        min_orientation_margin = ParamsLookup.FindDouble(m, "min_orientation_margin");
         ocr_devanagari_split_strategy = ParamsLookup.FindInt(m, "ocr_devanagari_split_strategy");
         InitClassify(m);
         InitWordrec(m);
