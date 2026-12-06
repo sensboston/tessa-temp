@@ -1,6 +1,6 @@
 // Native paragraph detection oracle for Tesseract 5.5.5 src/ccmain/paragraphs.cpp.
 // The harness calls the real DetectParagraphs(vector<RowInfo>*) on 400 broad synthetic cases and
-// two targeted regression cases. Keep MakeRow and the case generator in sync with
+// six targeted regression cases. Keep MakeRow and the case generator in sync with
 // ParagraphsReferenceTests.cs. A direct smearer case isolates the both-open-edge LEFT-only break.
 //
 // Output format:
@@ -40,7 +40,32 @@ struct RowCase {
   bool right_ends;
 };
 
+// Cases 402-405: left-aligned block with one left tab stop and three right tab stops, so
+// GeometricClassify takes the "no paragraph-start indent" branch (AlignTabs().size() == 1).
+// Cases 402-403 have short lines far from the first right tab stop whose next first word does
+// not fit (eop_threshold is reset to 0). Cases 404-405 have no such line, but lines near the
+// first right tab stop whose next first word does not fit (eop_threshold is kept).
+struct OneTabCase {
+  int rows;
+  int right[8];
+  int width[8];
+};
+
+const OneTabCase kOneTabCases[] = {
+    {5, {40, 40, 40, 70, 0}, {12, 22, 42, 22, 42}},
+    {6, {40, 70, 40, 40, 70, 0}, {22, 12, 12, 42, 12, 2}},
+    {6, {12, 6, 0, 70, 0, 3}, {12, 2, 2, 42, 32, 42}},
+    {8, {3, 6, 0, 70, 0, 3, 3, 6}, {12, 22, 32, 32, 32, 42, 12, 42}},
+};
+constexpr int kFirstOneTabCase = 402;
+constexpr int kOneTabCaseCount = sizeof(kOneTabCases) / sizeof(kOneTabCases[0]);
+
 RowCase GenerateRow(int case_id, int row_id) {
+  if (case_id >= kFirstOneTabCase) {
+    const OneTabCase &spec = kOneTabCases[case_id - kFirstOneTabCase];
+    return {0, spec.right[row_id], spec.width[row_id], 2,
+            true, false, false, false, false, false, false, false, false};
+  }
   if (case_id == 400) {
     static const int left[] = {15, 15, 0, 0, 0, 0, 0, 0, 0, 0, 0, 8};
     static const int right[] = {20, 20, 0, 0, 0, 0, 0, 0, 0, 0, 20, 20};
@@ -139,6 +164,9 @@ RowInfo MakeRow(const RowCase &spec, int case_id, int row_id) {
 
 void PrintCase(int case_id) {
   int row_count = case_id == 0 ? 0 : (case_id == 400 ? 12 : (case_id == 401 ? 8 : 1 + (case_id * 7) % 12));
+  if (case_id >= kFirstOneTabCase) {
+    row_count = kOneTabCases[case_id - kFirstOneTabCase].rows;
+  }
   std::vector<RowInfo> row_infos;
   for (int row_id = 0; row_id < row_count; ++row_id) {
     row_infos.push_back(MakeRow(GenerateRow(case_id, row_id), case_id, row_id));
@@ -226,7 +254,7 @@ void PrintBothOpenSmearCase() {
 }  // namespace
 
 int main() {
-  constexpr int kCases = 402;
+  constexpr int kCases = kFirstOneTabCase + kOneTabCaseCount;
   std::cout << "HARNESS\tparagraphs\t1\n";
   for (int case_id = 0; case_id < kCases; ++case_id) {
     PrintCase(case_id);

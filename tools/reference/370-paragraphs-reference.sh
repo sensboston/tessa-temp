@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Native reference for the 5.5.5 paragraph detector on 400 broad and 2 targeted RowInfo cases,
+# Native reference for the 5.5.5 paragraph detector on 400 broad and 6 targeted RowInfo cases,
 # plus a direct ParagraphModelSmearer edge-case check.
 # Uses the real paragraphs.cpp object files from the earlier baseapi/tessclass reference builds.
 set -euo pipefail
