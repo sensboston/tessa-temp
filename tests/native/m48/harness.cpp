@@ -468,6 +468,276 @@ void section_working(Lines &lines, const std::vector<TBOX> &boxes, int w, int h)
   }
 }
 
+// Section colpart: text partitions, UnmatchedWidth, SetPartitionType, ColumnContaining, the
+// diacritic merge test and the ColPartition operations that do not use ColPartitionGrid.
+
+// A text partition of one box with the given flow (FakePartition with text types).
+ColPartition *make_text_part(const TBOX &box, BlobTextFlowType flow) {
+  return ColPartition::FakePartition(box, PT_FLOWING_TEXT, BRT_TEXT, flow);
+}
+
+// A partition with one blob per box in bs, built the way FakePartition builds its partition. The
+// blobs are appended to blobs in list order.
+ColPartition *make_multi(const std::vector<TBOX> &bs, BlobRegionType type,
+                         std::vector<BLOBNBOX *> *blobs) {
+  ColPartition *part = new ColPartition(type, ICOORD(0, 1));
+  part->set_type(PT_FLOWING_TEXT);
+  part->set_flow(BTFT_NONE);
+  int left = bs[0].left();
+  int right = bs[0].right();
+  for (const TBOX &b : bs) {
+    BLOBNBOX *blob = new BLOBNBOX(C_BLOB::FakeBlob(b));
+    part->AddBox(blob);
+    blobs->push_back(blob);
+    left = std::min(left, static_cast<int>(b.left()));
+    right = std::max(right, static_cast<int>(b.right()));
+  }
+  part->set_left_margin(left);
+  part->set_right_margin(right);
+  part->SetBlobTypes();
+  part->ComputeLimits();
+  part->ClaimBoxes();
+  return part;
+}
+
+// A partition with one diacritic blob at box. The base character spans base_bottom to base_top.
+ColPartition *make_diacritic(const TBOX &box, int base_bottom, int base_top) {
+  std::vector<BLOBNBOX *> blobs;
+  std::vector<TBOX> one;
+  one.push_back(box);
+  ColPartition *part = make_multi(one, BRT_TEXT, &blobs);
+  blobs[0]->set_diacritic_box(mk_box(box.left(), base_bottom, box.right(), base_top));
+  return part;
+}
+
+// n boxes of width 10 and height 20, starting at (x0, y0) and spaced by step.
+std::vector<TBOX> row_boxes(int x0, int y0, int n, int step) {
+  std::vector<TBOX> bs;
+  for (int i = 0; i < n; ++i) {
+    bs.push_back(mk_box(x0 + step * i, y0, x0 + step * i + 10, y0 + 20));
+  }
+  return bs;
+}
+
+// The printed fields of a partition, and the fields that the other sections do not print.
+std::string ext_text(ColPartition *p) {
+  return part_text(p) + " my=" + N(p->MedianY()) + " ow=" + B(p->owns_blobs()) +
+         " bo=" + B(p->block_owned()) + " dm=" + B(p->desperately_merged()) +
+         " kt=" + B(p->left_key_tab()) + B(p->right_key_tab()) +
+         " up=" + N(p->upper_partners()->length()) + " lo=" + N(p->lower_partners()->length());
+}
+
+// The box of the column that contains (x, y), or null.
+std::string col_text(ColPartitionSet *set, int x, int y) {
+  ColPartition *c = set->ColumnContaining(x, y);
+  return c == nullptr ? std::string("null") : box_text(c->bounding_box());
+}
+
+// The pair functions of two partitions, with a prefix for the line.
+std::string pair_text(const std::string &prefix, ColPartition *a, ColPartition *b) {
+  return prefix + " col=" + B(a->IsInSameColumnAs(*b)) + " vc=" + N(a->VCoreOverlap(*b)) +
+         " vs=" + B(a->VSignificantCoreOverlap(*b)) + " vo=" + B(a->VOverlaps(*b)) +
+         " hc=" + N(a->HCoreOverlap(*b)) + " ho=" + B(a->HOverlaps(*b)) +
+         " mc=" + B(a->MatchingColumns(*b)) + " mt=" + B(a->MatchingTextColor(*b)) +
+         " ms=" + B(a->MatchingSizes(*b)) + " msw=" + B(a->MatchingStrokeWidth(*b, 0.5, 2.0)) +
+         " tab=" + B(a->ConfirmNoTabViolation(*b));
+}
+
+void section_colpart(Lines &lines, const std::vector<TBOX> &boxes) {
+  if (boxes.empty()) {
+    return;
+  }
+  const int x0 = boxes[0].left();
+  const int y0 = boxes[0].bottom();
+  WidthCallback cb = [](int width) { return width > 60; };
+
+  // Columns from the unknown-type partitions of the first 40 boxes.
+  ColPartition_LIST col_src;
+  fill_parts(boxes, 0, 40, &col_src);
+  ColPartitionSet *columns = new ColPartitionSet(&col_src);
+
+  // Text partitions of the boxes 0 to 30 with the flows cycled, and a second set of text
+  // partitions from the boxes 40 to 60 that are mostly outside the columns.
+  const BlobTextFlowType flows[4] = {BTFT_NONE, BTFT_STRONG_CHAIN, BTFT_CHAIN, BTFT_LEADER};
+  std::vector<ColPartition *> tps;
+  ColPartition_LIST txt_src;
+  ColPartition_IT txt_it(&txt_src);
+  for (size_t i = 0; i < 30 && i < boxes.size(); ++i) {
+    ColPartition *p = make_text_part(boxes[i], flows[i % 4]);
+    tps.push_back(p);
+    txt_it.add_to_end(p);
+  }
+  ColPartitionSet *text_set = new ColPartitionSet(&txt_src);
+  ColPartition_LIST far_src;
+  ColPartition_IT far_it(&far_src);
+  for (size_t i = 40; i < 60 && i < boxes.size(); ++i) {
+    far_it.add_to_end(make_text_part(boxes[i], BTFT_NONE));
+  }
+  ColPartitionSet *far_set = new ColPartitionSet(&far_src);
+  lines.push_back("UW text " + N(columns->UnmatchedWidth(text_set)));
+  lines.push_back("UW far " + N(columns->UnmatchedWidth(far_set)));
+
+  // SetPartitionType, ColumnRange and ColumnContaining for each text partition.
+  for (size_t i = 0; i < tps.size(); ++i) {
+    ColPartition *p = tps[i];
+    p->SetPartitionType(kResolution, columns);
+    lines.push_back("ST " + N(static_cast<int>(i)) + " " + ext_text(p));
+    int first = 0;
+    int last = 0;
+    p->ColumnRange(kResolution, columns, &first, &last);
+    lines.push_back("CR " + N(static_cast<int>(i)) + " " + N(first) + " " + N(last) + " " +
+                    ext_text(p));
+    const int left = p->bounding_box().left();
+    const int right = p->bounding_box().right();
+    const int mid_x = (left + right) / 2;
+    const int mid_y = p->MidY();
+    lines.push_back("CC " + N(static_cast<int>(i)) + " " + col_text(columns, left, mid_y) + " " +
+                    col_text(columns, mid_x, mid_y) + " " + col_text(columns, right, mid_y));
+  }
+  lines.push_back("UW typed " + N(columns->UnmatchedWidth(text_set)));
+
+  // Pair functions of neighbouring text partitions and of text against vertical text.
+  for (size_t i = 0; i + 1 < tps.size(); ++i) {
+    lines.push_back(pair_text("PR " + N(static_cast<int>(i)), tps[i], tps[i + 1]));
+  }
+  std::vector<ColPartition *> vts;
+  for (size_t i = 30; i < 36 && i < boxes.size(); ++i) {
+    vts.push_back(
+        ColPartition::FakePartition(boxes[i], PT_FLOWING_TEXT, BRT_VERT_TEXT, BTFT_STRONG_CHAIN));
+  }
+  for (size_t i = 0; i < vts.size(); ++i) {
+    vts[i]->SetPartitionType(kResolution, columns);
+    lines.push_back("SV " + N(static_cast<int>(i)) + " " + ext_text(vts[i]));
+  }
+  for (size_t i = 0; i < vts.size() && i < tps.size(); ++i) {
+    lines.push_back(pair_text("PV " + N(static_cast<int>(i)), tps[i], vts[i]));
+  }
+
+  // ColumnContains at the edges of the first text partition.
+  {
+    ColPartition *a = tps[0];
+    const int left = a->bounding_box().left();
+    const int right = a->bounding_box().right();
+    const int y = a->MidY();
+    lines.push_back("CT " + B(a->ColumnContains(left - 1, y)) + B(a->ColumnContains(left, y)) +
+                    B(a->ColumnContains(right, y)) + B(a->ColumnContains(right + 1, y)));
+  }
+
+  // OKDiacriticMerge with diacritic blobs whose base character sits on the candidate's edges.
+  ColPartition *cand = make_text_part(boxes[0], BTFT_NONE);
+  const int cl = cand->bounding_box().left();
+  const int mb = cand->median_bottom();
+  const int mt = cand->median_top();
+  const int dia_bottom[4] = {mb - 3, mb - 3, mb - 3, mt};
+  const int dia_top[4] = {mb, mb + 1, mb - 1, mb + 1};
+  for (int i = 0; i < 4; ++i) {
+    ColPartition *d = make_diacritic(mk_box(cl, 30000, cl + 6, 30006), dia_bottom[i], dia_top[i]);
+    const bool merge = d->OKDiacriticMerge(*cand, false);
+    lines.push_back("DM " + N(i) + " " + B(merge) + " " + ext_text(d));
+  }
+  lines.push_back("DM plain " + B(cand->OKDiacriticMerge(*tps[0], false)));
+
+  // Absorb: the blobs of the second partition move to the first, and the second is deleted.
+  std::vector<BLOBNBOX *> bl1;
+  ColPartition *p1 = make_multi(row_boxes(x0, y0, 4, 20), BRT_TEXT, &bl1);
+  std::vector<BLOBNBOX *> bl2;
+  ColPartition *a1 = make_multi(row_boxes(x0 + 100, y0, 2, 20), BRT_TEXT, &bl2);
+  lines.push_back("AB in " + ext_text(p1) + " | " + ext_text(a1));
+  p1->Absorb(a1, cb);
+  lines.push_back("AB out " + ext_text(p1));
+
+  // SplitAt at the middle of the bounding box.
+  std::vector<BLOBNBOX *> bl3;
+  ColPartition *p2 = make_multi(row_boxes(x0, y0, 4, 20), BRT_TEXT, &bl3);
+  const int split_x = p2->bounding_box().left() + p2->bounding_box().width() / 2;
+  ColPartition *q2 = p2->SplitAt(split_x);
+  lines.push_back("SA " + N(split_x) + " " + ext_text(p2) + " | " +
+                  (q2 == nullptr ? std::string("null") : ext_text(q2)));
+
+  // SplitAtBlob at the second blob.
+  std::vector<BLOBNBOX *> bl4;
+  ColPartition *p3 = make_multi(row_boxes(x0, y0, 4, 20), BRT_TEXT, &bl4);
+  ColPartition *q3 = p3->SplitAtBlob(bl4[1]);
+  lines.push_back("SB " + ext_text(p3) + " | " +
+                  (q3 == nullptr ? std::string("null") : ext_text(q3)));
+
+  // ShallowCopy and CopyButDontOwnBlobs.
+  std::vector<BLOBNBOX *> bl5;
+  ColPartition *p4 = make_multi(row_boxes(x0, y0, 3, 20), BRT_TEXT, &bl5);
+  ColPartition *s4 = p4->ShallowCopy();
+  ColPartition *c4 = p4->CopyButDontOwnBlobs();
+  lines.push_back("SH " + ext_text(s4));
+  lines.push_back("CB " + ext_text(c4));
+
+  // AddBox, ComputeLimits, RemoveBox, CountOverlappingBoxes and SetBlobTypes.
+  std::vector<BLOBNBOX *> bl6;
+  ColPartition *p5 = make_multi(row_boxes(x0, y0, 3, 20), BRT_TEXT, &bl6);
+  BLOBNBOX *extra = new BLOBNBOX(C_BLOB::FakeBlob(mk_box(x0 + 200, y0 + 5, x0 + 210, y0 + 25)));
+  p5->AddBox(extra);
+  lines.push_back("AD " + ext_text(p5));
+  p5->ComputeLimits();
+  lines.push_back("CL " + ext_text(p5));
+  p5->RemoveBox(extra);
+  p5->ComputeLimits();
+  lines.push_back("RM " + ext_text(p5));
+  const int overlapping = p5->CountOverlappingBoxes(mk_box(x0 + 15, y0, x0 + 45, y0 + 30));
+  lines.push_back("CO " + N(overlapping));
+  p5->SetBlobTypes();
+  lines.push_back("BT " + ext_text(p5));
+
+  // SetRegionAndFlowTypesFromProjectionValue for four values, each on a new partition.
+  const int proj[4] = {0, 1, 2, 5};
+  for (int i = 0; i < 4; ++i) {
+    std::vector<BLOBNBOX *> bl7;
+    ColPartition *p6 = make_multi(row_boxes(x0, y0, 4, 20), BRT_TEXT, &bl7);
+    p6->SetRegionAndFlowTypesFromProjectionValue(proj[i]);
+    lines.push_back("PJ " + N(proj[i]) + " " + ext_text(p6));
+  }
+
+  // MarkAsLeaderIfMonospaced on five boxes of equal width and spacing.
+  std::vector<BLOBNBOX *> bl8;
+  ColPartition *p7 = make_multi(row_boxes(x0, y0, 5, 20), BRT_TEXT, &bl8);
+  const bool leader = p7->MarkAsLeaderIfMonospaced();
+  lines.push_back("MS " + B(leader) + " " + ext_text(p7));
+
+  // IsLegal before and after ReflectInYAxis.
+  std::vector<BLOBNBOX *> bl9;
+  ColPartition *p8 = make_multi(row_boxes(x0, y0, 3, 20), BRT_TEXT, &bl9);
+  const bool legal_before = p8->IsLegal();
+  lines.push_back("IL " + B(legal_before) + " " + ext_text(p8));
+  p8->ReflectInYAxis();
+  const bool legal_after = p8->IsLegal();
+  lines.push_back("RF " + B(legal_after) + " " + ext_text(p8));
+
+  // AddPartner, SingletonPartner and RemovePartner.
+  std::vector<BLOBNBOX *> bl10;
+  ColPartition *p9 = make_multi(row_boxes(x0, y0, 2, 20), BRT_TEXT, &bl10);
+  std::vector<BLOBNBOX *> bl11;
+  ColPartition *q9 = make_multi(row_boxes(x0, y0 + 100, 2, 20), BRT_TEXT, &bl11);
+  p9->AddPartner(true, q9);
+  lines.push_back("PA up=" + N(p9->upper_partners()->length()) +
+                  " lo=" + N(q9->lower_partners()->length()));
+  ColPartition *sp = p9->SingletonPartner(true);
+  lines.push_back("SP " + (sp == nullptr ? std::string("null") : box_text(sp->bounding_box())));
+  p9->RemovePartner(true, q9);
+  lines.push_back("PX up=" + N(p9->upper_partners()->length()) +
+                  " lo=" + N(q9->lower_partners()->length()));
+
+  // Absorb takes over the lower partners of the absorbed partition.
+  std::vector<BLOBNBOX *> bl12;
+  ColPartition *p10 = make_multi(row_boxes(x0, y0, 2, 20), BRT_TEXT, &bl12);
+  std::vector<BLOBNBOX *> bl13;
+  ColPartition *a10 = make_multi(row_boxes(x0 + 100, y0, 2, 20), BRT_TEXT, &bl13);
+  std::vector<BLOBNBOX *> bl14;
+  ColPartition *r10 = make_multi(row_boxes(x0, y0 + 200, 2, 20), BRT_TEXT, &bl14);
+  a10->AddPartner(false, r10);
+  p10->Absorb(a10, cb);
+  ColPartition *sp10 = r10->SingletonPartner(true);
+  lines.push_back("AP r10up=" + N(r10->upper_partners()->length()) +
+                  " sp=" + (sp10 == nullptr ? std::string("null") : box_text(sp10->bounding_box())) +
+                  " p10lo=" + N(p10->lower_partners()->length()));
+}
+
 void run_image(std::ostream &out, const std::string &key, int w, int h, tesseract::BLOBNBOX_LIST *list) {
   std::vector<TBOX> boxes = first_boxes(list);
   out << "I " << key << ' ' << w << ' ' << h << '\n';
@@ -483,6 +753,9 @@ void run_image(std::ostream &out, const std::string &key, int w, int h, tesserac
   lines.clear();
   section_working(lines, boxes, w, h);
   emit(out, "working", lines);
+  lines.clear();
+  section_colpart(lines, boxes);
+  emit(out, "colpart", lines);
 }
 
 }  // namespace

@@ -452,6 +452,286 @@ public sealed class ColPartitionDifferentialTests
         }
     }
 
+    // harness: make_text_part. A text partition of one box with the given flow.
+    private static ColPartition MakeTextPart(TBOX box, BlobTextFlowType flow)
+    {
+        return ColPartition.FakePartition(box, PolyBlockType.PT_FLOWING_TEXT, BlobRegionType.BRT_TEXT, flow);
+    }
+
+    // harness: make_multi. A partition with one blob per box, in list order.
+    private static ColPartition MakeMulti(List<TBOX> bs, BlobRegionType type, List<BLOBNBOX> blobs)
+    {
+        ColPartition part = new ColPartition(type, new ICOORD(0, 1));
+        part.set_type(PolyBlockType.PT_FLOWING_TEXT);
+        part.set_flow(BlobTextFlowType.BTFT_NONE);
+        int left = bs[0].left();
+        int right = bs[0].right();
+        foreach (TBOX b in bs)
+        {
+            BLOBNBOX blob = new BLOBNBOX(C_BLOB.FakeBlob(b));
+            part.AddBox(blob);
+            blobs.Add(blob);
+            left = Math.Min(left, b.left());
+            right = Math.Max(right, b.right());
+        }
+        part.set_left_margin(left);
+        part.set_right_margin(right);
+        part.SetBlobTypes();
+        part.ComputeLimits();
+        part.ClaimBoxes();
+        return part;
+    }
+
+    // harness: make_diacritic. A partition with one diacritic blob at box; the base spans base_bottom to base_top.
+    private static ColPartition MakeDiacritic(TBOX box, int base_bottom, int base_top)
+    {
+        List<BLOBNBOX> blobs = new List<BLOBNBOX>();
+        List<TBOX> one = new List<TBOX>();
+        one.Add(box);
+        ColPartition part = MakeMulti(one, BlobRegionType.BRT_TEXT, blobs);
+        blobs[0].set_diacritic_box(MkBox(box.left(), base_bottom, box.right(), base_top));
+        return part;
+    }
+
+    // harness: row_boxes. n boxes of width 10 and height 20, starting at (x0, y0) and spaced by step.
+    private static List<TBOX> RowBoxes(int x0, int y0, int n, int step)
+    {
+        List<TBOX> bs = new List<TBOX>();
+        for (int i = 0; i < n; i++)
+        {
+            bs.Add(MkBox(x0 + step * i, y0, x0 + step * i + 10, y0 + 20));
+        }
+        return bs;
+    }
+
+    // harness: ext_text. The printed fields of a partition, including the ones the other sections skip.
+    private static string ExtText(ColPartition p)
+    {
+        return PartText(p) + " my=" + N(p.MedianY()) + " ow=" + B(p.owns_blobs()) +
+               " bo=" + B(p.block_owned()) + " dm=" + B(p.desperately_merged()) +
+               " kt=" + B(p.left_key_tab()) + B(p.right_key_tab()) +
+               " up=" + N(p.upper_partners().Length()) + " lo=" + N(p.lower_partners().Length());
+    }
+
+    // harness: col_text. The box of the column that contains (x, y), or null.
+    private static string ColText(ColPartitionSet set, int x, int y)
+    {
+        ColPartition? c = set.ColumnContaining(x, y);
+        return c == null ? "null" : BoxText(c.bounding_box());
+    }
+
+    // harness: pair_text. The pair functions of two partitions, with a prefix for the line.
+    private static string PairText(string prefix, ColPartition a, ColPartition b)
+    {
+        return prefix + " col=" + B(a.IsInSameColumnAs(b)) + " vc=" + N(a.VCoreOverlap(b)) +
+               " vs=" + B(a.VSignificantCoreOverlap(b)) + " vo=" + B(a.VOverlaps(b)) +
+               " hc=" + N(a.HCoreOverlap(b)) + " ho=" + B(a.HOverlaps(b)) +
+               " mc=" + B(a.MatchingColumns(b)) + " mt=" + B(a.MatchingTextColor(b)) +
+               " ms=" + B(a.MatchingSizes(b)) + " msw=" + B(a.MatchingStrokeWidth(b, 0.5, 2.0)) +
+               " tab=" + B(a.ConfirmNoTabViolation(b));
+    }
+
+    // harness: section_colpart.
+    private static void SectionColpart(List<string> lines, List<TBOX> boxes)
+    {
+        if (boxes.Count == 0)
+        {
+            return;
+        }
+        int x0 = boxes[0].left();
+        int y0 = boxes[0].bottom();
+        WidthCallback cb = width => width > 60;
+
+        // Columns from the unknown-type partitions of the first 40 boxes.
+        ColPartition_LIST colSrc = new ColPartition_LIST();
+        FillParts(boxes, 0, 40, colSrc);
+        ColPartitionSet columns = new ColPartitionSet(colSrc);
+
+        // Text partitions of the boxes 0 to 30 with the flows cycled, and a second set of text
+        // partitions from the boxes 40 to 60.
+        BlobTextFlowType[] flows = { BlobTextFlowType.BTFT_NONE, BlobTextFlowType.BTFT_STRONG_CHAIN,
+                                     BlobTextFlowType.BTFT_CHAIN, BlobTextFlowType.BTFT_LEADER };
+        List<ColPartition> tps = new List<ColPartition>();
+        ColPartition_LIST txtSrc = new ColPartition_LIST();
+        ColPartition_IT txtIt = new ColPartition_IT(txtSrc);
+        for (int i = 0; i < 30 && i < boxes.Count; i++)
+        {
+            ColPartition p = MakeTextPart(boxes[i], flows[i % 4]);
+            tps.Add(p);
+            txtIt.AddToEnd(p);
+        }
+        ColPartitionSet textSet = new ColPartitionSet(txtSrc);
+        ColPartition_LIST farSrc = new ColPartition_LIST();
+        ColPartition_IT farIt = new ColPartition_IT(farSrc);
+        for (int i = 40; i < 60 && i < boxes.Count; i++)
+        {
+            farIt.AddToEnd(MakeTextPart(boxes[i], BlobTextFlowType.BTFT_NONE));
+        }
+        ColPartitionSet farSet = new ColPartitionSet(farSrc);
+        lines.Add("UW text " + N(columns.UnmatchedWidth(textSet)));
+        lines.Add("UW far " + N(columns.UnmatchedWidth(farSet)));
+
+        // SetPartitionType, ColumnRange and ColumnContaining for each text partition.
+        for (int i = 0; i < tps.Count; i++)
+        {
+            ColPartition p = tps[i];
+            p.SetPartitionType(kResolution, columns);
+            lines.Add("ST " + N(i) + " " + ExtText(p));
+            p.ColumnRange(kResolution, columns, out int first, out int last);
+            lines.Add("CR " + N(i) + " " + N(first) + " " + N(last) + " " + ExtText(p));
+            int left = p.bounding_box().left();
+            int right = p.bounding_box().right();
+            int midX = (left + right) / 2;
+            int midY = p.MidY();
+            lines.Add("CC " + N(i) + " " + ColText(columns, left, midY) + " " +
+                      ColText(columns, midX, midY) + " " + ColText(columns, right, midY));
+        }
+        lines.Add("UW typed " + N(columns.UnmatchedWidth(textSet)));
+
+        // Pair functions of neighbouring text partitions and of text against vertical text.
+        for (int i = 0; i + 1 < tps.Count; i++)
+        {
+            lines.Add(PairText("PR " + N(i), tps[i], tps[i + 1]));
+        }
+        List<ColPartition> vts = new List<ColPartition>();
+        for (int i = 30; i < 36 && i < boxes.Count; i++)
+        {
+            vts.Add(ColPartition.FakePartition(boxes[i], PolyBlockType.PT_FLOWING_TEXT,
+                                               BlobRegionType.BRT_VERT_TEXT, BlobTextFlowType.BTFT_STRONG_CHAIN));
+        }
+        for (int i = 0; i < vts.Count; i++)
+        {
+            vts[i].SetPartitionType(kResolution, columns);
+            lines.Add("SV " + N(i) + " " + ExtText(vts[i]));
+        }
+        for (int i = 0; i < vts.Count && i < tps.Count; i++)
+        {
+            lines.Add(PairText("PV " + N(i), tps[i], vts[i]));
+        }
+
+        // ColumnContains at the edges of the first text partition.
+        {
+            ColPartition a = tps[0];
+            int left = a.bounding_box().left();
+            int right = a.bounding_box().right();
+            int y = a.MidY();
+            lines.Add("CT " + B(a.ColumnContains(left - 1, y)) + B(a.ColumnContains(left, y)) +
+                      B(a.ColumnContains(right, y)) + B(a.ColumnContains(right + 1, y)));
+        }
+
+        // OKDiacriticMerge with diacritic blobs whose base character sits on the candidate's edges.
+        ColPartition cand = MakeTextPart(boxes[0], BlobTextFlowType.BTFT_NONE);
+        int cl = cand.bounding_box().left();
+        int mb = cand.median_bottom();
+        int mt = cand.median_top();
+        int[] diaBottom = { mb - 3, mb - 3, mb - 3, mt };
+        int[] diaTop = { mb, mb + 1, mb - 1, mb + 1 };
+        for (int i = 0; i < 4; i++)
+        {
+            ColPartition d = MakeDiacritic(MkBox(cl, 30000, cl + 6, 30006), diaBottom[i], diaTop[i]);
+            bool merge = d.OKDiacriticMerge(cand);
+            lines.Add("DM " + N(i) + " " + B(merge) + " " + ExtText(d));
+        }
+        lines.Add("DM plain " + B(cand.OKDiacriticMerge(tps[0])));
+
+        // Absorb: the blobs of the second partition move to the first, and the second is deleted.
+        List<BLOBNBOX> bl1 = new List<BLOBNBOX>();
+        ColPartition p1 = MakeMulti(RowBoxes(x0, y0, 4, 20), BlobRegionType.BRT_TEXT, bl1);
+        List<BLOBNBOX> bl2 = new List<BLOBNBOX>();
+        ColPartition a1 = MakeMulti(RowBoxes(x0 + 100, y0, 2, 20), BlobRegionType.BRT_TEXT, bl2);
+        lines.Add("AB in " + ExtText(p1) + " | " + ExtText(a1));
+        p1.Absorb(a1, cb);
+        lines.Add("AB out " + ExtText(p1));
+
+        // SplitAt at the middle of the bounding box.
+        List<BLOBNBOX> bl3 = new List<BLOBNBOX>();
+        ColPartition p2 = MakeMulti(RowBoxes(x0, y0, 4, 20), BlobRegionType.BRT_TEXT, bl3);
+        int splitX = p2.bounding_box().left() + p2.bounding_box().width() / 2;
+        ColPartition? q2 = p2.SplitAt(splitX);
+        lines.Add("SA " + N(splitX) + " " + ExtText(p2) + " | " + (q2 == null ? "null" : ExtText(q2)));
+
+        // SplitAtBlob at the second blob.
+        List<BLOBNBOX> bl4 = new List<BLOBNBOX>();
+        ColPartition p3 = MakeMulti(RowBoxes(x0, y0, 4, 20), BlobRegionType.BRT_TEXT, bl4);
+        ColPartition? q3 = p3.SplitAtBlob(bl4[1]);
+        lines.Add("SB " + ExtText(p3) + " | " + (q3 == null ? "null" : ExtText(q3)));
+
+        // ShallowCopy and CopyButDontOwnBlobs.
+        List<BLOBNBOX> bl5 = new List<BLOBNBOX>();
+        ColPartition p4 = MakeMulti(RowBoxes(x0, y0, 3, 20), BlobRegionType.BRT_TEXT, bl5);
+        ColPartition s4 = p4.ShallowCopy();
+        ColPartition c4 = p4.CopyButDontOwnBlobs();
+        lines.Add("SH " + ExtText(s4));
+        lines.Add("CB " + ExtText(c4));
+
+        // AddBox, ComputeLimits, RemoveBox, CountOverlappingBoxes and SetBlobTypes.
+        List<BLOBNBOX> bl6 = new List<BLOBNBOX>();
+        ColPartition p5 = MakeMulti(RowBoxes(x0, y0, 3, 20), BlobRegionType.BRT_TEXT, bl6);
+        BLOBNBOX extra = new BLOBNBOX(C_BLOB.FakeBlob(MkBox(x0 + 200, y0 + 5, x0 + 210, y0 + 25)));
+        p5.AddBox(extra);
+        lines.Add("AD " + ExtText(p5));
+        p5.ComputeLimits();
+        lines.Add("CL " + ExtText(p5));
+        p5.RemoveBox(extra);
+        p5.ComputeLimits();
+        lines.Add("RM " + ExtText(p5));
+        int overlapping = p5.CountOverlappingBoxes(MkBox(x0 + 15, y0, x0 + 45, y0 + 30));
+        lines.Add("CO " + N(overlapping));
+        p5.SetBlobTypes();
+        lines.Add("BT " + ExtText(p5));
+
+        // SetRegionAndFlowTypesFromProjectionValue for four values, each on a new partition.
+        int[] proj = { 0, 1, 2, 5 };
+        for (int i = 0; i < 4; i++)
+        {
+            List<BLOBNBOX> bl7 = new List<BLOBNBOX>();
+            ColPartition p6 = MakeMulti(RowBoxes(x0, y0, 4, 20), BlobRegionType.BRT_TEXT, bl7);
+            p6.SetRegionAndFlowTypesFromProjectionValue(proj[i]);
+            lines.Add("PJ " + N(proj[i]) + " " + ExtText(p6));
+        }
+
+        // MarkAsLeaderIfMonospaced on five boxes of equal width and spacing.
+        List<BLOBNBOX> bl8 = new List<BLOBNBOX>();
+        ColPartition p7 = MakeMulti(RowBoxes(x0, y0, 5, 20), BlobRegionType.BRT_TEXT, bl8);
+        bool leader = p7.MarkAsLeaderIfMonospaced();
+        lines.Add("MS " + B(leader) + " " + ExtText(p7));
+
+        // IsLegal before and after ReflectInYAxis.
+        List<BLOBNBOX> bl9 = new List<BLOBNBOX>();
+        ColPartition p8 = MakeMulti(RowBoxes(x0, y0, 3, 20), BlobRegionType.BRT_TEXT, bl9);
+        bool legalBefore = p8.IsLegal();
+        lines.Add("IL " + B(legalBefore) + " " + ExtText(p8));
+        p8.ReflectInYAxis();
+        bool legalAfter = p8.IsLegal();
+        lines.Add("RF " + B(legalAfter) + " " + ExtText(p8));
+
+        // AddPartner, SingletonPartner and RemovePartner.
+        List<BLOBNBOX> bl10 = new List<BLOBNBOX>();
+        ColPartition p9 = MakeMulti(RowBoxes(x0, y0, 2, 20), BlobRegionType.BRT_TEXT, bl10);
+        List<BLOBNBOX> bl11 = new List<BLOBNBOX>();
+        ColPartition q9 = MakeMulti(RowBoxes(x0, y0 + 100, 2, 20), BlobRegionType.BRT_TEXT, bl11);
+        p9.AddPartner(true, q9);
+        lines.Add("PA up=" + N(p9.upper_partners().Length()) + " lo=" + N(q9.lower_partners().Length()));
+        ColPartition? sp = p9.SingletonPartner(true);
+        lines.Add("SP " + (sp == null ? "null" : BoxText(sp.bounding_box())));
+        p9.RemovePartner(true, q9);
+        lines.Add("PX up=" + N(p9.upper_partners().Length()) + " lo=" + N(q9.lower_partners().Length()));
+
+        // Absorb takes over the lower partners of the absorbed partition.
+        List<BLOBNBOX> bl12 = new List<BLOBNBOX>();
+        ColPartition p10 = MakeMulti(RowBoxes(x0, y0, 2, 20), BlobRegionType.BRT_TEXT, bl12);
+        List<BLOBNBOX> bl13 = new List<BLOBNBOX>();
+        ColPartition a10 = MakeMulti(RowBoxes(x0 + 100, y0, 2, 20), BlobRegionType.BRT_TEXT, bl13);
+        List<BLOBNBOX> bl14 = new List<BLOBNBOX>();
+        ColPartition r10 = MakeMulti(RowBoxes(x0, y0 + 200, 2, 20), BlobRegionType.BRT_TEXT, bl14);
+        a10.AddPartner(false, r10);
+        p10.Absorb(a10, cb);
+        ColPartition? sp10 = r10.SingletonPartner(true);
+        lines.Add("AP r10up=" + N(r10.upper_partners().Length()) + " sp=" +
+                  (sp10 == null ? "null" : BoxText(sp10.bounding_box())) +
+                  " p10lo=" + N(p10.lower_partners().Length()));
+    }
+
     // harness: run_image.
     private static void RunImage(List<string> output, string key, int w, int h, List<TBOX> allBoxes)
     {
@@ -469,6 +749,9 @@ public sealed class ColPartitionDifferentialTests
         lines = new List<string>();
         SectionWorking(lines, boxes, w, h);
         Emit(output, "working", lines);
+        lines = new List<string>();
+        SectionColpart(lines, boxes);
+        Emit(output, "colpart", lines);
     }
 
     private static string? Env(string name)
