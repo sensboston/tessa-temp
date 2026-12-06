@@ -495,7 +495,7 @@ internal static class FpChop
         tail_pos = pos;
         for (stepindex = 0; stepindex < length; stepindex++)
         {
-            if (pos.x() < left_edge)
+            if (pos.x() <= left_edge)
             {
                 left_edge = pos.x();
                 tail_index = stepindex;
