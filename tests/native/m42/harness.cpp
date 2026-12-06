@@ -74,6 +74,13 @@
 #include <vector>
 
 using namespace tesseract;
+// bbgrid.cpp defines TraceBlockOnReducedPix for tesseract::BLOCK, but bbgrid.h declares it for the
+// global BLOCK (upstream mismatch, the function has no caller). The harness declares the defined
+// overload so that it calls the real definition.
+namespace tesseract {
+Image TraceBlockOnReducedPix(tesseract::BLOCK *block, int gridsize, ICOORD bleft, int *left, int *bottom);
+}  // namespace tesseract
+
 namespace fs = std::filesystem;
 
 // The stages that TextordPage calls after the blobs are sorted and that are ported later. This
