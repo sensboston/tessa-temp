@@ -14,7 +14,8 @@
 // compute_fixed_pitch: the wrapper calls the REAL compute_fixed_pitch with the same arguments, so
 // nothing is substituted and the TO_ROWs are exactly what the real make_words works on. Then it
 //   1. writes the state: every TO_BLOCK, TO_ROW (all the members the word segmentation reads, the
-//      baseline spline, the repeated char words) and BLOBNBOX with its outlines, to
+//      baseline spline, character-cell boundaries, and repeated char words) and BLOBNBOX with its
+//      outlines, to
 //      states/<image>.<config>.txt. The managed test rebuilds identical TO_ROWs from that file, so it
 //      does not depend on the port of makerow, baselinedetect or topitch;
 //   2. forks one child per scenario. A child sets its parameters and either returns from the
@@ -24,10 +25,10 @@
 //      untouched state.
 // make_single_word (PSM 8 and 10) is wrapped the same way: state, the real call, the result.
 //
-// Blocks with a row that the real make_real_words gives to fixed_pitch_words (topitch / fpchop,
-// ported later) are not compared in the scenarios that do not force proportional words: the line
-// "BKSKIP" stands for them. textord_force_make_prop_words, textord_chopper_test and the blocks that
-// are not text compare every block.
+// Fixed-pitch rows are compared too: the real make_words calls fixed_pitch_words, and the state
+// includes the character-cell boundaries written by the real compute_fixed_pitch. The managed test
+// replays those boundaries through its fpchop port. Scenarios that force proportional words or the
+// chopper test continue to cover their respective paths.
 //
 // Output: "I <key> <w> <h> <seed>" starts an image, "C <config>" a configuration, then sections. A
 // section is "S <name> <count> <hash>" followed by the lines of the section: all of them when there
@@ -454,7 +455,7 @@ void write_to_row(std::ostream &s, TO_ROW *r) {
     << r->xheight_evidence << ' ' << F(r->ascrise) << ' ' << F(r->descdrop) << ' '
     << F(r->body_size) << ' ' << r->min_space << ' ' << r->max_nonspace << ' ' << r->space_threshold
     << ' ' << F(r->kern_size) << ' ' << F(r->space_size) << ' ' << r->rep_words.length() << ' '
-    << r->blob_list()->length() << '\n';
+    << r->blob_list()->length() << ' ' << r->char_cells.length() << '\n';
   QSPLINE &q = r->baseline;
   s << "SP " << q.segments;
   for (int i = 0; q.segments > 0 && i <= q.segments; ++i) {
@@ -465,6 +466,10 @@ void write_to_row(std::ostream &s, TO_ROW *r) {
       << hex32(fbits(q.quadratics[i].c));
   }
   s << '\n';
+  ICOORDELT_IT cell_it(&r->char_cells);
+  for (cell_it.mark_cycle_pt(); !cell_it.cycled_list(); cell_it.forward()) {
+    s << "CC " << cell_it.data()->x() << ' ' << cell_it.data()->y() << '\n';
+  }
   WERD_IT wit(&r->rep_words);
   for (wit.mark_cycle_pt(); !wit.cycled_list(); wit.forward()) {
     write_werd(s, wit.data());
@@ -515,30 +520,9 @@ std::string to_row_result(TO_ROW *r) {
          " " + N(r->blob_list()->length()) + " " + N(r->rep_words.length());
 }
 
-// Does the real make_real_words give a row of the block to fixed_pitch_words?
-bool block_has_fixed_row(TO_BLOCK *tb) {
-  if (textord_chopper_test || textord_force_make_prop_words) {
-    return false;
-  }
-  POLY_BLOCK *pb = tb->block->pdblk.poly_block();
-  if (pb != nullptr && !pb->IsText()) {
-    return false;
-  }
-  for (TO_ROW *r : rows_of(tb)) {
-    if (!r->blob_list()->empty() && (r->pitch_decision == PITCH_DEF_FIXED || r->pitch_decision == PITCH_CORR_FIXED)) {
-      return true;
-    }
-  }
-  return false;
-}
-
-void result_lines(Lines &l, const std::vector<TO_BLOCK *> &tbs, const std::vector<bool> &skipped) {
+void result_lines(Lines &l, const std::vector<TO_BLOCK *> &tbs) {
   for (size_t i = 0; i < tbs.size(); ++i) {
     TO_BLOCK *tb = tbs[i];
-    if (skipped[i]) {
-      l.push_back("BKSKIP " + N(i));
-      continue;
-    }
     l.push_back("BK " + N(i));
     for (TO_ROW *r : rows_of(tb)) {
       l.push_back(to_row_result(r));
@@ -881,10 +865,12 @@ Settings fuzz_settings(Rng &g) {
   return s;
 }
 
-// Every scenario below the first one forces the proportional words, so that the blocks with rows of
-// fixed pitch are compared as well.
+// The base and fpchop-error scenarios exercise fixed-pitch dispatch; the remaining scenarios cover
+// the proportional, chopper-test and other word-segmentation paths.
 const std::vector<Scenario> kWordScenarios = {
     {"base", {}},
+    {"fpchop0", {{"textord_fp_chop_error", "0", "2"}}},
+    {"fpchop5", {{"textord_fp_chop_error", "5", "2"}}},
     {"force", {{"textord_force_make_prop_words", "1", "0"}}},
     {"chop", {{"textord_chopper_test", "1", "0"}}},
     {"oldto",
@@ -1679,14 +1665,10 @@ void run_config(std::ostream &out, const fs::path &state_dir, const std::string 
               if (s.rep_mode != 0) {
                 mutate_reps(tbv, s.rep_mode);
               }
-              std::vector<bool> skipped;
-              for (TO_BLOCK *tb : tbv) {
-                skipped.push_back(block_has_fixed_row(tb));
-              }
               observe(*os, prefix, tx, tbv, g);
-              g_hooks.after_mw = [os, fd, prefix, skipped](TO_BLOCK_LIST *b) {
+              g_hooks.after_mw = [os, fd, prefix](TO_BLOCK_LIST *b) {
                 Lines l;
-                result_lines(l, blocks_of(b), skipped);
+                result_lines(l, blocks_of(b));
                 emit(*os, prefix + "words", l);
                 finish_child(fd, os->str());
               };
