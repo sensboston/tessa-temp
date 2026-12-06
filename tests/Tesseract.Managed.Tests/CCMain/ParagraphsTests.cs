@@ -2,6 +2,7 @@
 // unittest/paragraphs_test.cc (ParagraphsTest.ListItemsIdentified).
 
 using Tesseract.CCMain;
+using Tesseract.CCStruct;
 using Xunit;
 
 namespace Tesseract.Tests.CCMain;
@@ -118,5 +119,40 @@ public sealed class ParagraphsTests
         Assert.Same(stored, same);
         Assert.Equal(0, theory.IndexOf(stored));
         Assert.Equal(-1, theory.IndexOf(first));
+    }
+
+    // paragraphs.cpp: GeometricClassify, the three-tab-stop paragraph case.
+    [Fact]
+    public void GeometricClassifyFindsFirstLineIndent()
+    {
+        var rows = new System.Collections.Generic.List<RowScratchRegisters>();
+        int[] left = { 20, 0, 0, 0 };
+        for (int i = 0; i < left.Length; ++i)
+        {
+            var info = new RowInfo
+            {
+                ltr = true,
+                num_words = 1,
+                pix_ldistance = left[i],
+                pix_rdistance = 0,
+                average_interword_space = 5,
+                lword_box = new TBOX(0, 0, 10, 10),
+                rword_box = new TBOX(0, 0, 10, 10)
+            };
+            var row = new RowScratchRegisters();
+            row.Init(info);
+            rows.Add(row);
+        }
+        var models = new System.Collections.Generic.List<ParagraphModel>();
+        var theory = new ParagraphTheory(models);
+
+        Paragraphs.GeometricClassify(rows, 0, rows.Count, theory);
+
+        Assert.Single(models);
+        Assert.Equal(LineType.LT_START, rows[0].GetLineType(models[0]));
+        Assert.Equal(LineType.LT_BODY, rows[1].GetLineType(models[0]));
+        Assert.Equal(ParagraphJustification.JUSTIFICATION_LEFT, models[0].justification());
+        Assert.Equal(20, models[0].first_indent());
+        Assert.Equal(0, models[0].body_indent());
     }
 }
