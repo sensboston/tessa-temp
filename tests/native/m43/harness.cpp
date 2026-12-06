@@ -74,6 +74,7 @@ static Pix *MakeSynthetic(int id) {
 }
 
 static void RunImage(std::ofstream &out, const std::string &name, Pix *pix, int resolution) {
+  std::cerr << "M43 begin " << name << " " << pixGetWidth(pix) << "x" << pixGetHeight(pix) << std::endl;
   out << "I " << name << " " << pixGetWidth(pix) << " " << pixGetHeight(pix) << '\n';
   Image vline = nullptr;
   Image non_vline = nullptr;
@@ -81,6 +82,7 @@ static void RunImage(std::ofstream &out, const std::string &name, Pix *pix, int 
   Image non_hline = nullptr;
   Image intersections = nullptr;
   Image music = nullptr;
+  std::cerr << "M43 line masks" << std::endl;
   GetLineMasks(resolution, Image(pix), &vline, &non_vline, &hline, &non_hline,
                &intersections, &music, nullptr);
   EmitPix(out, "vline_mask", vline);
@@ -96,6 +98,7 @@ static void RunImage(std::ofstream &out, const std::string &name, Pix *pix, int 
   intersections.destroy();
   music.destroy();
 
+  std::cerr << "M43 find images" << std::endl;
   Image image_mask = ImageFind::FindImages(Image(pix), nullptr);
   EmitPix(out, "images", image_mask);
   image_mask.destroy();
@@ -105,6 +108,7 @@ static void RunImage(std::ofstream &out, const std::string &name, Pix *pix, int 
   // one-pixel components that violate that assumption (pixCreate(0, n), then
   // a null dereference). Exercise it only on the controlled synthetic cases.
   if (name.rfind("synthetic/", 0) == 0) {
+    std::cerr << "M43 rectangularize" << std::endl;
     Boxa *boxes = nullptr;
     Pixa *components = nullptr;
     Boxa *mask_boxes = nullptr;
@@ -137,6 +141,7 @@ static void RunImage(std::ofstream &out, const std::string &name, Pix *pix, int 
   out << "C " << ImageFind::CountPixelsInRotatedBox(count_box, im_box, FCOORD(1.0f, 0.0f),
                                                    Image(pix)) << '\n';
 
+  std::cerr << "M43 bounds and line removal" << std::endl;
   int x0 = 0;
   int y0 = 0;
   int x1 = pixGetWidth(pix);
