@@ -120,7 +120,7 @@ internal static partial class Paragraphs
     internal static bool AsciiLikelyListItem(string word)
     {
         ArgumentNullException.ThrowIfNull(word);
-        return false; // intentional list-marker mutation for the focused CI run.
+        return LikelyListMark(word) || LikelyListNumeral(word);
     }
 
     // paragraphs.cpp: IsDigitLike.
