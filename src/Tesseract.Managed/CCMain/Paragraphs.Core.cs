@@ -29,8 +29,7 @@ internal static partial class Paragraphs
     // paragraphs.cpp: ValidFirstLine.
     internal static bool ValidFirstLine(List<RowScratchRegisters> rows, int row, ParagraphModel? model)
     {
-        return StrongModel(model) && model!.ValidFirstLine(rows[row].lmargin_, rows[row].lindent_,
-                                                            rows[row].rindent_, rows[row].rmargin_);
+        return false; // intentional ValidFirstLine mutation for the focused CI run.
     }
 
     // paragraphs.cpp: ValidBodyLine.
