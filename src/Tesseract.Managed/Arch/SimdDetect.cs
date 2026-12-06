@@ -1,8 +1,10 @@
 // Port of Tesseract 5.5.5 src/arch/simddetect.h and src/arch/simddetect.cpp.
-// Only the selection point is ported. There is one generic implementation
-// for now. The CPU detection (IsAVXAvailable and the other Is*Available
-// methods), the SIMD variants and CrossDotProducts are not ported.
-// CrossDotProducts is only used by training. The SIMD variants are M6.
+// Only the selection point is ported. The float functions are generic for
+// now (M6.2). The int8 matrix kernels (IntSimdMatrix) are selected here:
+// dotproduct "auto" picks the best kernel of the machine, "generic" forces the
+// generic path. The CPU detection is done by the Is*Supported properties of
+// System.Runtime.Intrinsics in IntSimdMatrix.AvailableKernels. CrossDotProducts
+// is only used by training and is not ported.
 using System;
 using System.Diagnostics;
 using Tesseract.CCUtil;
@@ -90,14 +92,14 @@ internal static class SimdDetect
     }
 
     // simddetect.cpp: SetDotProduct.
-    private static void SetDotProduct()
+    private static void SetDotProduct(bool useIntKernel)
     {
         TanhVector = TanhVectorGeneric;
         LogisticVector = LogisticVectorGeneric;
         FloatToInt8Vector = FloatToInt8VectorGeneric;
         RowDotProducts = RowDotProductsGeneric;
         DotProduct = DotProductGeneric;
-        IntSimdMatrix.intSimdMatrix = null;
+        IntSimdMatrix.intSimdMatrix = useIntKernel ? IntSimdMatrix.SelectBest() : null;
     }
 
     // simddetect.cpp: SIMDDetect::Update.
@@ -106,18 +108,18 @@ internal static class SimdDetect
         string dotproductMethod = "generic";
         if (dotproduct == "auto")
         {
-            SetDotProduct();
+            SetDotProduct(true);
         }
         else if (dotproduct == "generic")
         {
-            SetDotProduct();
+            SetDotProduct(false);
             dotproductMethod = "generic";
         }
         else
         {
             TessLog.TPrintf("Warning, ignoring unsupported config variable value: dotproduct=" + dotproduct + "\n");
             TessLog.TPrintf("Supported values for dotproduct: auto generic.\n");
-            SetDotProduct();
+            SetDotProduct(false);
         }
         dotproduct = dotproductMethod;
     }
