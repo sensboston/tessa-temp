@@ -43,6 +43,13 @@ public sealed class TabVectorTests
         {
             Assert.Equal(120, vector.XAtY(y));
         }
+        vector = MakeVector(0, 76, 100, 76);
+        Assert.Equal(0, vector.XAtY(76));
+        Assert.Equal(0, vector.XAtY(10));
+        vector = MakeVector(7804, 504, 7968, 11768);
+        Assert.Equal(7886, vector.XAtY(6136));
+        vector = MakeVector(50, 120, 150, 120);
+        Assert.Equal(50, vector.XAtY(120));
         vector = MakeVector(0, 0, 2, 10000);
         Assert.Equal(0, vector.XAtY(1));
         Assert.Equal(0, vector.XAtY(4999));
