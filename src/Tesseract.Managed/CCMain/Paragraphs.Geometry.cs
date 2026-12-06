@@ -479,7 +479,7 @@ internal static partial class Paragraphs
         {
             return;
         }
-        if (state.left_tabs.Count <= 1 && state.right_tabs.Count <= 1)
+        if (state.left_tabs.Count <= 2 && state.right_tabs.Count <= 1)
         {
             return;
         }
