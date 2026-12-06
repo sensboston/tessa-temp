@@ -47,7 +47,7 @@ internal static class Paragraphs
     // paragraphs.cpp: SkipChars(const char*, const char*).
     private static int SkipChars(string word, int position, string toskip)
     {
-        while (position < word.Length && toskip.IndexOf(word[position], StringComparison.Ordinal) >= 0)
+        while (position < word.Length && toskip.IndexOf(word[position]) >= 0)
         {
             ++position;
         }
@@ -67,7 +67,7 @@ internal static class Paragraphs
     // paragraphs.cpp: SkipOne.
     private static int SkipOne(string word, int position, string toskip)
     {
-        if (position < word.Length && toskip.IndexOf(word[position], StringComparison.Ordinal) >= 0)
+        if (position < word.Length && toskip.IndexOf(word[position]) >= 0)
         {
             return position + 1;
         }
@@ -116,7 +116,7 @@ internal static class Paragraphs
     private static bool LikelyListMark(string word)
     {
         const string kListMarks = "0Oo*.,+.";
-        return word.Length == 1 && kListMarks.IndexOf(word[0], StringComparison.Ordinal) >= 0;
+        return word.Length == 1 && kListMarks.IndexOf(word[0]) >= 0;
     }
 
     // paragraphs.cpp: AsciiLikelyListItem.
@@ -199,7 +199,7 @@ internal static class Paragraphs
             while (position < wordlen_)
             {
                 int ch = UnicodeFor(unicharset_, word_, position);
-                if (ch >= 0xF0 || kRomans.IndexOf((char)ch, StringComparison.Ordinal) < 0)
+                if (ch >= 0xF0 || kRomans.IndexOf((char)ch) < 0)
                 {
                     break;
                 }
