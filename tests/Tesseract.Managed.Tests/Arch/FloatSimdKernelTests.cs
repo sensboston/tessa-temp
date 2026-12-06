@@ -709,6 +709,67 @@ public sealed class FloatSimdKernelTests : IDisposable
         }
     }
 
+    // The time of the LSTM layers and of RecognizeLine (informational, run with TESS_LSTM_BENCH=1).
+    // The kernels are the ones of "auto"; the test process sets dotproduct=generic through
+    // TESSERACT_MANAGED_DOTPRODUCT unless the variable is set (for example to fma).
+    [Fact]
+    public void LstmSpeed()
+    {
+        if (Environment.GetEnvironmentVariable("TESS_LSTM_BENCH") != "1")
+        {
+            return;
+        }
+        string? corpus = Corpus();
+        if (corpus == null)
+        {
+            return;
+        }
+        IntSimdMatrix? savedKernel = IntSimdMatrix.intSimdMatrix;
+        try
+        {
+            foreach (string quality in new[] { "fast", "best" })
+            {
+                foreach ((string lang, string image) in new[] { ("eng", "blocks/trainingtimes.tif"), ("eng", "blocks/deslant.tif"), ("ara", "blocks/arabic.tif"), ("hin", "blocks/devatest.png"), ("deu", "pages/eurotext.tif") })
+                {
+                    Select("auto");
+                    LSTMRecognizer recognizer = LoadRecognizer(corpus, quality, lang);
+                    Select("auto");
+                    Pix pix = Pix.Read(Path.Combine(corpus, image));
+                    if (image.StartsWith("pages/", StringComparison.Ordinal))
+                    {
+                        pix = CutLines(pix)[3];
+                    }
+                    var data = new ImageData(false, pix);
+                    for (int i = 0; i < 5; ++i)
+                    {
+                        recognizer.RecognizeLine(data, 0.0f, false, false, false, out _, new NetworkIO(), new NetworkIO());
+                    }
+                    double bestLine = double.MaxValue;
+                    double bestLstm = double.MaxValue;
+                    for (int round = 0; round < 7; ++round)
+                    {
+                        LSTM.ForwardTicks = 0;
+                        var sw = Stopwatch.StartNew();
+                        for (int i = 0; i < 5; ++i)
+                        {
+                            recognizer.RecognizeLine(data, 0.0f, false, false, false, out _, new NetworkIO(), new NetworkIO());
+                        }
+                        sw.Stop();
+                        bestLine = Math.Min(bestLine, sw.Elapsed.TotalMilliseconds / 5);
+                        bestLstm = Math.Min(bestLstm, LSTM.ForwardTicks * 1000.0 / Stopwatch.Frequency / 5);
+                    }
+                    output.WriteLine(quality + " " + lang + " " + image + " (" + SimdDetect.dotproduct + ", int8 " + (IntSimdMatrix.intSimdMatrix?.name ?? "generic") +
+                                     "): LSTM " + bestLstm.ToString("F2") + " ms, RecognizeLine " + bestLine.ToString("F2") + " ms");
+                }
+            }
+        }
+        finally
+        {
+            IntSimdMatrix.intSimdMatrix = savedKernel;
+            Select("generic");
+        }
+    }
+
     // ---- speed (informational, run with TESS_SIMD_BENCH=1) ---------------------------------------------
 
     [Fact]

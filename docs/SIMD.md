@@ -81,3 +81,35 @@ Measured with `TESS_SIMD_BENCH=1` (the test `Speed`), Core i7-6700HQ (AVX2, FMA,
 | hin `devatest.png` | 86 | 26.6 | 21.9 | 20.8 |
 
 Reproduce: `TESS_SIMD_BENCH=1 TESS_CORPUS_DIR=artifacts/corpus dotnet test tests/Tesseract.Managed.Tests -c Release -f net10.0 --filter FloatSimdKernelTests.Speed --logger "console;verbosity=detailed"`.
+
+
+## Tried and rejected: batching W_x*x over time steps (M6.3)
+
+Each LSTM time step computes `W * [x_t, feedback, h_(t-1), 1]` for every gate. The `x_t` part does not
+depend on the recurrence, so it was computed for blocks of 32 time steps at once (int8: int32 partial
+sums added to the recurrent part before the single scaling, bit-equal to step by step for every
+kernel; float with a SIMD kernel: split sum within the tolerance above). It was correct but gave no
+gain, so the code was removed.
+
+LSTM layer time and `RecognizeLine` time, ms per line, Core i7-6700HQ, .NET 10, `dotproduct=fma`,
+int8 AVX2, best of 7 rounds:
+
+| Model, image | LSTM step | LSTM batched | RecognizeLine step | RecognizeLine batched |
+|---|---:|---:|---:|---:|
+| fast eng `trainingtimes.tif` | 0.64 | 0.70 | 8.50 | 8.54 |
+| fast ara `arabic.tif` | 4.46 | 4.83 | 8.25 | 8.79 |
+| fast deu `eurotext.tif` line | 10.98 | 11.20 | 20.40 | 20.31 |
+| best eng `deslant.tif` | 5.99 | 6.63 | 7.64 | 8.32 |
+| best ara `arabic.tif` | 18.43 | 20.64 | 22.70 | 24.76 |
+| best deu `eurotext.tif` line | 46.85 | 55.51 | 63.10 | 72.49 |
+
+Why: the weights of the fast models (up to 270 KB per layer) fit the L2 cache, so reading them once per
+block saves nothing, and the split adds a second kernel call per gate and step. The best models are
+dominated by the recurrent part (`ni` 96, `ns` 384 in the largest layer), which cannot be batched over time.
+
+Profile finding: in the fast models the gate products are at most about 40 percent of the LSTM time
+(measured with timers around each gate call, which add overhead). The rest is the table based `Tanh` and
+`Logistic` (scalar, 5 per output and step), the `FloatToInt8` conversions and the copies.
+
+Measure with `TESS_LSTM_BENCH=1 TESS_CORPUS_DIR=artifacts/corpus dotnet test tests/Tesseract.Managed.Tests -c Release -f net10.0 --filter FloatSimdKernelTests.LstmSpeed --logger "console;verbosity=detailed"`
+(set `TESSERACT_MANAGED_DOTPRODUCT=fma` to measure the SIMD float kernel; the test process uses the generic sum otherwise).
