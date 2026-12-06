@@ -238,10 +238,10 @@ internal static partial class Paragraphs
             if (row_result?.row != null)
             {
                 row_result.row.set_para(null);
+                var info = new RowInfo();
+                InitializeRowInfo(after_text_recognition, row, info);
+                row_infos.Add(info);
             }
-            var info = new RowInfo();
-            InitializeRowInfo(after_text_recognition, row, info);
-            row_infos.Add(info);
         } while (!row.IsAtFinalElement(PageIteratorLevel.RIL_BLOCK, PageIteratorLevel.RIL_TEXTLINE) &&
                  row.Next(PageIteratorLevel.RIL_TEXTLINE));
 
