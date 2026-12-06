@@ -1,5 +1,6 @@
 // Native M4.3 line-finding smoke reference. Built against the pinned Tesseract 5.5.5 source.
 #include "image.h"
+#include "imagefind.h"
 #include "linefind.h"
 #include "tabvector.h"
 #include <allheaders.h>
@@ -31,6 +32,9 @@ int main(int argc, char **argv) {
     Pix *pix = pixCreate(640, 480, 1);
     pixRenderLine(pix, 30, 80, 610, 80, thickness, L_SET_PIXELS);
     pixRenderLine(pix, 210, 30, 210, 450, thickness, L_SET_PIXELS);
+    Pix *mask_source = pixCopy(nullptr, pix);
+    Image mask = ImageFind::FindImages(Image(mask_source), nullptr);
+    out << "I " << thickness << ' ' << std::hex << Hash(mask.pix_) << std::dec << '\n';
     int vx = 0;
     int vy = 0;
     TabVector_LIST vertical;
@@ -52,6 +56,9 @@ int main(int argc, char **argv) {
   for (const std::string &name : names) {
     Pix *pix = pixRead((std::string(argv[1]) + "/" + name).c_str());
     if (pix == nullptr || pixGetDepth(pix) != 1) return 3;
+    Pix *mask_source = pixCopy(nullptr, pix);
+    Image mask = ImageFind::FindImages(Image(mask_source), nullptr);
+    out << "I " << name << ' ' << std::hex << Hash(mask.pix_) << std::dec << '\n';
     int vx = 0;
     int vy = 0;
     TabVector_LIST vertical;

@@ -50,6 +50,10 @@ public sealed class LineFindReferenceTests
             Pix pix = Pix.Create(640, 480, 1);
             pix.RenderLine(30, 80, 610, 80, thickness, Leptonica.L.L_SET_PIXELS);
             pix.RenderLine(210, 30, 210, 450, thickness, Leptonica.L.L_SET_PIXELS);
+            Pix maskSource = Pix.Copy(null, pix);
+            Image mask = ImageFind.FindImages(new Image(maskSource));
+            actual.Add("I " + thickness.ToString(CultureInfo.InvariantCulture) + " " +
+                Hash(mask.Pix!).ToString("x", CultureInfo.InvariantCulture));
             int vx = 0;
             int vy = 0;
             ConsList<TabVector> vertical = new ConsList<TabVector>();
@@ -75,6 +79,8 @@ public sealed class LineFindReferenceTests
         {
             Pix pix = Pix.Read(Path.Combine(binarize, name));
             Assert.Equal(1, pix.Depth);
+            Image mask = ImageFind.FindImages(new Image(Pix.Copy(null, pix)));
+            actual.Add("I " + name + " " + Hash(mask.Pix!).ToString("x", CultureInfo.InvariantCulture));
             int vx = 0;
             int vy = 0;
             LineFinder.FindAndRemoveLines(300, false, new Image(pix), ref vx, ref vy,
