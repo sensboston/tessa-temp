@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Native reference for the 5.5.5 paragraph detector on 400 broad and 2 targeted RowInfo cases,
+# Native reference for the 5.5.5 paragraph detector on 400 broad and 6 targeted RowInfo cases,
 # plus a direct ParagraphModelSmearer edge-case check.
 # Uses the real paragraphs.cpp object files from the earlier baseapi/tessclass reference builds.
 set -euo pipefail
@@ -49,7 +49,7 @@ mkdir -p ci-logs
 
   "$build/paragraphs-harness" > "$reference/paragraphs-expected.txt"
   grep -qx $'HARNESS\tparagraphs\t1' "$reference/paragraphs-expected.txt"
-  grep -qx $'DONE\t402' "$reference/paragraphs-expected.txt"
+  grep -qx $'DONE\t406' "$reference/paragraphs-expected.txt"
   grep -qx $'SMEAR\tS\tS' "$reference/paragraphs-expected.txt"
   test "$(grep -c '^ROW' "$reference/paragraphs-expected.txt")" -gt 1000
   tail -n 1 "$reference/paragraphs-expected.txt"

@@ -1,4 +1,4 @@
-// Differential tests for paragraphs.cpp: DetectParagraphs on 400 broad and 2 targeted synthetic RowInfo cases,
+// Differential tests for paragraphs.cpp: DetectParagraphs on 400 broad and 6 targeted synthetic RowInfo cases,
 // plus a direct both-open-edge ParagraphModelSmearer case.
 // The generator is mirrored by tests/native/paragraphs/harness.cpp. Every output row is compared
 // with the real upstream paragraph detector in paragraphs-expected.txt.
@@ -54,9 +54,36 @@ public sealed class ParagraphsReferenceTests
         }
     }
 
+    // tests/native/paragraphs/harness.cpp: kOneTabCases. Right indents and first-word widths of
+    // left-aligned blocks with one left tab stop and three right tab stops (cases 402-405).
+    private static readonly int[][] OneTabRights =
+    {
+        new[] { 40, 40, 40, 70, 0 },
+        new[] { 40, 70, 40, 40, 70, 0 },
+        new[] { 12, 6, 0, 70, 0, 3 },
+        new[] { 3, 6, 0, 70, 0, 3, 3, 6 }
+    };
+
+    private static readonly int[][] OneTabWidths =
+    {
+        new[] { 12, 22, 42, 22, 42 },
+        new[] { 22, 12, 12, 42, 12, 2 },
+        new[] { 12, 2, 2, 42, 32, 42 },
+        new[] { 12, 22, 32, 32, 32, 42, 12, 42 }
+    };
+
+    private const int FirstOneTabCase = 402;
+    private const int CaseCount = FirstOneTabCase + 4;
+
     // tests/native/paragraphs/harness.cpp: GenerateRow.
     private static RowCase GenerateRow(int case_id, int row_id)
     {
+        if (case_id >= FirstOneTabCase)
+        {
+            return new RowCase(0, OneTabRights[case_id - FirstOneTabCase][row_id],
+                OneTabWidths[case_id - FirstOneTabCase][row_id], 2,
+                true, false, false, false, false, false, false, false, false);
+        }
         if (case_id == 400)
         {
             int[] leftStops = { 15, 15, 0, 0, 0, 0, 0, 0, 0, 0, 0, 8 };
@@ -156,6 +183,10 @@ public sealed class ParagraphsReferenceTests
     private static void PrintCase(StringBuilder output, int case_id)
     {
         int row_count = case_id == 0 ? 0 : case_id == 400 ? 12 : case_id == 401 ? 8 : 1 + case_id * 7 % 12;
+        if (case_id >= FirstOneTabCase)
+        {
+            row_count = OneTabRights[case_id - FirstOneTabCase].Length;
+        }
         var row_infos = new List<RowInfo>();
         for (int row_id = 0; row_id < row_count; ++row_id)
         {
@@ -280,12 +311,12 @@ public sealed class ParagraphsReferenceTests
 
         var actual = new StringBuilder();
         actual.Append("HARNESS\tparagraphs\t1\n");
-        for (int case_id = 0; case_id < 402; ++case_id)
+        for (int case_id = 0; case_id < CaseCount; ++case_id)
         {
             PrintCase(actual, case_id);
         }
         PrintBothOpenSmearCase(actual);
-        actual.Append("DONE\t402\n");
+        actual.Append("DONE\t").Append(N(CaseCount)).Append('\n');
         Assert.Equal(expected, actual.ToString());
     }
 }
