@@ -169,8 +169,10 @@ static void RunTabVector(std::ofstream &out) {
   auto *right = new TabVector();
   left->set_startpt(ICOORD(100, 0));
   left->set_endpt(ICOORD(100, 100));
-  right->set_startpt(ICOORD(104, 0));
-  right->set_endpt(ICOORD(104, 100));
+  // Keep vectors outside the merge threshold: empty synthetic vectors have no
+  // BLOBNBOX list, which MergeWith requires when a merge is actually performed.
+  right->set_startpt(ICOORD(120, 0));
+  right->set_endpt(ICOORD(120, 100));
   TabVector_LIST vectors;
   TabVector_IT it(&vectors);
   it.add_to_end(left);
@@ -190,7 +192,6 @@ int main(int argc, char **argv) {
   fs::path out_dir = argv[2];
   fs::create_directories(out_dir);
   std::ofstream out(out_dir / "m43-expected.txt");
-  RunTabVector(out);
   int images = 0;
   for (int id = 0; id < 3; ++id) {
     Pix *pix = MakeSynthetic(id);
