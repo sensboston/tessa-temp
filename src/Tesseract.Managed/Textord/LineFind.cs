@@ -61,8 +61,8 @@ internal static class LineFinder
             vector.set_alignment(TabAlignment.TA_SEPARATOR);
             if (vertical)
             {
-                vector.set_startpt(new ICOORD((short)x, (short)(image_height - y)));
-                vector.set_endpt(new ICOORD((short)x, (short)(image_height - y - height)));
+                vector.set_startpt(new ICOORD((short)x, (short)(image_height - y - height)));
+                vector.set_endpt(new ICOORD((short)x, (short)(image_height - y)));
                 vertical_x += vector.endpt().x() - vector.startpt().x();
                 vertical_y += vector.endpt().y() - vector.startpt().y();
             }
