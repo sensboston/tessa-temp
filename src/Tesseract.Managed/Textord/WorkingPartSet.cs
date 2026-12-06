@@ -101,7 +101,7 @@ internal sealed class WorkingPartSet : IntrusiveForwardList<WorkingPartSet>.Link
             do
             {
                 ColPartition part = part_it_.Extract()!;
-                if (part.blob_type() != BlobRegionType.BRT_UNKNOWN ||
+                if (part.blob_type() == BlobRegionType.BRT_UNKNOWN ||
                     (part.IsTextType() && part.type() != PolyBlockType.PT_TABLE))
                 {
                     text_block = true;
