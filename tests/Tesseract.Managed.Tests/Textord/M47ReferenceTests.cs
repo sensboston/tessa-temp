@@ -508,7 +508,7 @@ public sealed class M47ReferenceTests
         {
             if (!string.Equals(expected[i], actual[i], StringComparison.Ordinal))
             {
-                Assert.True(false, "line " + (i + 1) + " differs.\nexpected: " + expected[i] + "\nactual:   " + actual[i]);
+                Assert.Fail("line " + (i + 1) + " differs.\nexpected: " + expected[i] + "\nactual:   " + actual[i]);
             }
         }
         Assert.Equal(expected.Length, actual.Count);
