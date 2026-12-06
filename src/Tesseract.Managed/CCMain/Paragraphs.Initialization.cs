@@ -234,11 +234,11 @@ internal static partial class Paragraphs
         var row_infos = new List<RowInfo>();
         do
         {
-            if (row.PageResIt().row()?.row == null)
+            ROW_RES? row_result = row.PageResIt().row();
+            if (row_result?.row != null)
             {
-                continue;
+                row_result.row.set_para(null);
             }
-            row.PageResIt().row()!.row!.set_para(null);
             var info = new RowInfo();
             InitializeRowInfo(after_text_recognition, row, info);
             row_infos.Add(info);

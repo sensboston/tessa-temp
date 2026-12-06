@@ -1,9 +1,6 @@
 // Port of Tesseract 5.5.5 src/ccmain/paragraphs.h, paragraphs_internal.h and paragraphs.cpp:
-// RowInfo and paragraph word-feature recognition (ASCII and Unicode).
-//
-// Not ported: paragraph classification (RowScratchRegisters, GeometricClassify, StrongModel,
-// ParagraphTheory and DetectParagraphs), row initialization from MutableIterator, and paragraph
-// assignment. These functions have not been approximated.
+// RowInfo, word-feature recognition, paragraph classification, row initialization, and paragraph
+// assignment. Debug-only diagnostic dumps and messages are omitted.
 
 using System;
 using Tesseract.CCStruct;
