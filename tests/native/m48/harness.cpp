@@ -183,14 +183,14 @@ BLOBNBOX *make_blob(const TBOX &box) {
 }
 
 // Synthetic layout, the same as in tests/native/m42/harness.cpp.
-void make_synthetic(int id, int &w, int &h, BLOBNBOX_LIST *list) {
+void make_synthetic(int id, int &w, int &h, tesseract::BLOBNBOX_LIST *list) {
   w = 900 + 100 * id;
   h = 700 + 60 * id;
   Rng g{UINT64_C(0x4D42) + static_cast<uint64_t>(id) * UINT64_C(7919)};
   g.next();
   int columns = 2 + id;
   int count = 0;
-  BLOBNBOX_IT it(list);
+  tesseract::BLOBNBOX_IT it(list);
   for (int c = 0; c < columns; ++c) {
     int x0 = 40 + c * (w / (columns + 1));
     bool aligned = g.ri(2) == 0;
@@ -219,7 +219,7 @@ void make_synthetic(int id, int &w, int &h, BLOBNBOX_LIST *list) {
 }
 
 // The blobs of find_components on the binarized page: one full block, the TO_BLOCK lists joined.
-void corpus_blobs(Pix *bin, int w, int h, BLOBNBOX_LIST *all) {
+void corpus_blobs(Pix *bin, int w, int h, tesseract::BLOBNBOX_LIST *all) {
   CCStruct cc;
   Textord tx(&cc);
   tesseract::BLOCK_LIST blocks;
@@ -227,7 +227,7 @@ void corpus_blobs(Pix *bin, int w, int h, BLOBNBOX_LIST *all) {
   bit.add_to_end(new tesseract::BLOCK("", true, 0, 0, 0, 0, static_cast<TDimension>(w), static_cast<TDimension>(h)));
   tesseract::TO_BLOCK_LIST tbs;
   tx.find_components(Image(bin), &blocks, &tbs);
-  BLOBNBOX_IT out(all);
+  tesseract::BLOBNBOX_IT out(all);
   tesseract::TO_BLOCK_IT tb_it(&tbs);
   for (tb_it.mark_cycle_pt(); !tb_it.cycled_list(); tb_it.forward()) {
     out.add_list_after(&tb_it.data()->blobs);
@@ -235,9 +235,9 @@ void corpus_blobs(Pix *bin, int w, int h, BLOBNBOX_LIST *all) {
 }
 
 // The boxes of the first 60 blobs of a list, in list order.
-std::vector<TBOX> first_boxes(BLOBNBOX_LIST *list) {
+std::vector<TBOX> first_boxes(tesseract::BLOBNBOX_LIST *list) {
   std::vector<TBOX> boxes;
-  BLOBNBOX_IT it(list);
+  tesseract::BLOBNBOX_IT it(list);
   for (it.mark_cycle_pt(); !it.cycled_list() && boxes.size() < 80; it.forward()) {
     boxes.push_back(it.data()->bounding_box());
   }
@@ -265,7 +265,7 @@ std::string part_text(ColPartition *p) {
          " rm=" + N(p->right_margin()) + " mb=" + N(p->median_bottom()) + " mt=" + N(p->median_top()) +
          " mh=" + N(p->median_height()) + " lk=" + N(p->left_key()) + " rk=" + N(p->right_key()) +
          " ts=" + N(p->top_spacing()) + " bs=" + N(p->bottom_spacing()) + " gw=" + B(p->good_width()) +
-         " gc=" + B(p->good_column()) + " nb=" + N(p->boxes().length());
+         " gc=" + B(p->good_column()) + " nb=" + N(p->boxes()->length());
 }
 
 const int kResolution = 300;
@@ -423,7 +423,7 @@ void section_working(Lines &lines, const std::vector<TBOX> &boxes, int w, int h)
   }
 }
 
-void run_image(std::ostream &out, const std::string &key, int w, int h, BLOBNBOX_LIST *list) {
+void run_image(std::ostream &out, const std::string &key, int w, int h, tesseract::BLOBNBOX_LIST *list) {
   std::vector<TBOX> boxes = first_boxes(list);
   out << "I " << key << ' ' << w << ' ' << h << '\n';
   Lines lines;
@@ -456,7 +456,7 @@ int main(int argc, char **argv) {
   for (int id = 0; id < 3; ++id) {
     int w = 0;
     int h = 0;
-    BLOBNBOX_LIST list;
+    tesseract::BLOBNBOX_LIST list;
     make_synthetic(id, w, h, &list);
     run_image(out, "synthetic/" + N(id), w, h, &list);
     ++images;
@@ -478,7 +478,7 @@ int main(int argc, char **argv) {
       std::cerr << "cannot read " << name << '\n';
       return 1;
     }
-    BLOBNBOX_LIST list;
+    tesseract::BLOBNBOX_LIST list;
     corpus_blobs(bin, pixGetWidth(bin), pixGetHeight(bin), &list);
     run_image(out, "binarize/" + name, pixGetWidth(bin), pixGetHeight(bin), &list);
     ++images;
