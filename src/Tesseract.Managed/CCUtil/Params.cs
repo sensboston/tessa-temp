@@ -1372,18 +1372,13 @@ internal sealed class LstmParams
     }
 
     // simddetect.cpp: SIMDDetect::Update() effect on the instance's dotproduct parameter.
-    // Only "auto" and "generic" are supported before M6 SIMD; both resolve to "generic",
-    // and any unsupported value logs the upstream warning and falls back to "generic".
+    // The value of the parameter selects the float and int8 kernels (see SimdDetect.Update)
+    // and is replaced by the method in use. As upstream, the selection is process wide.
     internal void UpdateDotProduct()
     {
-        string current = dotproductParam.CStr();
-        if (current != "auto" && current != "generic")
-        {
-            TessLog.TPrintf("Warning, ignoring unsupported config variable value: dotproduct=" + current + "\n");
-            TessLog.TPrintf("Supported values for dotproduct: auto generic.\n");
-        }
-
-        dotproductParam.SetValue("generic");
+        Arch.SimdDetect.dotproduct = dotproductParam.CStr();
+        Arch.SimdDetect.Update();
+        dotproductParam.SetValue(Arch.SimdDetect.dotproduct);
     }
 
     // tessedit.cpp: Tesseract::init_tesseract_lang_data (parameter & config initialization phase).

@@ -12,6 +12,7 @@
 // - Serialize.
 // - The training parts of Forward (node_values_, state_) and the debug display.
 using System;
+using System.Diagnostics;
 using Tesseract.Arch;
 using Tesseract.CCUtil;
 
@@ -309,6 +310,9 @@ internal sealed class LSTM : Network
     // lstm.h: input_width_.
     private int input_width_;
 
+    // Total time spent in Forward of all LSTM layers, in Stopwatch ticks (for measurements).
+    internal static long ForwardTicks;
+
     // lstm.cpp: LSTM::ResizeForward. Resizes forward data to cope with an input image of
     // the given width. The IsTraining() part (state_, node_values_) is not ported.
     private void ResizeForward(NetworkIO input)
@@ -325,6 +329,7 @@ internal sealed class LSTM : Network
     internal override void Forward(bool debug, NetworkIO input, TransposedArray? input_transpose,
                                    NetworkScratch scratch, NetworkIO output)
     {
+        long startTicks = Stopwatch.GetTimestamp();
         input_map_.CopyFrom(input.stride_map);
         input_width_ = input.Width();
         if (softmax_ != null)
@@ -545,6 +550,7 @@ internal sealed class LSTM : Network
             {
                 temp_lines[w].Dispose();
             }
+            ForwardTicks += Stopwatch.GetTimestamp() - startTicks;
         }
     }
 
