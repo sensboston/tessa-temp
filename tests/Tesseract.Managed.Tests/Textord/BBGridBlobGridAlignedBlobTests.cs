@@ -716,6 +716,8 @@ public sealed class BBGridBlobGridAlignedBlobTests
             }
             lines.Add("outline " + N(gs) + " " + N(count) + " " + Hex64(ho));
             BLOCK block = new BLOCK("", false, 0, 0, 0, 0, (short)w, (short)h);
+            // TraceBlockOnReducedPix walks the block polygon, so the block needs one (the box, as a polygon).
+            block.pdblk.set_poly_block(new POLY_BLOCK(MkBox(0, 0, w, h), PolyBlockType.PT_FLOWING_TEXT));
             Image blockTrace = BBGridTrace.TraceBlockOnReducedPix(block, gs, new ICOORD(0, 0), out int bleft, out int bbottom);
             ulong hb = kBasis;
             MixPix(ref hb, blockTrace.Pix!, bleft, bbottom);

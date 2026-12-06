@@ -694,7 +694,6 @@ void run_traces(std::ostream &out, const std::string &key, const std::vector<BLO
     uint64_t ho = kBasis;
     int count = 0;
     for (size_t i = 0; i < n; ++i) {
-      std::cerr << "trace outline " << gs << ' ' << i << '\n';
       C_BLOB *cb = blobs[i]->cblob();
       if (cb == nullptr) {
         continue;
@@ -712,6 +711,8 @@ void run_traces(std::ostream &out, const std::string &key, const std::vector<BLO
     lines.push_back("outline " + N(gs) + " " + N(count) + " " + hex64(ho));
     std::cerr << "trace block " << gs << '\n';
     tesseract::BLOCK block("", false, 0, 0, 0, 0, static_cast<TDimension>(w), static_cast<TDimension>(h));
+    // TraceBlockOnReducedPix walks the block polygon, so the block needs one (the box, as a polygon).
+    block.pdblk.set_poly_block(new POLY_BLOCK(mk_box(0, 0, w, h), PT_FLOWING_TEXT));
     int left = 0;
     int bottom = 0;
     Image trace = tesseract::TraceBlockOnReducedPix(&block, gs, ICOORD(0, 0), &left, &bottom);
