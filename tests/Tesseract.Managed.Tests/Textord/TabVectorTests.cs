@@ -61,6 +61,27 @@ public sealed class TabVectorTests
     }
 
     [Fact]
+    public void SimilarVectorsMergeAndRetainOnePartner()
+    {
+        TabVector keep = MakeVector(10, 0, 10, 100);
+        TabVector merge = MakeVector(12, 0, 12, 100);
+        keep.set_alignment(TabAlignment.TA_LEFT_ALIGNED);
+        merge.set_alignment(TabAlignment.TA_LEFT_ALIGNED);
+        Assert.True(merge.SimilarTo(new ICOORD(0, 100), keep));
+
+        TabVector partner = MakeVector(100, 0, 100, 100);
+        partner.set_alignment(TabAlignment.TA_RIGHT_ALIGNED);
+        keep.AddPartner(partner);
+        Assert.Same(partner, keep.GetSinglePartner());
+        Assert.True(keep.IsAPartner(partner));
+        Assert.False(keep.Partnerless());
+
+        merge.MergeWith(new ICOORD(0, 100), keep);
+        Assert.Equal(100, merge.endpt().y() - merge.startpt().y());
+        Assert.Same(partner, merge.GetSinglePartner());
+    }
+
+    [Fact]
     public void XYFlipSwapsCoordinates()
     {
         TabVector vector = MakeVector(1, 2, 3, 4);
