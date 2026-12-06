@@ -1,23 +1,18 @@
 // Port of the remaining non-renderer TessBaseAPI members from Tesseract 5.5.5 src/api/baseapi.cpp.
 //
 // Not ported yet, and why:
-// - GetRegions, GetTextlines, GetStrips, GetWords, GetConnectedComponents and GetComponentImages need
-//   the Boxa/Pixa Leptonica API, which is not exposed by Leptonica.Managed (the layout iterator pieces
-//   are implemented in PageIterator).
-// - GetBoxText and GetUNLVText need the legacy box/UNLV result formatters, which are not ported.
-// - ProcessPages, ProcessPage and their file-list and multipage-TIFF helpers need the upstream file
-//   reader and the renderer lifecycle; these are not ported yet.
-// - GetBlockTextOrientations requires layout orientation produced by AutoPageSeg, which is not
-//   implemented for PSM_AUTO and related modes (M4.17).
-// - ClearPersistentCache requires Dict::GlobalDawgCache, which the managed Dict intentionally does
-//   not share process-wide (CCStruct/Dict.cs, architecture section 10).
+// - ProcessPages supports filesystem images, TIFF pages and file lists. URL and stdin streaming are
+//   omitted because managed code has no CURL or native FILE stream interface.
+// - GetBlockTextOrientations can only return block rotations already present in the layout; the
+//   orientation data from AutoPageSeg is not available until M4.17.
+// - ClearPersistentCache clears unused DAWGs in every live per-engine cache; managed Dict caches are
+//   separate instead of sharing C++'s process-wide singleton (Dict/Dict.cs, architecture section 10).
 // - PrintFontsTable is under #ifndef DISABLED_LEGACY_ENGINE. DetectOrientationScript, DetectOS,
 //   GetOsdText, AdaptToWordStr and ClearAdaptiveClassifier are legacy-engine-only. SetDictFunc and
 //   SetProbabilityInContextFunc expose legacy callbacks and are not part of the managed LSTM API.
 // - ScrollView output methods are omitted.
 //
-// Methods below preserve the upstream baseapi.cpp function names. Complex image-component output,
-// box output and multipage processing are being ported in subsequent sections of this file.
+// Methods below preserve the upstream baseapi.cpp function names.
 
 using System;
 using System.Collections.Generic;
@@ -146,6 +141,20 @@ public sealed partial class TessBaseApi
         return tesseract_!.gradient();
     }
 
+    // baseapi.cpp: TessBaseAPI::TesseractRect.
+    internal byte[]? TesseractRect(byte[] imageData, int bytesPerPixel, int bytesPerLine, int left, int top,
+                                   int width, int height)
+    {
+        if (tesseract_ == null || width < 10 || height < 10)
+        {
+            return null;
+        }
+        int bitsPerPixel = bytesPerPixel == 0 ? 1 : bytesPerPixel * 8;
+        SetImage(imageData, bytesPerLine * 8 / bitsPerPixel, height + top, bytesPerPixel, bytesPerLine);
+        SetRectangle(left, top, width, height);
+        return GetUTF8TextBytes();
+    }
+
     // baseapi.cpp: TessBaseAPI::IsValidCharacter.
     internal bool IsValidCharacter(string utf8Character)
     {
@@ -173,5 +182,11 @@ public sealed partial class TessBaseApi
     internal int NumDawgs()
     {
         return tesseract_ == null ? 0 : tesseract_.getDict().NumDawgs();
+    }
+
+    // baseapi.cpp: TessBaseAPI::ClearPersistentCache.
+    internal static void ClearPersistentCache()
+    {
+        DawgCache.DeleteUnusedDawgsInAllCaches();
     }
 }

@@ -9,12 +9,10 @@
 // DetectParagraphs, and internal members InternalSetImage, Threshold, FindLines and ClearResults.
 //
 // Not ported, and why:
-// - GetBoxText and GetUNLVText: formatters are pending; ProcessPages and helpers: multipage/file-list processing and
-//   renderer lifecycle are pending.
-// - TesseractRect, AnalyseLayout, GetRegions / GetTextlines / GetStrips / GetWords / GetConnectedComponents /
-//   GetComponentImages, GetTextDirection: pending layout and component-image API work.
-// - GetBlockTextOrientations: requires AutoPageSeg orientation output; PSM_AUTO and related modes are M4.17.
-// - ClearPersistentCache: the managed Dict intentionally has no process-wide Dawg cache (architecture section 10).
+// - ProcessPages does not support URL or stdin streaming because the managed API has no CURL or native FILE stream
+//   interface. Its filesystem image, TIFF and file-list paths are ported.
+// - GetBlockTextOrientations returns rotations already present in the block list; PSM_AUTO and related AutoPageSeg
+//   orientation data are M4.17.
 // - PrintFontsTable is under #ifndef DISABLED_LEGACY_ENGINE. DetectOrientationScript, DetectOS, GetOsdText,
 //   AdaptToWordStr and ClearAdaptiveClassifier are legacy-engine-only. SetDictFunc and SetProbabilityInContextFunc
 //   are legacy callbacks. ScrollView output is omitted.

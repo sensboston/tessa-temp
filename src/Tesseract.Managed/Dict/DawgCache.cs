@@ -2,6 +2,7 @@
 // squished dawgs loaded from traineddata components, shared by the Dict objects of an engine.
 
 using System;
+using System.Collections.Generic;
 using Tesseract.CCStruct;
 using Tesseract.CCUtil;
 
@@ -10,7 +11,38 @@ namespace Tesseract.Dict;
 /// <summary>Cache of dawgs loaded from traineddata components (dawg_cache.h: class DawgCache).</summary>
 internal sealed class DawgCache
 {
+    private static readonly object registryLock = new object();
+    private static readonly List<WeakReference<DawgCache>> registry = new List<WeakReference<DawgCache>>();
+
     private readonly ObjectCache<Dawg> dawgs_ = new ObjectCache<Dawg>();
+
+    // dawg_cache.cpp: GlobalDawgCache::DeleteUnusedDawgs effect across the caches used by engines.
+    internal static void DeleteUnusedDawgsInAllCaches()
+    {
+        lock (registryLock)
+        {
+            for (int i = registry.Count - 1; i >= 0; i--)
+            {
+                if (registry[i].TryGetTarget(out DawgCache? cache))
+                {
+                    cache.DeleteUnusedDawgs();
+                }
+                else
+                {
+                    registry.RemoveAt(i);
+                }
+            }
+        }
+    }
+
+    // DawgCache constructor.
+    internal DawgCache()
+    {
+        lock (registryLock)
+        {
+            registry.Add(new WeakReference<DawgCache>(this));
+        }
+    }
 
     // dawg_cache.h: DawgCache::GetSquishedDawg.
     internal Dawg? GetSquishedDawg(string lang, TessdataType tessdata_dawg_type, int debug_level, TessdataManager data_file)
