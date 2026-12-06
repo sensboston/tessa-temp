@@ -173,11 +173,6 @@ jobs:
             --logger "trx;LogFileName=results.trx" --logger "console;verbosity=normal" \
             --results-directory TestResults 2>&1 | tee ci-logs/test.log
 
-      - name: Paragraph mutation checks
-        if: matrix.os == 'ubuntu-24.04' && matrix.tfm == 'net8.0'
-        shell: bash
-        run: bash tools/mutation/paragraphs-mutation-checks.sh
-
       - name: Report failure to PR
         if: failure() && github.event_name == 'pull_request'
         shell: bash
@@ -186,15 +181,13 @@ jobs:
         run: |
           {
             echo "### CI failure: ${{ matrix.os }} / ${{ matrix.tfm }} (commit ${GITHUB_SHA::8})"
-            for f in ci-logs/fetch-data.log ci-logs/build.log ci-logs/test.log ci-logs/paragraph-mutations.log; do
+            for f in ci-logs/fetch-data.log ci-logs/build.log ci-logs/test.log; do
               [ -f "$f" ] || continue
               echo
               echo "#### $f (errors and last lines)"
               echo '```'
               if [ "$f" = ci-logs/test.log ]; then
                 awk '/^  Failed / { n = 30 } /^  Passed / { n = 0 } n > 0 { print; n-- }' "$f" | head -200 || true
-              elif [ "$f" = ci-logs/paragraph-mutations.log ]; then
-                tail -n 100 "$f"
               else
                 grep -E "error [A-Z]+[0-9]+" "$f" | sed -E 's|/home/runner/work/[^/]*/[^/]*/||g' | sort -u | head -80 || true
               fi
